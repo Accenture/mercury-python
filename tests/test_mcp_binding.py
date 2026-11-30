@@ -353,6 +353,21 @@ def test_the_server_file_is_checked_before_any_connection(servers: Any, entry: d
     assert message in str(failure.value), str(failure.value)
 
 
+def test_the_server_file_is_read_as_every_yaml_file_of_the_pack(tmp_path: Path) -> None:
+    """mcp-servers.yml goes through the pack's one reader, YAML 1.2.2: what only YAML 1.1 takes for a
+    boolean or a number is text, and a value that is not text is the text a setting reads - the same
+    arguments and the same environment reach the server from both packs."""
+    path = tmp_path / "mcp-servers.yml"
+    path.write_text(
+        "servers:\n  s:\n    transport: stdio\n    command: run\n    args: [yes, 010, true, 1.0, 16_000]\n"
+        "    env:\n      WORD: on\n      FLAG: true\n      RATIO: 2.0\n      ZERO: 010\n    timeout_ms: 2000\n",
+        encoding="utf-8")
+    spec = binding.load_servers(str(path))[0]
+    assert spec.args == ("yes", "10", "true", "1.0", "16_000")
+    assert spec.env == {"WORD": "on", "FLAG": "true", "RATIO": "2.0", "ZERO": "10"}
+    assert spec.timeout_ms == 2000
+
+
 def test_an_empty_server_map_loads_no_server(servers: Any, caplog: pytest.LogCaptureFixture) -> None:
     servers({})
     with caplog.at_level(logging.WARNING):

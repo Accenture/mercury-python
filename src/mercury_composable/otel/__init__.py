@@ -17,6 +17,8 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from ..config import switch_value
+from ..exceptions import AppException
 from ..log import get_logger
 from ..trace import DISTRIBUTED_TRACE_FORWARDER
 from .config import FORWARDING_SWITCH, HEADERS, ForwarderSettings, parse_headers
@@ -63,9 +65,14 @@ def forwarder(exporter: Exporter) -> Callable[[dict[str, str], Any], Awaitable[N
 
 
 def enabled(config: Any) -> bool:
-    """Whether ``otel.forwarding`` is switched on (the text ``true``, case-insensitive)."""
-    value = config.get_property(FORWARDING_SWITCH)
-    return value is not None and value.strip().lower() == "true"
+    """Whether ``otel.forwarding`` is switched on: the boolean, or the text ``true`` or ``false``
+    in any letter case; no value and an empty one are off. Any other value was read as off
+    without a word, which is how forwarding meant to be on stays off - so it stops the start, by
+    name."""
+    switch = switch_value(config.get(FORWARDING_SWITCH), False)
+    if switch is None:
+        raise AppException(400, f"{FORWARDING_SWITCH} must be true or false")
+    return switch
 
 
 def activate(config: Any, registry: Any) -> Exporter | None:
@@ -73,7 +80,8 @@ def activate(config: Any, registry: Any) -> Exporter | None:
     ``otel.forwarding=true`` - the host's start-up hook. Returns the exporter
     (so the host can close it at shutdown), or ``None`` when forwarding is off
     or a function already occupies the route (an application's own forwarder
-    wins, as in the engines). A misconfigured endpoint fails the start."""
+    wins, as in the engines). A misconfigured endpoint fails the start, and so does a switch
+    that is neither true nor false."""
     if not enabled(config):
         return None
     if registry.exists(DISTRIBUTED_TRACE_FORWARDER):

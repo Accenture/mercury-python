@@ -89,6 +89,12 @@ DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_MAX_TOKENS = 16000
 DEFAULT_TIMEOUT_MS = 60000
 DEFAULT_MAX_RETRIES = 2
+# the settings a request falls back on: read on a request and when the helper starts, where a
+# refusal names the key
+_MAX_TOKENS_KEY = "llm.max.tokens"
+_TIMEOUT_KEY = "llm.timeout.ms"
+_MAX_RETRIES_KEY = "llm.max.retries"
+_EFFORT_KEY = "llm.effort"
 PROVIDERS = (DEFAULT_PROVIDER,)
 BACKENDS = (DEFAULT_BACKEND, BEDROCK_BACKEND)
 # the Anthropic-shaped surface spells a model id with the vendor prefix; a bare id gets it, a
@@ -122,13 +128,18 @@ AWS_CREDENTIAL_RUNTIME_ERROR = ("could not resolve", "credentials from session")
 # the largest whole number both packs hold exactly (2**53 - 1): above it the Node.js twin's
 # numbers round, and the twins would read two different numbers from one request
 MAX_WHOLE = 9007199254740991
-# the white space ignored around a number, and anywhere in pages: the characters Python's
-# str.strip() and JavaScript's trim() both take for white space, so neither pack accepts a
-# character the other refuses
+# the longest wait both packs' timers hold, in milliseconds (2**31 - 1, about 24.8 days): the
+# Node.js twin's timers keep a delay in 32 bits with a sign and fire at once on a longer one
+MAX_TIMER_MS = 2147483647
+# the highest port a connection can name
+MAX_PORT = 65535
+# the white space ignored around a number - in pages around each number, never inside one - and
+# the white space a path is not made of: the characters Python's str.strip() and JavaScript's
+# trim() both take for white space, so neither pack accepts a character the other refuses
 _SPACE = r"[\t-\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
 _SPACES = re.compile(f"{_SPACE}+")
 # the digits 0 to 9 and no other, by flag: Python's own \d takes the digits of every script, the
-# Node.js twin's these ten - the patterns of a duration and of pages ask for them the same way
+# Node.js twin's these ten - the pattern of a duration asks for them the same way
 WHOLE = re.compile(rf"{_SPACE}*(\d+){_SPACE}*", re.ASCII)
 
 # --- the loop contract's defaults and limits (RFC-0011) -----------------------------------
@@ -144,6 +155,8 @@ DURATION = re.compile(rf"{_SPACE}*(\d+)([smhd]?){_SPACE}*", re.ASCII)
 DURATION_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 DEFAULT_TRANSCRIPT_TTL = "7d"
 DEFAULT_TRANSCRIPT_RETENTION = "0"
+_TRANSCRIPT_TTL_KEY = "llm.transcript.ttl"
+_TRANSCRIPT_RETENTION_KEY = "llm.transcript.retention"
 # the configuration key that names the transcript store, one of STORES
 _TRANSCRIPT_STORE_KEY = "llm.transcript.store"
 STORE_MEMORY = "memory"
@@ -174,8 +187,8 @@ ATTACHMENTS_MAX_BYTES = "llm.attachments.max.bytes"
 # image's dimension limit
 DEFAULT_ATTACHMENTS_MAX_COUNT = 20
 DEFAULT_ATTACHMENTS_MAX_BYTES = 20 * 1024 * 1024
+_READ_PIECE = 1024 * 1024  # a file is read a mebibyte at a time
 ATTACHMENT_KEYS = ("path", "pages")
-PAGES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*", re.ASCII)
 PDF_MEDIA_TYPE = "application/pdf"
 # an image's limit as the provider counts it, base64-encoded: by the route to the models
 IMAGE_MAX_ENCODED = 10 * 1024 * 1024
@@ -197,6 +210,9 @@ _TRANSCRIPT_AUDIT_KEY = "llm.transcript.audit"
 AUDIT_POSTGRES = "postgres"
 AUDITS = (AUDIT_POSTGRES,)
 DEFAULT_AUDIT_RETENTION = "365d"
+# the longest audit retention, a million days in seconds: with it a conversation's expires_at is
+# a date of a four-digit year, which both packs and the database write the same way
+MAX_AUDIT_RETENTION_S = 1_000_000 * 86400
 DEFAULT_AUDIT_GRACE = "1d"
 DEFAULT_AUDIT_SWEEP_MS = 60000
 # the sweep's lock on Redis, under the store's prefix so one ACL covers it; never a conversation key
@@ -275,14 +291,35 @@ def _whole(digits: str) -> int | None:
     return number if number <= MAX_WHOLE else None
 
 
-def _whole_number(name: str, value: Any, minimum: int) -> int:
-    """A whole number from a JSON number or a config string, or a 400 naming the field."""
-    text = _number_text(value)
+def _spelled(text: str | None) -> int | None:
+    """The whole number a text spells - ASCII digits, the white space around them ignored and
+    none allowed between them - or None."""
     match = WHOLE.fullmatch(text) if text is not None else None
-    number = _whole(match.group(1)) if match else None
-    if number is None or number < minimum:
+    return _whole(match.group(1)) if match else None
+
+
+def _whole_number(name: str, value: Any, minimum: int, maximum: int = MAX_WHOLE) -> int:
+    """A whole number from a JSON number or a config string, or a 400 naming the field. A
+    number that sets a timer or names a port has a maximum of its own, refused the same way."""
+    number = _spelled(_number_text(value))
+    if number is None or not minimum <= number <= maximum:
         raise AppException(400, f"{name} must be a whole number >= {minimum}")
     return number
+
+
+def _switch(key: str, default: bool) -> bool:
+    """A switch of the configuration: true or false, the boolean or the text in any letter
+    case; no value and an empty one are the default. Any other value would be read as off
+    without a word - TLS written "yes" would be no TLS - so it is refused by name."""
+    value: Any = _prop(key)
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    lowered = value.lower() if isinstance(value, str) else ""
+    if lowered not in ("true", "false"):
+        raise AppException(500, f"{key} must be true or false")
+    return lowered == "true"
 
 
 def _setting(params: dict[str, Any], key: str, config_key: str, default: str) -> Any:
@@ -337,14 +374,18 @@ def _system(body: dict[str, Any]) -> str | None:
     return system or None
 
 
-def _effort(params: dict[str, Any]) -> str | None:
-    effort = params.get("effort") or _prop("llm.effort")
+def _effort_level(name: str, effort: Any) -> str | None:
+    """An effort the models take, in lower case, or a 400 naming the field or the setting."""
     if effort is None:
         return None
-    effort = str(effort).lower()
-    if effort not in EFFORTS:
-        raise AppException(400, f"params.effort must be one of: {', '.join(EFFORTS)}")
-    return effort
+    level = str(effort).lower()
+    if level not in EFFORTS:
+        raise AppException(400, f"{name} must be one of: {', '.join(EFFORTS)}")
+    return level
+
+
+def _effort(params: dict[str, Any]) -> str | None:
+    return _effort_level("params.effort", params.get("effort") or _prop(_EFFORT_KEY))
 
 
 def _stop_sequences(params: dict[str, Any]) -> list[str] | None:
@@ -370,26 +411,26 @@ def _schema(body: dict[str, Any], streaming: bool) -> dict[str, Any] | None:
 
 def _pages(index: int, raw: Any) -> tuple[tuple[tuple[int, int], ...], str]:
     """The pages of a PDF to send, as ranges in the order named, with the text as written. A
-    mapping may carry a page number as a number. Whether a page exists is the document's to say,
-    when it is read."""
+    mapping may carry a page number as a number. White space is ignored around a number - so
+    around a comma and a hyphen - and never inside one: "1 3" names no page. Whether a page
+    exists is the document's to say, when it is read."""
     text = _number_text(raw)
-    if text is not None:
-        text = _SPACES.sub("", text)
     malformed = AppException(
         400, f"attachments[{index}].pages must name pages from 1, such as 13 or 1-3,7"
     )
-    if text is None or not PAGES.fullmatch(text):
+    if text is None:
         raise malformed
     ranges: list[tuple[int, int]] = []
     for part in text.split(","):
-        first, _, last = part.partition("-")
-        low, high = _whole(first), _whole(last or first)
+        first, hyphen, last = part.partition("-")
+        low = _spelled(first)
+        high = _spelled(last) if hyphen else low
         if low is None or high is None or low < 1 or high < low:
             raise malformed
         if any(low <= held_high and held_low <= high for held_low, held_high in ranges):
             raise AppException(400, f"attachments[{index}].pages names a page twice")
         ranges.append((low, high))
-    return tuple(ranges), text
+    return tuple(ranges), _SPACES.sub("", text)
 
 
 def _attachment(index: int, entry: Any) -> Attachment:
@@ -408,7 +449,8 @@ def _attachment(index: int, entry: Any) -> Attachment:
         path, pages = entry.get("path"), entry.get("pages")
     else:
         raise AppException(400, f"attachments[{index}] must be a path or {{path, pages}}")
-    if not isinstance(path, str) or not path.strip():
+    # blank by the white space of the number rule, so both packs call the same paths blank
+    if not isinstance(path, str) or not _SPACES.sub("", path):
         raise AppException(
             400, f"attachments[{index}].path must be a path inside {ATTACHMENTS_ROOT}"
         )
@@ -416,6 +458,22 @@ def _attachment(index: int, entry: Any) -> Attachment:
         return Attachment(path)
     ranges, text = _pages(index, pages)
     return Attachment(path, ranges, text)
+
+
+def _attachments_max_count() -> int:
+    return _whole_number(
+        ATTACHMENTS_MAX_COUNT,
+        _prop(ATTACHMENTS_MAX_COUNT, str(DEFAULT_ATTACHMENTS_MAX_COUNT)),
+        1,
+    )
+
+
+def _attachments_max_bytes() -> int:
+    return _whole_number(
+        ATTACHMENTS_MAX_BYTES,
+        _prop(ATTACHMENTS_MAX_BYTES, str(DEFAULT_ATTACHMENTS_MAX_BYTES)),
+        1,
+    )
 
 
 def _attachments(body: dict[str, Any]) -> tuple[Attachment, ...]:
@@ -426,11 +484,7 @@ def _attachments(body: dict[str, Any]) -> tuple[Attachment, ...]:
         return ()
     if not isinstance(raw, list) or not raw:
         raise AppException(400, ATTACHMENTS_SHAPE)
-    limit = _whole_number(
-        ATTACHMENTS_MAX_COUNT,
-        _prop(ATTACHMENTS_MAX_COUNT, str(DEFAULT_ATTACHMENTS_MAX_COUNT)),
-        1,
-    )
+    limit = _attachments_max_count()
     if len(raw) > limit:
         raise AppException(
             400, f"attachments: {len(raw)} files exceed {ATTACHMENTS_MAX_COUNT} ({limit})"
@@ -467,16 +521,17 @@ def prepare(body: Body, *, streaming: bool, continuation: bool = False) -> LlmRe
     model = str(_setting(params, "model", "llm.model", DEFAULT_MODEL))
     max_tokens = _whole_number(
         "params.max_tokens",
-        _setting(params, "max_tokens", "llm.max.tokens", str(DEFAULT_MAX_TOKENS)),
+        _setting(params, "max_tokens", _MAX_TOKENS_KEY, str(DEFAULT_MAX_TOKENS)),
         1,
     )
     timeout_ms = _whole_number(
         "params.timeout_ms",
-        _setting(params, "timeout_ms", "llm.timeout.ms", str(DEFAULT_TIMEOUT_MS)),
+        _setting(params, "timeout_ms", _TIMEOUT_KEY, str(DEFAULT_TIMEOUT_MS)),
         1,
+        MAX_TIMER_MS,
     )
     max_retries = _whole_number(
-        "llm.max.retries", _prop("llm.max.retries", str(DEFAULT_MAX_RETRIES)), 0
+        _MAX_RETRIES_KEY, _prop(_MAX_RETRIES_KEY, str(DEFAULT_MAX_RETRIES)), 0
     )
     return LlmRequest(
         model=model,
@@ -596,13 +651,14 @@ def _results(raw: Any) -> list[dict[str, Any]] | None:
     return raw
 
 
-def _duration(name: str, value: Any, minimum: int) -> int:
-    """Seconds from a whole number or a duration such as 30m, 12h or 2d, or a 400 naming it."""
+def _duration(name: str, value: Any, minimum: int, maximum: int = MAX_WHOLE) -> int:
+    """Seconds from a whole number or a duration such as 30m, 12h or 2d, or a 400 naming it. A
+    duration that becomes a date has a maximum of its own, refused the same way."""
     text = _number_text(value)
     match = DURATION.fullmatch(text) if text is not None else None
     count = _whole(match.group(1)) if match else None
     seconds = -1 if match is None or count is None else count * DURATION_SECONDS[match.group(2)]
-    if not minimum <= seconds <= MAX_WHOLE:
+    if not minimum <= seconds <= maximum:
         raise AppException(
             400,
             f"{name} must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= {minimum}",
@@ -626,10 +682,10 @@ def prepare_loop(body: dict[str, Any]) -> LoopTurn:
     results = _results(body.get("results"))
     ttl = body.get("ttl")
     if ttl is None:
-        ttl = _prop("llm.transcript.ttl", DEFAULT_TRANSCRIPT_TTL)
+        ttl = _prop(_TRANSCRIPT_TTL_KEY, DEFAULT_TRANSCRIPT_TTL)
     retention = body.get("retention")
     if retention is None:
-        retention = _prop("llm.transcript.retention", DEFAULT_TRANSCRIPT_RETENTION)
+        retention = _prop(_TRANSCRIPT_RETENTION_KEY, DEFAULT_TRANSCRIPT_RETENTION)
     ttl_s = _duration("ttl", ttl, 1)
     retention_s = _duration("retention", retention, 0)
     _check_turn_shape(body, conversation, turn, results)
@@ -768,15 +824,21 @@ def _bedrock_client(aws_api: str) -> Any:
         raise AppException(503, MISSING_AWS_REGION) from exc
 
 
+def _backend_name() -> str:
+    """The route to the models the configuration names, or a 501 that names the ones served."""
+    name = str(_prop("llm.backend", DEFAULT_BACKEND) or DEFAULT_BACKEND).lower()
+    if name not in BACKENDS:
+        raise AppException(
+            501, f"unknown LLM backend '{name}' - this helper serves: {', '.join(BACKENDS)}"
+        )
+    return name
+
+
 def get_backend() -> Backend:
     global _backend
     backend = _backend
     if backend is None:
-        name = str(_prop("llm.backend", DEFAULT_BACKEND) or DEFAULT_BACKEND).lower()
-        if name not in BACKENDS:
-            raise AppException(
-                501, f"unknown LLM backend '{name}' - this helper serves: {', '.join(BACKENDS)}"
-            )
+        name = _backend_name()
         # credentials resolve per call, so the app starts (and reports its health) without one
         aws_api = _aws_api() if name == BEDROCK_BACKEND else AWS_API_MANTLE
         client = _bedrock_client(aws_api) if name == BEDROCK_BACKEND else anthropic.AsyncAnthropic()
@@ -959,6 +1021,22 @@ def _check_image(
         )
 
 
+def _read_up_to(handle: io.BufferedReader, limit: int) -> bytes:
+    """At most ``limit`` bytes of an open file, a piece at a time, as the Node.js twin reads it:
+    a file may grow under the read, and one read of the whole allowance would ask for that much
+    memory at once whatever the file's size - a MemoryError under a very large
+    llm.attachments.max.bytes."""
+    pieces: list[bytes] = []
+    held = 0
+    while held < limit:
+        piece = handle.read(min(limit - held, _READ_PIECE))
+        if not piece:
+            break
+        pieces.append(piece)
+        held += len(piece)
+    return b"".join(pieces)
+
+
 def _load_attachments(
     specs: tuple[Attachment, ...], root: Path, max_bytes: int, image_max_encoded: int
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
@@ -976,7 +1054,7 @@ def _load_attachments(
         if total + file.stat().st_size > max_bytes:
             raise AppException(400, over.format(max_bytes, ATTACHMENTS_MAX_BYTES, max_bytes))
         with file.open("rb") as handle:
-            data = handle.read(max_bytes - total + 1)  # bounded: a file may grow under the read
+            data = _read_up_to(handle, max_bytes - total + 1)
         total += len(data)
         if total > max_bytes:
             raise AppException(400, over.format(max_bytes, ATTACHMENTS_MAX_BYTES, max_bytes))
@@ -1021,11 +1099,7 @@ async def attach(request: LlmRequest, backend: Backend) -> Attached:
     if last["role"] != "user":
         raise AppException(400, "attachments go with the last turn, which must be the user's")
     root = attachments_root()
-    max_bytes = _whole_number(
-        ATTACHMENTS_MAX_BYTES,
-        _prop(ATTACHMENTS_MAX_BYTES, str(DEFAULT_ATTACHMENTS_MAX_BYTES)),
-        1,
-    )
+    max_bytes = _attachments_max_bytes()
     blocks, references, size = await asyncio.to_thread(
         _load_attachments, request.attachments, root, max_bytes, backend.image_max_encoded
     )
@@ -1040,16 +1114,19 @@ async def attach(request: LlmRequest, backend: Backend) -> Attached:
 
 
 async def attachments_boot() -> None:  # NOSONAR - async by contract: the host awaits it at startup
-    """A root that is configured and is not a folder is a deployment error: stop by name at
-    start, before a request finds it."""
-    if not _prop(ATTACHMENTS_ROOT):
-        return
+    """A limit that is not a whole number, and a root that is configured and is not a folder,
+    is a deployment error: stop by name at start, before a request finds it."""
+    configured = bool(_prop(ATTACHMENTS_ROOT))
     try:
-        attachments_root()
+        _attachments_max_count()
+        _attachments_max_bytes()
+        if configured:
+            attachments_root()
     except AppException as exc:
         log.error("attachments cannot start - %s", exc.message)
         raise SystemExit(1) from exc
-    log.info("attachments ready - %s is set", ATTACHMENTS_ROOT)
+    if configured:
+        log.info("attachments ready - %s is set", ATTACHMENTS_ROOT)
 
 
 # --- one provider call, shared by both routes ------------------------------------------
@@ -1513,18 +1590,21 @@ def _redis_store() -> RedisStore:
 
     timeout_s = (
         _whole_number(
-            "llm.transcript.redis.timeout.ms", _prop("llm.transcript.redis.timeout.ms", "5000"), 1
+            "llm.transcript.redis.timeout.ms",
+            _prop("llm.transcript.redis.timeout.ms", "5000"),
+            1,
+            MAX_TIMER_MS,
         )
         / 1000
     )
     client = redis_async.Redis(
         host=str(_prop("llm.transcript.redis.host", "127.0.0.1")),
         port=_whole_number(
-            "llm.transcript.redis.port", _prop("llm.transcript.redis.port", "6379"), 1
+            "llm.transcript.redis.port", _prop("llm.transcript.redis.port", "6379"), 1, MAX_PORT
         ),
         username=_prop("llm.transcript.redis.username") or None,
         password=_prop("llm.transcript.redis.password") or None,
-        ssl=str(_prop("llm.transcript.redis.ssl", "false")).lower() == "true",
+        ssl=_switch("llm.transcript.redis.ssl", False),
         db=_whole_number(
             "llm.transcript.redis.database", _prop("llm.transcript.redis.database", "0"), 0
         ),
@@ -2000,12 +2080,14 @@ def _postgres_audit_store() -> PostgresAuditStore:
     from psycopg_pool import AsyncConnectionPool  # the [postgres] extra; checked above
 
     prefix = "llm.transcript.audit.postgres."
-    timeout_ms = _whole_number(prefix + "timeout.ms", _prop(prefix + "timeout.ms", "5000"), 1)
+    timeout_ms = _whole_number(
+        prefix + "timeout.ms", _prop(prefix + "timeout.ms", "5000"), 1, MAX_TIMER_MS
+    )
     timeout_s = timeout_ms / 1000
-    ssl = str(_prop(prefix + "ssl", "true")).lower() == "true"
+    ssl = _switch(prefix + "ssl", True)
     settings: dict[str, Any] = {
         "host": str(_prop(prefix + "host", "127.0.0.1")),
-        "port": _whole_number(prefix + "port", _prop(prefix + "port", "5432"), 1),
+        "port": _whole_number(prefix + "port", _prop(prefix + "port", "5432"), 1, MAX_PORT),
         "dbname": str(_prop(prefix + "database", "mercury")),
         "user": _prop(prefix + "username") or None,
         "password": _prop(prefix + "password") or None,
@@ -2060,6 +2142,7 @@ def _audit_retention_s() -> int:
         "llm.transcript.audit.retention",
         _prop("llm.transcript.audit.retention", DEFAULT_AUDIT_RETENTION),
         0,
+        MAX_AUDIT_RETENTION_S,
     )
 
 
@@ -2068,6 +2151,7 @@ def _audit_sweep_ms() -> int:
         "llm.transcript.audit.sweep.ms",
         _prop("llm.transcript.audit.sweep.ms", str(DEFAULT_AUDIT_SWEEP_MS)),
         0,
+        MAX_TIMER_MS,
     )
 
 
@@ -2104,7 +2188,7 @@ async def _notify_audit(conversation: str, turn: int, closed: bool) -> None:
 
 
 def audit_single_configured() -> bool:
-    return audit_configured() and str(_prop(AUDIT_SINGLE, "false")).lower() == "true"
+    return audit_configured() and _switch(AUDIT_SINGLE, False)
 
 
 def _single_status(stop_reason: str) -> str:
@@ -2351,9 +2435,10 @@ async def _sweep_forever(interval_ms: int) -> None:
 
 async def audit_boot() -> None:
     """Start the audit when llm.transcript.audit is configured: register transcript.audit with one
-    instance, open the store and start the sweep. A driver that is not installed, and a grace or
-    a retention that is not a duration, stops the application by name (a deployment error); a
-    database that does not answer is logged, and the sweep repairs what the outage defers."""
+    instance, open the store and start the sweep. A driver that is not installed, and a setting
+    of the audit that is wrong - its grace, its retention, its sweep, a switch, a connection key -
+    stops the application by name (a deployment error); a database that does not answer is
+    logged, and the sweep repairs what the outage defers."""
     global _sweep_task
     if not audit_configured():
         return
@@ -2362,11 +2447,13 @@ async def audit_boot() -> None:
         # would surface after the model was called
         _audit_grace_s()
         _audit_retention_s()
+        sweep_ms = _audit_sweep_ms()
+        single = audit_single_configured()
         audit = get_audit_store()
     except AppException as exc:
         log.error("transcript audit store cannot start - %s", exc.message)
         raise SystemExit(1) from exc
-    if audit_single_configured() and not _prop(_TRANSCRIPT_STORE_KEY):
+    if single and not _prop(_TRANSCRIPT_STORE_KEY):
         # a single call's record waits in the working store for its check: a deployment error
         log.error("transcript audit store cannot start - %s", MISSING_SINGLE_STORE)
         raise SystemExit(1)
@@ -2383,7 +2470,6 @@ async def audit_boot() -> None:
             "outage defers",
             audit.name, _audit_failure(exc),
         )  # fmt: skip
-    sweep_ms = _audit_sweep_ms()
     if sweep_ms > 0 and _sweep_task is None:
         _sweep_task = asyncio.get_running_loop().create_task(
             _sweep_forever(sweep_ms), name="transcript-audit-sweep"
@@ -2401,6 +2487,42 @@ async def audit_shutdown() -> None:
     audit = _audit
     if audit is not None:
         await audit.close()
+
+
+# --- the start: a setting that is wrong stops the application before a request finds it ---------
+
+
+def _check_settings() -> None:
+    """The settings a request falls back on, each read once under its own name, or an
+    AppException that names it. A request's own params are checked on the request, as before."""
+    _check_provider({})
+    if _backend_name() == BEDROCK_BACKEND:
+        _aws_api()
+    _whole_number(_MAX_TOKENS_KEY, _prop(_MAX_TOKENS_KEY, str(DEFAULT_MAX_TOKENS)), 1)
+    _whole_number(_TIMEOUT_KEY, _prop(_TIMEOUT_KEY, str(DEFAULT_TIMEOUT_MS)), 1, MAX_TIMER_MS)
+    _whole_number(_MAX_RETRIES_KEY, _prop(_MAX_RETRIES_KEY, str(DEFAULT_MAX_RETRIES)), 0)
+    _effort_level(_EFFORT_KEY, _prop(_EFFORT_KEY))
+    _fallbacks_enabled()
+    _switch("llm.log.batches", False)
+    _duration(_TRANSCRIPT_TTL_KEY, _prop(_TRANSCRIPT_TTL_KEY, DEFAULT_TRANSCRIPT_TTL), 1)
+    _duration(
+        _TRANSCRIPT_RETENTION_KEY,
+        _prop(_TRANSCRIPT_RETENTION_KEY, DEFAULT_TRANSCRIPT_RETENTION),
+        0,
+    )
+
+
+async def settings_boot() -> None:  # NOSONAR - async by contract: the host awaits it at startup
+    """The helper's settings are read when it starts - the ones a request falls back on, and the
+    transcript store with its connection keys when one is named: a wrong one is a deployment
+    error and stops the application by name, before a request finds it."""
+    try:
+        _check_settings()
+        if _prop(_TRANSCRIPT_STORE_KEY):
+            get_store()
+    except AppException as exc:
+        log.error("llm.helper cannot start - %s", exc.message)
+        raise SystemExit(1) from exc
 
 
 # --- the functions -----------------------------------------------------------------------
@@ -2444,6 +2566,8 @@ async def llm_chat(headers: dict[str, str], body: Body) -> dict[str, Any]:
     if isinstance(body, dict) and _is_loop(body):
         return await _loop_turn(headers, body)
     request = prepare(body, streaming=False)
+    # the switch, read before the model is called: a wrong one costs no token
+    single = audit_single_configured()
     started = time.perf_counter()
     started_at = iso_utc()
     try:
@@ -2456,7 +2580,7 @@ async def llm_chat(headers: dict[str, str], body: Body) -> dict[str, Any]:
             raise
         log.warning("llm.chat failed - status=%d", failure.status)
         raise failure from exc
-    if audit_single_configured():
+    if single:
         # before the reply is judged: a refusal, a cut-off reply and a reply that is a 422 below
         # were answered by the model and cost tokens, so they are recorded too. With attachments
         # the record keeps a reference to each file, never its bytes
@@ -2502,6 +2626,9 @@ async def llm_stream(headers: dict[str, str], event: EventEnvelope) -> None:
     try:
         request = prepare(event.body, streaming=True)
         backend = get_backend()
+        # the switches, read before the model is called: a wrong one costs no token
+        single = audit_single_configured()
+        batch_log = _switch("llm.log.batches", False)
     except AppException as exc:
         out.fail(exc)
         return
@@ -2512,7 +2639,6 @@ async def llm_stream(headers: dict[str, str], event: EventEnvelope) -> None:
         "my_correlation_id": headers.get("my_correlation_id"),
     }
     frames = 0
-    batch_log = str(_prop("llm.log.batches", "false")).lower() == "true"
 
     def forward(text: str) -> None:
         nonlocal frames
@@ -2529,7 +2655,7 @@ async def llm_stream(headers: dict[str, str], event: EventEnvelope) -> None:
     started_at = iso_utc()
     try:
         done = await _complete(request, backend, on_text=forward)
-        if audit_single_configured():
+        if single:
             # a stream the model completed is a single call like any other (RFC-0015)
             _audit_single(headers, request, done, (started_at, iso_utc()))
         _judge(request, done, has_content=frames > 0)
@@ -2643,6 +2769,8 @@ async def llm_health(headers: dict[str, str], _body: Body) -> Any:
     return "llm.helper is running fine"
 
 
+# the settings first: a wrong one stops the start before the audit opens its store
+platform.on_startup(settings_boot)
 # the audit starts inside the serving loop, before the first request, when it is configured
 platform.on_startup(audit_boot)
 platform.on_startup(attachments_boot)  # a configured root that is not a folder stops the start

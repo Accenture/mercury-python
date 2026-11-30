@@ -13,7 +13,7 @@ import pytest
 import pytest_asyncio
 from aiohttp import web
 
-from mercury_composable import AppConfig, Body, FunctionRegistry, __version__
+from mercury_composable import AppConfig, AppException, Body, FunctionRegistry, __version__
 from mercury_composable.otel import (
     DISTRIBUTED_TRACE_FORWARDER,
     INSTRUMENTATION_SCOPE,
@@ -26,6 +26,7 @@ from mercury_composable.otel import (
     parse_headers,
     span_from_dataset,
 )
+from mercury_composable.otel import enabled as otel_enabled
 from mercury_composable.otel.span import (
     KIND_INTERNAL,
     KIND_SERVER,
@@ -479,6 +480,36 @@ def _config(**keys: str) -> AppConfig:
     for key, value in keys.items():
         config.set(key.replace("_", "."), value)
     return config
+
+
+# the values a switch is read from, and what it is set to: None for one that is refused
+SWITCH_PROBES: list[tuple[Any, bool | None]] = [
+    (True, True), ("true", True), ("TRUE", True), ("tRuE", True), (False, False), ("false", False),
+    ("False", False), ("yes", None), ("no", None), ("on", None), ("off", None), ("1", None), (1, None),
+    (0, None), (" true ", None), ("maybe", None)]
+
+
+def test_the_switch_is_true_or_false_and_off_without_a_value() -> None:
+    config = AppConfig(argv=[])
+    assert otel_enabled(config) is False
+    config.set("otel.forwarding", "")
+    assert otel_enabled(config) is False
+    for value, expected in SWITCH_PROBES:
+        config.set("otel.forwarding", value)
+        if expected is None:
+            with pytest.raises(AppException) as refusal:
+                otel_enabled(config)
+            assert (refusal.value.status, refusal.value.message) == (400, "otel.forwarding must be true or false")
+        else:
+            assert otel_enabled(config) is expected, value
+
+
+def test_a_switch_that_is_neither_stops_the_start_by_name() -> None:
+    registry = FunctionRegistry()
+    with pytest.raises(AppException) as refusal:
+        activate(_config(otel_forwarding="yes"), registry)
+    assert refusal.value.message == "otel.forwarding must be true or false"
+    assert not registry.exists(DISTRIBUTED_TRACE_FORWARDER)
 
 
 def test_the_switch_is_the_only_thing_that_turns_it_on() -> None:

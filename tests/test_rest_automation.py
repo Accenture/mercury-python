@@ -28,6 +28,8 @@ from mercury_composable import (
     get_trace,
     load_config,
 )
+from mercury_composable.event_stream import keep_alive_ms
+from mercury_composable.rest_automation import RestAutomation
 from mercury_composable.rest_routing import (
     CorsInfo,
     HeaderTransform,
@@ -40,6 +42,7 @@ from mercury_composable.rest_routing import (
     parse_cookies,
     parse_query,
     parse_timeout,
+    parse_upload,
     render_payload,
     stream_text,
 )
@@ -48,7 +51,7 @@ from mercury_composable.server import EventApiServer
 Serve = Callable[[FunctionRegistry], AbstractAsyncContextManager[str]]
 VECTORS = Path(__file__).parent / "vectors" / "rest-automation-vectors.json"
 # the Node twin pins the same digest: change the file in both packs or in neither
-VECTORS_SHA256 = "02fb140f780a9b781dc6cfc7a1c48b1b8094a089cae350dbf5e813754517a51d"
+VECTORS_SHA256 = "d7fdef7f56529bdc1faffdefda87bb1cfc70c91600faa8049940e2c594ca3d24"
 MY_CID = "my_correlation_id"
 
 
@@ -74,7 +77,7 @@ def _route_view(route: Any) -> dict[str, Any]:
 def test_the_vector_file_is_the_one_the_node_twin_runs(vectors: dict[str, Any]):
     digest = hashlib.sha256(VECTORS.read_bytes()).hexdigest()
     assert digest == VECTORS_SHA256, "update both packs' pins when the shared file changes"
-    assert vectors["version"] == 3
+    assert vectors["version"] == 5
 
 
 def test_vectors_load_cases(vectors: dict[str, Any]):
@@ -226,6 +229,30 @@ def test_vectors_upload_read_cases(vectors: dict[str, Any]):
         files = [{"name": f.name, "content_type": f.content_type, "size": f.size, "tag": f.tag,
                   "content_base64": base64.b64encode(f.content).decode("ascii")} for f in request.files()]
         assert files == expect["files"], case["name"]
+
+
+UPLOAD_BOUND = 16 * 1024 * 1024
+
+
+def _upload_body(case: dict[str, Any]) -> bytes:
+    """A case's body: text, or base64 where the bytes are no UTF-8."""
+    return base64.b64decode(case["body_base64"]) if "body_base64" in case else case["body"].encode("utf-8")
+
+
+def test_vectors_upload_cases(vectors: dict[str, Any]):
+    for case in vectors["upload_cases"]:
+        bound = case.get("bound", UPLOAD_BOUND)
+        if "error" in case:
+            with pytest.raises(AppException) as raised:
+                parse_upload(_upload_body(case), case["content_type"], bound)
+            assert raised.value.status == case["status"], case["name"]
+            assert raised.value.message == case["error"], case["name"]
+            continue
+        files, fields = parse_upload(_upload_body(case), case["content_type"], bound)
+        found = [{"name": f.name, "content_type": f.content_type, "size": f.size, "tag": f.tag,
+                  "content_base64": base64.b64encode(f.content).decode("ascii")} for f in files]
+        assert found == case["files"], case["name"]
+        assert fields == case["fields"], case["name"]
 
 
 def test_vectors_response_cases(vectors: dict[str, Any]):
@@ -915,6 +942,64 @@ async def test_default_entries_serve_the_host_paths(rest_url: str):
     assert status == 200
 
 
+NAMES_YAML = """\
+rest:
+  - service: "names.view"
+    methods: ['GET', 'POST']
+    url: "/names/{__proto__}/{constructor}"
+    authentication: "names.auth"
+    upload: true
+"""
+# what the function behind the entry sees of the requests of the test below, the same in both packs
+NAMES_SEEN: dict[str, Any] = {
+    "path": {"__proto__": "one", "constructor": "two"},
+    "query": {"__proto__": "q1", "constructor": ["q2", "q3"], "toString": "q4"},
+    "cookies": {"__proto__": "k1", "constructor": "k2"},
+    "session": {"__proto__": "s1", "constructor": "s2"},
+    "header": "h1",
+    "absent": {"query": True, "cookie": True, "session": True, "path": True},
+}
+
+
+async def test_a_name_every_object_of_the_twin_carries_is_a_name_like_any_other(tmp_path: Path, serve: Serve):
+    """``__proto__``, ``constructor`` and ``toString`` - names every object of the Node.js twin
+    carries - as a query parameter, a form field, an upload's field, a cookie, a header, a path
+    parameter and a session key reach the function as plain values, and one the request does not
+    hold reads as any name it does not hold: the same request reads the same in both packs."""
+    registry = FunctionRegistry()
+
+    async def auth(_headers: dict[str, str], _body: Body):
+        return EventEnvelope().set_header("__proto__", "s1").set_header("constructor", "s2").set_body(True)
+
+    async def view(_headers: dict[str, str], body: Body):
+        request = AsyncHttpRequest(body)
+        return {"path": request.path_parameters, "query": request.query_parameters_map,
+                "cookies": request.cookies, "session": request.session, "header": request.header("__proto__"),
+                "absent": {"query": request.query_parameter("valueOf") is None,
+                           "cookie": request.cookie("toString") is None,
+                           "session": request.session_info("toString") is None,
+                           "path": request.path_parameter("toString") is None}}
+
+    registry.register("names.auth", auth)
+    registry.register("names.view", view)
+    sent = {"Cookie": "__proto__=k1; constructor=k2", "__proto__": "h1"}
+    with configured(tmp_path, NAMES_YAML):
+        async with serve(registry) as base:
+            url = f"{base}/names/one/two"
+            status, _, body = await http(f"{url}?__proto__=q1&constructor=q2&constructor=q3&toString=q4", headers=sent)
+            assert status == 200
+            assert json.loads(body) == NAMES_SEEN
+            # a form's fields, and an upload's, join the query parameters under the same names
+            status, _, body = await http(url, "POST", {**sent, "Content-Type": "application/x-www-form-urlencoded"},
+                                         "__proto__=q1&constructor=q2&constructor=q3&toString=q4")
+            assert status == 200
+            assert json.loads(body) == {**NAMES_SEEN, "query": {**NAMES_SEEN["query"], "constructor": "q3"}}
+            headers, multipart = multipart_body(text_field("__proto__", "q1"), text_field("toString", "q4"))
+            status, _, body = await http(url, "POST", {**sent, **headers}, multipart)
+            assert status == 200
+            assert json.loads(body) == {**NAMES_SEEN, "query": {"__proto__": "q1", "toString": "q4"}}
+
+
 DEFAULT_OVERRIDE_YAML = """\
 rest:
   - service: "event.api.service"
@@ -1444,3 +1529,278 @@ async def test_a_segment_that_cannot_be_rendered_fails_the_stream_in_band_and_is
             edge = await _edge_record(probe, "/api/unrenderable/lines")
             assert edge["status"] == 500
             assert edge["exception"] == "Reply cannot be rendered"
+
+
+# ---- the loose ends: one rule for a setting, an upload, a refusal ----
+
+async def test_the_edge_reads_every_upload_case_as_the_reader_does(
+    tmp_path: Path, probe: Probe, serve: Serve, vectors: dict[str, Any]
+):
+    """Every upload case of the shared vectors through the edge over HTTP: the files and the
+    fields a function receives, or the engines' error body with the reader's status and message."""
+    by_bound: dict[int, list[dict[str, Any]]] = {}
+    for case in vectors["upload_cases"]:
+        by_bound.setdefault(case.get("bound", UPLOAD_BOUND), []).append(case)
+    for bound, cases in by_bound.items():
+        with configured(tmp_path, REST_YAML, {"rest.upload.max.bytes": bound}):
+            async with serve(build_registry(probe)) as base:
+                for case in cases:
+                    headers = {"Content-Type": case["content_type"], "Accept": "application/json"}
+                    status, _, body = await http(f"{base}/api/upload", "POST", headers, _upload_body(case))
+                    reply = json.loads(body)
+                    if "error" in case:
+                        assert status == case["status"], case["name"]
+                        assert reply == {"status": case["status"], "message": case["error"],
+                                         "type": "error"}, case["name"]
+                        continue
+                    assert status == 200, case["name"]
+                    assert reply["files"] == [
+                        {"name": f["name"], "type": f["content_type"], "size": f["size"], "tag": f["tag"],
+                         "sha256": hashlib.sha256(base64.b64decode(f["content_base64"])).hexdigest()}
+                        for f in case["files"]], case["name"]
+                    assert reply["query"] == case["fields"], case["name"]
+
+
+async def test_an_upload_that_outgrows_its_bound_by_more_than_its_framing_is_refused_unread(
+    tmp_path: Path, probe: Probe, serve: Serve
+):
+    """The body is read within the bound and the megabyte its delimiters and headers may take:
+    one that outgrows that is the 413 of the bound, whatever its parts would have been."""
+    headers = {"Content-Type": f"multipart/form-data; boundary={BOUNDARY}", "Accept": "application/json"}
+    with configured(tmp_path, REST_YAML, {"rest.upload.max.bytes": 40}):
+        async with serve(build_registry(probe)) as base:
+            status, _, body = await http(f"{base}/api/upload", "POST", headers, b"x" * (40 + 1024 * 1024 + 1))
+            assert status == 413
+            assert json.loads(body) == {"status": 413, "message": "Upload exceeds 40 bytes", "type": "error"}
+            # a body that small is read, and refused for what it is
+            status, _, body = await http(f"{base}/api/upload", "POST", headers, b"x" * (40 + 1024 * 1024))
+            assert status == 400
+            assert json.loads(body)["message"] == \
+                "Invalid multipart body - no part is delimited by the boundary the content type declares"
+
+
+OVERRIDE_YAML = """\
+rest:
+  - service: "plain.text"
+    methods: ['POST']
+    url: "/api/override"
+    tracing: ${rest.test.flag:false}
+    timeout: ${rest.test.timeout:10s}
+"""
+
+
+def test_a_reference_in_rest_yaml_sees_an_override(tmp_path: Path, probe: Probe):
+    """``tracing: ${flag:false}`` with ``-Dflag=true`` is on, as in the Java engine: a reference
+    reads the key as a key is read - an override before the file's value."""
+    write(tmp_path / "app" / "resources" / "application.yml", "rest.test.flag: false\n")
+    with configured(tmp_path, OVERRIDE_YAML):
+        server = EventApiServer(build_registry(probe))
+        assert server.rest is not None
+        entry = server.rest.table.find("POST", "/api/override")
+        assert entry is not None
+        assert entry.info.tracing is False
+        assert entry.info.timeout_ms == 10000
+    with configured(tmp_path, OVERRIDE_YAML, {"rest.test.flag": "true", "rest.test.timeout": "45s"}):
+        server = EventApiServer(build_registry(probe))
+        assert server.rest is not None
+        entry = server.rest.table.find("POST", "/api/override")
+        assert entry is not None
+        assert entry.info.tracing is True
+        assert entry.info.timeout_ms == 45000
+
+
+KEEP_ALIVE_RULE = ("event.stream.keep.alive must be a duration such as 30s, 2m or 500ms"
+                   " (seconds, ms, s, m, h, d), or 0 for none")
+UPLOAD_BOUND_RULE = "rest.upload.max.bytes must be a whole number >= 0"
+TIMEOUT_RULE = "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+WRONG_SETTINGS: list[tuple[str, Any, str]] = [
+    ("rest.automation", "maybe", "rest.automation must be true or false"),
+    ("rest.automation", "yes", "rest.automation must be true or false"),
+    ("rest.automation", 1, "rest.automation must be true or false"),
+    ("rest.automation", " true ", "rest.automation must be true or false"),
+    ("rest.upload.max.bytes", "12abc", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "1_000", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "0x10", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "1e3", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "40.9", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", 40.9, UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", -5, UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "-5", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", "", UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", True, UPLOAD_BOUND_RULE),
+    ("rest.upload.max.bytes", 9007199254740992, UPLOAD_BOUND_RULE),
+    ("event.stream.keep.alive", "1.5s", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "0.5s", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "1_0s", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "1e3ms", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "-1s", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "soon", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "", KEEP_ALIVE_RULE),
+    # longer than a timer of the Node.js twin holds: 2147483647 ms
+    ("event.stream.keep.alive", "2147483648ms", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", "25d", KEEP_ALIVE_RULE),
+    ("event.stream.keep.alive", 2147484, KEEP_ALIVE_RULE),
+    ("app.log.context", "off", "app.log.context must be true or false"),
+    ("app.log.context", "yes", "app.log.context must be true or false"),
+    ("app.log.context", 0, "app.log.context must be true or false"),
+    ("rest.test.timeout", "1_0s", TIMEOUT_RULE),
+    ("rest.test.timeout", "\u0663s", TIMEOUT_RULE),
+    ("rest.test.timeout", "1e3", TIMEOUT_RULE),
+]
+
+
+@pytest.mark.parametrize(("key", "value", "message"), WRONG_SETTINGS)
+def test_a_setting_that_is_wrong_stops_the_start_by_name(
+    tmp_path: Path, probe: Probe, key: str, value: Any, message: str
+):
+    """A switch that is neither true nor false, a bound that is no whole number, a keep-alive and
+    an entry's timeout that are no duration: none of them is read as off or as a default."""
+    with configured(tmp_path, OVERRIDE_YAML, {key: value}):
+        registry = build_registry(probe)
+        with pytest.raises(AppException) as raised:
+            EventApiServer(registry)
+        assert raised.value.status == 400
+        assert raised.value.message == message
+
+
+@pytest.mark.parametrize("word", ["yes", "Yes", "on", "ON", "no", "off"])
+def test_a_switch_written_yes_or_on_in_the_file_is_refused(tmp_path: Path, probe: Probe, word: str):
+    """``yes``, ``no``, ``on`` and ``off`` are text in the packs - the Java engine's reader takes
+    them for booleans, a spelling no guide documents - so a switch written that way in the file is
+    refused by name: never read as on, and never as off."""
+    folder = tmp_path / "app"
+    write(folder / "resources" / "application.yml", f"rest.automation: {word}\n")
+    write(folder / "resources" / "rest.yaml", OVERRIDE_YAML)
+    load_config(app_dir=str(folder))
+    try:
+        assert app_config().get("rest.automation") == word
+        registry = build_registry(probe)
+        with pytest.raises(AppException) as raised:
+            EventApiServer(registry)
+        assert raised.value.message == "rest.automation must be true or false"
+    finally:
+        load_config()
+
+
+RIGHT_SETTINGS: list[tuple[dict[str, Any], int, int]] = [
+    ({}, 16 * 1024 * 1024, 30000),
+    ({"rest.upload.max.bytes": "40", "event.stream.keep.alive": "500ms"}, 40, 500),
+    ({"rest.upload.max.bytes": 16000.0, "event.stream.keep.alive": 2}, 16000, 2000),
+    ({"rest.upload.max.bytes": " 0 ", "event.stream.keep.alive": "0"}, 0, 0),
+    ({"rest.upload.max.bytes": 9007199254740991, "event.stream.keep.alive": "1h"}, 9007199254740991, 3600000),
+    ({"rest.automation": "TRUE", "event.stream.keep.alive": " 2m "}, 16 * 1024 * 1024, 120000),
+    ({"event.stream.keep.alive": "2147483647ms", "app.log.context": "FALSE"}, 16 * 1024 * 1024, 2147483647),
+    ({"event.stream.keep.alive": "24d", "app.log.context": True}, 16 * 1024 * 1024, 2073600000),
+]
+
+
+@pytest.mark.parametrize(("settings", "bound", "keep_alive"), RIGHT_SETTINGS)
+def test_a_number_and_a_duration_are_read_by_one_rule(
+    tmp_path: Path, probe: Probe, settings: dict[str, Any], bound: int, keep_alive: int
+):
+    with configured(tmp_path, OVERRIDE_YAML, settings):
+        server = EventApiServer(build_registry(probe))
+        assert server.rest is not None
+        assert server.rest.upload_max_bytes == bound
+        assert keep_alive_ms() == keep_alive
+
+
+def test_the_switch_is_off_for_false_no_value_and_an_empty_one(tmp_path: Path, probe: Probe):
+    for value in (False, "false", "FALSE", "", None):
+        with configured(tmp_path, OVERRIDE_YAML, {"rest.automation": value}):
+            assert EventApiServer(build_registry(probe)).rest is None, repr(value)
+
+
+def test_a_heads_x_ttl_is_a_whole_number_of_seconds():
+    """The idle allowance a stream's head asks for: digits and nothing else, in both packs."""
+    def idle(ttl: str) -> int:
+        head = EventEnvelope().set_header("x-ttl", ttl)
+        return RestAutomation._stream_head(head, 30000)[3]
+    assert idle("5") == 5000
+    assert idle(" 5 ") == 5000
+    for ttl in ("0", "1_0", "+5", "-5", "5.0", "5e0", "\u0665", "five", ""):
+        assert idle(ttl) == 30000, ttl
+
+
+FILTER_FAILS_YAML = """\
+rest:
+  - service: "plain.text"
+    methods: ['GET']
+    url: "/api/text"
+static-content:
+  filter:
+    path: ["*.html"]
+    service: "http.request.filter"
+"""
+
+
+async def test_a_filter_reply_that_cannot_be_rendered_is_the_engines_500(
+    tmp_path: Path, probe: Probe, serve: Serve
+):
+    """A filter's own reply is the response when its status is not 200; one that cannot be
+    rendered is answered as any other such reply - never with the web framework's own page."""
+    with configured(tmp_path, FILTER_FAILS_YAML, public={"about.html": "<h1>about</h1>"}):
+        registry = build_registry(probe)
+
+        async def http_filter(_headers: dict[str, str], _body: Body):
+            return EventEnvelope().set_status(401).set_header("x-filter", "demo").set_body({"when": {1, 2}})
+
+        registry.register("http.request.filter", http_filter)
+        async with serve(registry) as base:
+            status, lines, body = await http(f"{base}/about.html", headers={"Accept": "application/json"})
+            assert status == 500
+            assert header(lines, "content-type") == "application/json"
+            assert body == UNRENDERABLE
+            assert header(lines, "x-filter") is None
+
+
+TRACED_UPLOAD_YAML = """\
+rest:
+  - service: "upload.probe"
+    methods: ['POST']
+    url: "/api/traced/upload"
+    upload: true
+    tracing: true
+"""
+
+
+async def _edge_records(probe: Probe, path: str, count: int) -> list[dict[str, Any]]:
+    """The edge's ``http.request`` records of the requests for ``path``, once ``count`` are seen."""
+    def found() -> list[dict[str, Any]]:
+        return [d["trace"] for d in probe.datasets
+                if d["trace"]["service"] == "http.request" and d["trace"]["path"] == path]
+    await _wait_for(lambda: len(found()) >= count)
+    return found()
+
+
+async def test_a_refusal_while_the_request_is_read_is_traced(tmp_path: Path, probe: Probe, serve: Serve):
+    """The engines record a traced request once its trace is resolved: a refusal raised while the
+    body is read - a 400, a 413 - leaves the edge's record, under the caller's span."""
+    trace_id, caller_span = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+    path = "POST /api/traced/upload"
+    with configured(tmp_path, TRACED_UPLOAD_YAML, {"rest.upload.max.bytes": 40}):
+        async with serve(build_registry(probe)) as base:
+            headers, data = multipart_body((["Content-Type: text/plain"], b"x"))
+            headers["traceparent"] = f"00-{trace_id}-{caller_span}-01"
+            status, _, body = await http(f"{base}/api/traced/upload", "POST", headers, data)
+            assert status == 400
+            refusal = "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+            assert json.loads(body)["message"] == refusal
+            records = await _edge_records(probe, path, 1)
+            assert records[0]["status"] == 400
+            assert records[0]["success"] is False
+            assert records[0]["exception"] == refusal
+            assert records[0]["id"] == trace_id
+            assert records[0]["parent_span_id"] == caller_span
+            headers, data = multipart_body(file_part("doc", "a.bin", b"\x01" * 41))
+            status, _, body = await http(f"{base}/api/traced/upload", "POST", headers, data)
+            assert status == 413
+            records = await _edge_records(probe, path, 2)
+            assert records[1]["status"] == 413
+            assert records[1]["exception"] == "Upload exceeds 40 bytes"
+            # an upload the edge takes is recorded as before, once
+            headers, data = multipart_body(file_part("doc", "a.bin", b"\x01" * 40))
+            status, _, _ = await http(f"{base}/api/traced/upload", "POST", headers, data)
+            assert status == 200
+            records = await _edge_records(probe, path, 3)
+            assert [r["status"] for r in records] == [400, 413, 200]

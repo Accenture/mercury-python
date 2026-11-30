@@ -226,6 +226,11 @@ class PostOffice:
             try:
                 return EventEnvelope.from_bytes(payload)
             except ValueError as e:
+                # an edge-level REST error - the peer's /api/event sits behind an entry that
+                # answered for it - is the failure it carries, as the engines' client reads it
+                failure = _rest_error_reply(payload, response.status)
+                if failure is not None:
+                    return failure
                 raise AppException(response.status,
                                    f"Invalid event-over-http response - {e}") from e
 
@@ -493,24 +498,34 @@ def _decode_frame(name: str | None, text: str, head_seen: bool,
     return segment, False
 
 
+def _rest_error_reply(payload: bytes, http_status: int) -> EventEnvelope | None:
+    """An edge-level REST error arrives as JSON, not as a serialized envelope
+    ('{"type": "error", "status": n, "message": text}') - unwrap it exactly as
+    the classic relay does; None when the payload is not one."""
+    if http_status < 400:
+        return None
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if isinstance(data, dict) and data.get("type") == "error" \
+            and isinstance(data.get("message"), str):
+        return EventEnvelope().set_status(http_status).set_body(data["message"])
+    return None
+
+
 def _decode_single_shot(payload: bytes, http_status: int) -> EventEnvelope:
     """Decode a single-shot Event-over-HTTP reply: a serialized envelope
     normally, with the classic tolerant handling of an edge-level REST error
-    body ('{"type": "error", "status": n, "message": text}' JSON) and of a
-    payload that is not a serialized envelope at all."""
+    body and of a payload that is not a serialized envelope at all."""
     if not payload:
         return EventEnvelope().set_status(http_status)
     try:
         reply = EventEnvelope.from_bytes(payload)
     except ValueError as e:
-        if http_status >= 400:
-            try:
-                data = json.loads(payload.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                data = None
-            if isinstance(data, dict) and data.get("type") == "error" \
-                    and isinstance(data.get("message"), str):
-                return EventEnvelope().set_status(http_status).set_body(data["message"])
+        failure = _rest_error_reply(payload, http_status)
+        if failure is not None:
+            return failure
         return EventEnvelope().set_status(400).set_body(
             f"Invalid event-over-http response - {e}")
     reply.reply_to = None

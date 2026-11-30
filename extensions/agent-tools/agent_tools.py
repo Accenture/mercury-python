@@ -11,11 +11,12 @@ The sandbox is deployment configuration, never an argument of a call:
 
 - ``tools.file.root`` names the one directory tree the four file tools may touch (``file.read``,
   ``file.write``, ``file.list``, ``file.search``). Every path is relative to it, resolved with
-  symbolic links followed, and refused when the result is outside the root.
+  symbolic links followed, and refused when the result is outside the root. A search by regular
+  expression runs in a child interpreter, ended at ``tools.file.search.timeout.ms``.
 - ``tools.web.allow`` names the host patterns the two web tools may reach (``web.fetch``,
   ``web.crawl``), over https unless a host is listed with ``http://``; an address in a loopback,
   private, link-local or multicast range is refused unless ``tools.web.allow.private=true``, and
-  every redirect is checked again.
+  every redirect is checked again. A URL is read by the tools' own rules, the same in both packs.
 - ``tools.graph.uri`` names the one graph database the four knowledge-graph tools reach over the
   Bolt protocol (``graph.schema``, ``graph.query`` in a read transaction; ``graph.write`` and
   ``graph.ingest`` only when ``tools.graph.write=true``, deletion only when ``tools.graph.delete=true``);
@@ -46,6 +47,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import codecs
+import contextlib
 import io
 import ipaddress
 import json
@@ -53,20 +56,22 @@ import os
 import re
 import socket
 import stat
+import subprocess
 import sys
-import urllib.robotparser
+import threading
 import zipfile
 from collections import deque
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
-from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiohttp
+from yarl import URL
 
 try:
     import neo4j
@@ -108,18 +113,35 @@ USER_AGENT = f"Mercury-Composable-AgentTools/{__version__} (+https://github.com/
 # the token robots.txt rules are matched against
 ROBOTS_AGENT = "MercuryComposable"
 
+# how a number is read, the same in both packs: the largest whole number both hold exactly
+# (2**53 - 1) - above it the Node.js twin's numbers round, and the twins would read two different
+# numbers from one value
+MAX_WHOLE = 9007199254740991
+# the longest wait both packs' timers hold, in milliseconds (2**31 - 1, about 24.8 days): the
+# Node.js twin's timers keep a delay in 32 bits with a sign and fire at once on a longer one
+MAX_TIMER_MS = 2147483647
+# the white space ignored around a number, a switch and an entry of a list: the characters
+# Python's str.strip() and JavaScript's trim() both take for white space, so neither pack
+# accepts a character the other refuses
+_BLANKS = "\t\n\x0b\x0c\r \xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+# a run of the digits 0 to 9: \d is those only under re.ASCII - without the flag it would let
+# in the digits of every script
+_DIGITS = re.compile(r"\d+", re.ASCII)
+
 # files: the workspace and its limits
 FILE_ROOT = "tools.file.root"
 FILE_MAX_BYTES = "tools.file.max.bytes"
 FILE_HIDDEN = "tools.file.hidden"
 FILE_WRITE_EXTENSIONS = "tools.file.write.extensions"
 FILE_LINE_MAX_CHARS = "tools.file.line.max.chars"
+FILE_SEARCH_TIMEOUT_MS = "tools.file.search.timeout.ms"
 DEFAULT_FILE_MAX_BYTES = 256 * 1024
 DEFAULT_LINE_MAX_CHARS = 500
+DEFAULT_SEARCH_TIMEOUT_MS = 10000
 LIST_DEFAULT, LIST_CAP = 200, 2000
 SEARCH_DEFAULT, SEARCH_CAP = 100, 1000
 CONTEXT_CAP = 3
-# how many directory entries a list or a search walks before it gives up - the tool's own bound
+# how many directory entries a list or a search looks at before it gives up - the tool's own bound
 SCAN_LIMIT = 20000
 WRITE_MODES = ("create", "overwrite", "append")
 
@@ -586,21 +608,50 @@ def row_json(row: dict[str, Any]) -> str:
 # --- configuration helpers ---------------------------------------------------------------------
 
 
+def _whole(digits: str) -> int | None:
+    """The whole number a run of ASCII digits spells, or None above MAX_WHOLE - told by the
+    count of its digits first, so a run of any length is judged without being converted."""
+    significant = digits.lstrip("0")
+    if len(significant) > len(str(MAX_WHOLE)):
+        return None
+    number = int(significant or "0")
+    return number if number <= MAX_WHOLE else None
+
+
+def _whole_number(value: Any) -> int | None:
+    """The whole number a value is: a number with a whole value - an integer, or a float, which
+    the Node.js twin cannot tell from one - or a text of ASCII digits with white space around
+    them at most. None for anything else: a boolean, a fraction, a sign, an exponent, a digit of
+    another script, a number beyond MAX_WHOLE."""
+    if isinstance(value, str):
+        text = value.strip(_BLANKS)
+        return _whole(text) if _DIGITS.fullmatch(text) else None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or abs(value) > MAX_WHOLE:
+        return None
+    return value
+
+
 def _setting(key: str, default: Any = None) -> Any:
     value = app_config().get(key, default)
-    if value is None or (isinstance(value, str) and not value.strip()):
+    if value is None or (isinstance(value, str) and not value.strip(_BLANKS)):
         return default
     return value
 
 
-def _int_setting(key: str, default: int, *, floor: int = 1, cap: int | None = None) -> int:
-    raw = _setting(key, default)
-    try:
-        value = int(str(raw).strip())
-    except ValueError as exc:
-        raise ToolsError(f"{key} must be an integer, not {raw!r}") from exc
+def _int_setting(
+    key: str, default: int, *, floor: int = 1, cap: int | None = None, most: int = MAX_WHOLE
+) -> int:
+    """A setting that is a whole number, inside its bounds: under the floor or over the most it
+    stops the boot by name, over the tool's cap it is lowered to the cap with a warning."""
+    value = _whole_number(_setting(key, default))
+    if value is None:
+        raise ToolsError(f"{key} must be an integer")
     if value < floor:
         raise ToolsError(f"{key} must be at least {floor}")
+    if value > most:
+        raise ToolsError(f"{key} must be at most {most}")
     if cap is not None and value > cap:
         log.warning(
             "%s=%d is over the tool's cap %d - a deployment lowers a limit, never raises it; using %d",
@@ -614,15 +665,15 @@ def _int_setting(key: str, default: int, *, floor: int = 1, cap: int | None = No
 
 
 def _bool_setting(key: str, default: bool) -> bool:
+    """A setting that is a switch: true or false, the boolean or the text in any letter case.
+    Any other value stops the boot by name - it is never read as on or as off."""
     raw = _setting(key, default)
     if isinstance(raw, bool):
         return raw
-    text = str(raw).strip().lower()
-    if text in ("true", "yes", "on", "1"):
-        return True
-    if text in ("false", "no", "off", "0"):
-        return False
-    raise ToolsError(f"{key} must be true or false, not {raw!r}")
+    text = raw.strip(_BLANKS).lower() if isinstance(raw, str) else ""
+    if text not in ("true", "false"):
+        raise ToolsError(f"{key} must be true or false")
+    return text == "true"
 
 
 def _list_setting(key: str) -> tuple[str, ...]:
@@ -630,7 +681,7 @@ def _list_setting(key: str) -> tuple[str, ...]:
     if raw is None:
         return ()
     items = raw if isinstance(raw, (list, tuple)) else str(raw).split(",")
-    return tuple(str(item).strip() for item in items if str(item).strip())
+    return tuple(str(item).strip(_BLANKS) for item in items if str(item).strip(_BLANKS))
 
 
 # --- argument helpers - a tool's body is a map of the row's properties ------------------------
@@ -667,9 +718,10 @@ def _integer(args: dict[str, Any], name: str, *, default: int, floor: int, cap: 
     value = args.get(name)
     if value is None:
         return min(default, cap)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value:
+    # the row says integer: a number with a whole value, never a text of digits
+    number = None if isinstance(value, str) else _whole_number(value)
+    if number is None:
         raise AppException(400, f"{name} must be an integer")
-    number = int(value)
     if number < floor:
         raise AppException(400, f"{name} must be at least {floor}")
     return min(number, cap)
@@ -704,6 +756,7 @@ class FileSandbox:
     write_extensions: tuple[str, ...] = ()
     line_max_chars: int = DEFAULT_LINE_MAX_CHARS
     extract_max_chars: int = DEFAULT_EXTRACT_MAX_CHARS
+    search_timeout_ms: int = DEFAULT_SEARCH_TIMEOUT_MS
 
 
 def load_file_sandbox() -> FileSandbox | None:
@@ -727,6 +780,12 @@ def load_file_sandbox() -> FileSandbox | None:
         line_max_chars=_int_setting(FILE_LINE_MAX_CHARS, DEFAULT_LINE_MAX_CHARS, floor=20),
         extract_max_chars=_int_setting(
             FILE_EXTRACT_MAX_CHARS, DEFAULT_EXTRACT_MAX_CHARS, floor=100
+        ),
+        search_timeout_ms=_int_setting(
+            FILE_SEARCH_TIMEOUT_MS,
+            DEFAULT_SEARCH_TIMEOUT_MS,
+            floor=MIN_WEB_TIMEOUT_MS,
+            most=MAX_TIMER_MS,
         ),
     )
 
@@ -765,17 +824,23 @@ def binary_kind(head: bytes) -> str | None:
     return "binary" if b"\x00" in head else None
 
 
+def _without_mark(text: str) -> str:
+    """A text without the byte-order mark at its start: the mark says how a file is encoded and
+    is no part of what it says."""
+    return text.removeprefix("\ufeff")
+
+
 def decode_utf8(data: bytes, *, truncated: bool) -> str | None:
-    """The bytes as UTF-8, or ``None`` when they are not; a cut that split a multi-byte character
-    is forgiven at the tail."""
+    """The bytes as UTF-8, without a byte-order mark at their start, or ``None`` when they are
+    not UTF-8; a cut that split a multi-byte character is forgiven at the tail."""
     try:
-        return data.decode("utf-8")
+        return _without_mark(data.decode("utf-8"))
     except UnicodeDecodeError:
         if not truncated:
             return None
     for trim in range(1, 4):
         try:
-            return data[:-trim].decode("utf-8")
+            return _without_mark(data[:-trim].decode("utf-8"))
         except UnicodeDecodeError:
             continue
     return None
@@ -967,48 +1032,194 @@ def _scan_entry(
     glob: Glob,
     found: list[Path],
     queue: deque[tuple[str, str, int]],
-) -> bool:
+) -> None:
     """One entry of a walk, in the directory the walk is at: it joins ``found`` when the glob
-    matches it, and the queue when it is a directory the glob reaches into. True when the scan
-    limit is passed."""
+    matches it, and the queue when it is a directory the glob reaches into."""
     _directory, relative_dir, level = here
     relative = f"{relative_dir}/{entry.name}" if relative_dir else entry.name
     if glob.test(relative):
         found.append(Path(entry.path))
-    if len(found) > SCAN_LIMIT:
-        return True
     if _is_folder(entry) and glob.enters(entry.name, level):
         queue.append((entry.path, relative, level + 1))
-    return False
 
 
-def _glob_walk(base: Path, glob: Glob) -> list[Path]:
-    """Every entry under a directory that matches a compiled glob, bounded by the scan limit; a
-    symbolic link is an entry, never descended into."""
-    found: list[Path] = []
-    queue: deque[tuple[str, str, int]] = deque([(str(base), "", 1)])
-    while queue and len(found) <= SCAN_LIMIT:
-        here = queue.popleft()
-        try:
-            with os.scandir(here[0]) as listing:
-                entries = list(listing)
-        except OSError:
-            continue
-        for entry in entries:
-            if _scan_entry(entry, here, glob, found, queue):
-                break
-    return found
-
-
-def _search_matcher(pattern: str, *, regex: bool, case_sensitive: bool) -> re.Pattern[str]:
-    """The pattern of a search, compiled: a literal unless it is a regular expression, any case
-    unless the search is case-sensitive."""
+def _entries_of(directory: str) -> Generator[os.DirEntry[str], None, None]:
+    """The entries of a directory of a walk, one at a time; none for one that cannot be read."""
     try:
-        return re.compile(
-            pattern if regex else re.escape(pattern), 0 if case_sensitive else re.IGNORECASE
+        with os.scandir(directory) as listing:
+            yield from listing
+    except OSError:
+        return
+
+
+def _glob_walk(base: Path, glob: Glob) -> tuple[list[Path], bool]:
+    """Every entry under a directory that matches a compiled glob, and whether the walk was
+    cut: it looks at SCAN_LIMIT entries at most, whether they match or not. A symbolic link is
+    an entry, never descended into."""
+    found: list[Path] = []
+    looked = 0
+    queue: deque[tuple[str, str, int]] = deque([(str(base), "", 1)])
+    while queue:
+        here = queue.popleft()
+        with contextlib.closing(_entries_of(here[0])) as listing:
+            for entry in listing:
+                if looked >= SCAN_LIMIT:
+                    return found, True
+                looked += 1
+                _scan_entry(entry, here, glob, found, queue)
+    return found, False
+
+
+def _listing(base: Path) -> tuple[list[Path], bool]:
+    """The direct entries of a directory, SCAN_LIMIT of them at most, and whether one was left."""
+    found: list[Path] = []
+    with os.scandir(base) as listing:
+        for entry in listing:
+            if len(found) >= SCAN_LIMIT:
+                return found, True
+            found.append(Path(entry.path))
+    return found, False
+
+
+# What the child interpreter of a search by regular expression runs. It compiles the expression
+# it is sent and says whether it could; then it answers each block of lines - how many matches
+# are wanted at most and the lines, joined by line feeds - with the numbers of the lines that
+# match. Should its host be gone, it ends itself a second after the bound, whatever it is doing.
+_SEARCH_CHILD = r"""
+import faulthandler, json, os, re, sys
+receive, send = sys.stdin.buffer, sys.stdout.buffer
+head = json.loads(receive.readline())
+unseen = open(os.devnull, "w")
+faulthandler.dump_traceback_later(head["bound"], exit=True, file=unseen)
+try:
+    matcher = re.compile(head["pattern"], head["flags"])
+except (re.error, OverflowError, RecursionError) as failure:
+    send.write(b"!" + json.dumps(str(failure)).encode() + b"\n")
+    sys.exit()
+send.write(b"\n")
+send.flush()
+for size in iter(receive.readline, b""):
+    most, length = map(int, size.split())
+    hits = []
+    for number, line in enumerate(receive.read(length).decode().split("\n")):
+        if matcher.search(line):
+            hits.append(str(number))
+            if len(hits) >= most:
+                break
+    send.write(" ".join(hits).encode() + b"\n")
+    send.flush()
+"""
+
+
+class _LiteralSearch:
+    """A search for a literal, made in the host: a line holds the literal when the literal is a
+    part of it - of its lower-case form, for a search that ignores case. That takes a time
+    bounded by the line's length, so a literal needs no child."""
+
+    def __init__(self, pattern: str, *, case_sensitive: bool):
+        self._needle = pattern if case_sensitive else pattern.lower()
+        self._case_sensitive = case_sensitive
+
+    def hits(self, lines: list[str], most: int) -> list[int]:
+        """The numbers of the lines the literal is in, counted from 0, so many at most."""
+        found: list[int] = []
+        for number, line in enumerate(lines):
+            if self._needle in (line if self._case_sensitive else line.lower()):
+                found.append(number)
+                if len(found) >= most:
+                    break
+        return found
+
+    def close(self) -> None:
+        """Nothing to end: the search ran in the host."""
+
+
+class _ExpressionSearch:
+    """A search by regular expression, made in a child interpreter: the host never compiles or
+    runs the model's expression, so it stays responsive whatever the expression does. The child
+    is ended at the bound, counted from the start of the search, and at the end of the search
+    at the latest - nothing is left running after it."""
+
+    def __init__(self, pattern: str, *, case_sensitive: bool, timeout_ms: int):
+        self._timeout_ms = timeout_ms
+        self._bound_passed = threading.Event()
+        # the interpreter this process runs in, isolated from the environment and the site
+        self._child = subprocess.Popen(
+            [sys.executable, "-I", "-S", "-c", _SEARCH_CHILD],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
         )
-    except re.error as exc:
-        raise AppException(400, f"pattern is not a valid regular expression ({exc})") from exc
+        self._timer = threading.Timer(timeout_ms / 1000, self._end_at_the_bound)
+        self._timer.daemon = True
+        self._timer.start()
+        head = {
+            "pattern": pattern,
+            "flags": 0 if case_sensitive else int(re.IGNORECASE),
+            "bound": timeout_ms / 1000 + 1,
+        }
+        try:
+            verdict = self._ask(json.dumps(head).encode() + b"\n")
+        except BaseException:
+            self.close()
+            raise
+        if verdict:
+            self.close()
+            reason = json.loads(verdict[1:])
+            raise AppException(400, f"pattern is not a valid regular expression ({reason})")
+
+    def _end_at_the_bound(self) -> None:
+        self._bound_passed.set()
+        self._child.kill()
+
+    def _ask(self, request: bytes) -> bytes:
+        """One request to the child and the line it answers with, without its line feed. A child
+        that was ended at the bound answers nothing, which is the bound's refusal."""
+        send, receive = self._child.stdin, self._child.stdout
+        assert send is not None
+        assert receive is not None
+        try:
+            send.write(request)
+            send.flush()
+            answer = receive.readline()
+        except OSError:  # the pipe of a child that is gone
+            answer = b""
+        if answer.endswith(b"\n"):
+            return answer[:-1]
+        if self._bound_passed.is_set():
+            raise AppException(
+                408,
+                f"the search did not finish within {self._timeout_ms} ms "
+                f"({FILE_SEARCH_TIMEOUT_MS}) - a simpler regular expression, or a narrower "
+                f"path or glob, finishes sooner",
+            )
+        raise AppException(500, "the search by regular expression ended before it answered")
+
+    def hits(self, lines: list[str], most: int) -> list[int]:
+        if not lines:
+            return []
+        block = "\n".join(lines).encode()
+        answer = self._ask(f"{most} {len(block)}\n".encode() + block)
+        return [int(number) for number in answer.split()]
+
+    def close(self) -> None:
+        """End the child at once, whether it has finished or not, and wait until it is gone."""
+        self._timer.cancel()
+        self._child.kill()
+        for pipe in (self._child.stdin, self._child.stdout):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
+        self._child.wait()
+
+
+def _line_search(
+    pattern: str, *, regex: bool, case_sensitive: bool, timeout_ms: int
+) -> _LiteralSearch | _ExpressionSearch:
+    """What finds the lines a pattern is in: a literal in the host, a regular expression in a
+    child that can be ended."""
+    if regex:
+        return _ExpressionSearch(pattern, case_sensitive=case_sensitive, timeout_ms=timeout_ms)
+    return _LiteralSearch(pattern, case_sensitive=case_sensitive)
 
 
 def _text_bytes(resolved: Path) -> bytes | None:
@@ -1028,8 +1239,9 @@ _LINE_END = re.compile(r"\r?\n")
 
 
 def _lines_of(data: bytes) -> list[str]:
-    """The lines of a text file; the newline that ends the file starts no line."""
-    lines = _LINE_END.split(data.decode("utf-8", errors="replace"))
+    """The lines of a text file, without a byte-order mark at its start; the newline that ends
+    the file starts no line."""
+    lines = _LINE_END.split(_without_mark(data.decode("utf-8", errors="replace")))
     if lines[-1] == "":
         lines.pop()
     return lines
@@ -1037,7 +1249,7 @@ def _lines_of(data: bytes) -> list[str]:
 
 def _match_lines(
     lines: list[str],
-    matcher: re.Pattern[str],
+    hits: list[int],
     shown: str,
     matches: list[dict[str, Any]],
     *,
@@ -1045,18 +1257,17 @@ def _match_lines(
     width: int,
     limit: int,
 ) -> bool:
-    """The lines of one file that match, added to the matches with the lines around them, each
-    cut to the width; True when a match was left out because the result is full."""
-    for index, line in enumerate(lines):
-        if not matcher.search(line):
-            continue
+    """The lines of one file that match - the ones the hits number, from 0 - added to the
+    matches with the lines around them, each cut to the width; True when a match was left out
+    because the result is full."""
+    for index in hits:
         if len(matches) >= limit:
             return True
         matches.append(
             {
                 "path": shown,
                 "line": index + 1,
-                "text": line[:width],
+                "text": lines[index][:width],
                 "before": [text[:width] for text in lines[max(0, index - context) : index]],
                 "after": [text[:width] for text in lines[index + 1 : index + 1 + context]],
             }
@@ -1137,21 +1348,17 @@ class FileTools:
     ) -> tuple[list[tuple[str, Path, os.stat_result]], bool]:
         """The entries under a directory, sorted by their workspace-relative path, each with its
         real path and what it is; hidden entries, entries that escape the workspace and entries
-        that are gone are left out. The second value says the walk hit the scan bound."""
+        that are gone are left out. The second value says the walk was cut at the scan bound:
+        it had looked at SCAN_LIMIT entries and there were more."""
         folders_only = False
-        candidates: Iterable[Path]
         if pattern:
             glob = compile_glob(pattern)
             folders_only = glob.folders_only
-            candidates = _glob_walk(base, glob)
+            candidates, bounded = _glob_walk(base, glob)
         else:
-            candidates = base.iterdir()
+            candidates, bounded = _listing(base)
         found: list[tuple[str, Path, os.stat_result]] = []
-        bounded = False
         for entry in candidates:
-            if len(found) >= SCAN_LIMIT:
-                bounded = True
-                break
             exposed = self._exposed_entry(entry, files_only=files_only, folders_only=folders_only)
             if exposed is not None:
                 found.append(exposed)
@@ -1272,32 +1479,35 @@ class FileTools:
         max_results = _integer(args, "max_results", default=SEARCH_DEFAULT, floor=1, cap=SEARCH_CAP)
         if not pattern:
             raise AppException(400, "pattern must not be empty")
-        matcher = _search_matcher(pattern, regex=regex, case_sensitive=case_sensitive)
-        base = self._directory(path)
-        found, bounded = self._walk(base, file_glob, files_only=True)
-        width = self.sandbox.line_max_chars
-        matches: list[dict[str, Any]] = []
-        searched = 0
-        truncated = bounded
-        for shown, resolved, _info in found:
-            if truncated and len(matches) >= max_results:
-                break
-            data = _text_bytes(resolved)
-            if data is None:
-                continue
-            searched += 1
-            if _match_lines(
-                _lines_of(data),
-                matcher,
-                shown,
-                matches,
-                context=context,
-                width=width,
-                limit=max_results,
-            ):
-                truncated = True
-            if truncated and len(matches) >= max_results:
-                break
+        search = _line_search(
+            pattern,
+            regex=regex,
+            case_sensitive=case_sensitive,
+            timeout_ms=self.sandbox.search_timeout_ms,
+        )
+        with contextlib.closing(search):
+            base = self._directory(path)
+            found, bounded = self._walk(base, file_glob, files_only=True)
+            width = self.sandbox.line_max_chars
+            matches: list[dict[str, Any]] = []
+            searched = 0
+            truncated = bounded
+            for shown, resolved, _info in found:
+                if truncated and len(matches) >= max_results:
+                    break
+                data = _text_bytes(resolved)
+                if data is None:
+                    continue
+                searched += 1
+                lines = _lines_of(data)
+                # one match more than the result has room for says that the result was cut
+                hits = search.hits(lines, max_results - len(matches) + 1)
+                if _match_lines(
+                    lines, hits, shown, matches, context=context, width=width, limit=max_results
+                ):
+                    truncated = True
+                if truncated and len(matches) >= max_results:
+                    break
         log.info(
             "file.search 200 %d matches in %d files%s",
             len(matches),
@@ -1339,7 +1549,7 @@ class FileTools:
         elif kind == "docx":
             pages = [_docx_text(data, relative)]
         elif kind == "html":
-            pages = [html_to_text(data.decode("utf-8", errors="replace"))[1]]
+            pages = [html_to_text(_without_mark(data.decode("utf-8", errors="replace")))[1]]
         else:
             text = decode_utf8(data, truncated=False)
             if text is None:
@@ -1400,22 +1610,14 @@ def document_kind(data: bytes, suffix: str) -> str | None:
 _PAGE_SPAN = re.compile(r"(\d+)(?:-(\d+))?", re.ASCII)
 
 
-def _page_number(digits: str) -> int:
-    """A run of digits as a page number; a run too long for the integer reader is a page beyond
-    any document."""
-    try:
-        return int(digits)
-    except ValueError:
-        return sys.maxsize
-
-
 def _page_span(part: str) -> tuple[int, int]:
-    """``7`` or ``1-3`` to the first and the last page number it names, counted from 1."""
+    """``7`` or ``1-3`` to the first and the last page number it names, counted from 1. A page
+    number is a whole number as both packs read one, MAX_WHOLE at most."""
     match = _PAGE_SPAN.fullmatch(part)
-    if match is None:
+    start = _whole(match.group(1)) if match else None
+    end = start if match is None or match.group(2) is None else _whole(match.group(2))
+    if start is None or end is None:
         raise AppException(400, "pages must be page numbers and ranges such as 1-3,7")
-    start = _page_number(match.group(1))
-    end = start if match.group(2) is None else _page_number(match.group(2))
     if start < 1 or end < start:
         raise AppException(
             400, "pages must be page numbers and ranges such as 1-3,7, counted from 1"
@@ -1428,11 +1630,11 @@ def page_range(spec: str | None, total: int) -> list[int]:
     an empty selection means every page."""
     if total <= 0:
         return []
-    if spec is None or not spec.strip():
+    if spec is None or not spec.strip(_BLANKS):
         return list(range(1, total + 1))
     wanted: list[int] = []
     for token in spec.split(","):
-        part = token.strip()
+        part = token.strip(_BLANKS)
         if not part:
             continue
         start, end = _page_span(part)
@@ -1481,6 +1683,270 @@ def _docx_text(data: bytes, relative: str) -> str:
         raise AppException(
             400, f"{relative} could not be read as a Word document ({type(exc).__name__})"
         ) from exc
+
+
+# --- how a web address is read: the same in both packs -------------------------------------------
+#
+# A URL - the url argument, the Location of a redirect, a link of a page - is taken apart by the
+# rules below and written back in one form, so both packs take the same text for the same address,
+# compare it and ask for it in the same words, and neither depends on its runtime's own reader:
+#
+# - what a browser strips is stripped first: the controls and the space at the ends, and every tab
+#   and line break inside;
+# - the scheme is http or https, in any letter case, followed by two slashes;
+# - no credentials; the host is a name in letters, digits, hyphens, dots and underscores, written
+#   in lower case, or an IPv4 address in dotted decimal - four numbers from 0 to 255 without leading
+#   zeros, and no other spelling of a number - or an IPv6 address in brackets, without a zone,
+#   written in its one short form; the port is ASCII digits from 1 to 65535, left out when it is
+#   the scheme's own;
+# - in the path and the query a character a URI does not carry as it is becomes its UTF-8 bytes
+#   percent-encoded, an escape keeps its two digits in upper case - or becomes the letter, digit,
+#   hyphen, dot, underscore or tilde it stands for - and the path loses its . and .. segments;
+# - an empty path is /, an empty query is none, and the fragment is no part of the address;
+# - an address longer than 8192 characters in that form is refused.
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+# what a URL is told when it is no http(s) address, or none the reader can take apart
+_NOT_A_WEB_ADDRESS = "url must start with https:// (or http:// for a host listed with it)"
+_INVALID_PORT = "url has an invalid port"
+_INVALID_HOST = (
+    "url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)"
+)
+_NOT_DOTTED_DECIMAL = (
+    "is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)"
+)
+# the longest address the tools take, counted in its one form: about what a server's request line
+# holds. A page may write a link of any length, and a robots.txt is asked about every one of them
+MAX_URL_LENGTH = 8192
+_TOO_LONG = f"url is longer than {MAX_URL_LENGTH} characters"
+# what a browser strips from the ends of a URL - the controls and the space - and from all of it
+_C0_OR_SPACE = "".join(chr(code) for code in range(0x21))
+_TAB_OR_LINE_BREAK = str.maketrans("", "", "\t\n\r")
+_SCHEME = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*):")
+_HOST_NAME = re.compile(r"[A-Za-z0-9._-]+")
+# a host whose last label spells a number - digits, or 0x and hexadecimal digits - is an address;
+# \d is the digits 0 to 9 only under re.ASCII
+_NUMBER_LABEL = re.compile(r"(?:^|\.)(?:\d+|0x[0-9a-f]*)$", re.ASCII)
+_DOTTED_DECIMAL = re.compile(r"(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}", re.ASCII)
+# what an address is rewritten at: an escape, and a character a URI does not carry as it is
+_REWRITTEN = re.compile(r"%[0-9A-Fa-f]{2}|[^A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=]")
+_UNRESERVED = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+
+def _stripped(text: str) -> str:
+    """A URL without what a browser strips before it reads one."""
+    return text.strip(_C0_OR_SPACE).translate(_TAB_OR_LINE_BREAK)
+
+
+def _rewritten(found: re.Match[str]) -> str:
+    """An escape in its one form - the character itself when a URI never needs it escaped, else
+    its two digits in upper case - and any other character as its UTF-8 bytes, percent-encoded;
+    half of a surrogate pair is the replacement character."""
+    text = found.group()
+    if len(text) == 3:
+        char = chr(int(text[1:], 16))
+        return char if char in _UNRESERVED else text.upper()
+    data = ("\ufffd" if "\ud800" <= text <= "\udfff" else text).encode()
+    return "".join(f"%{byte:02X}" for byte in data)
+
+
+def _escaped(text: str) -> str:
+    """A path, a query or a fragment in its one form: what a URI carries as it is stays, and
+    the rest is percent-encoded."""
+    return _REWRITTEN.sub(_rewritten, text)
+
+
+def _path(text: str) -> str:
+    """A path in its one form, without its . and .. segments (RFC 3986, 5.2.4): a .. takes the
+    segment before it and never the root, and a path that ends in one ends in a slash."""
+    kept: list[str] = []
+    segments = _escaped(text or "/").split("/")[1:]
+    for index, segment in enumerate(segments):
+        if segment == ".." and kept:
+            kept.pop()
+        if segment not in (".", ".."):
+            kept.append(segment)
+        elif index == len(segments) - 1:
+            kept.append("")
+    return "/" + "/".join(kept)
+
+
+def _ipv6_text(address: ipaddress.IPv6Address) -> str:
+    """An IPv6 address in its one short form: its groups in lower-case hexadecimal without
+    leading zeros, and the first of its longest runs of two or more zero groups as a double
+    colon. Written out here, never asked of the ipaddress module, whose own text of a mapped
+    address differs from one Python version to the next."""
+    groups = [f"{int.from_bytes(address.packed[at : at + 2], 'big'):x}" for at in range(0, 16, 2)]
+    start, length, run = 0, 0, 0
+    for index, group in enumerate(groups):
+        run = run + 1 if group == "0" else 0
+        if run > length:
+            start, length = index - run + 1, run
+    if length < 2:
+        return ":".join(groups)
+    return f"{':'.join(groups[:start])}::{':'.join(groups[start + length :])}"
+
+
+def _url_port(text: str, default: int) -> int:
+    """The port a URL names - ASCII digits, from 1 to 65535 - or the scheme's own for none."""
+    if not text:
+        return default
+    port = _whole(text) if _DIGITS.fullmatch(text) else None
+    if port is None or not 1 <= port <= 65535:
+        raise AppException(400, _INVALID_PORT)
+    return port
+
+
+def _bracketed_address(inside: str) -> str:
+    """What the brackets of a URL hold, as the short form of the IPv6 address it is; a zone, an
+    IPv4 address and anything else is no address the tools read."""
+    if "%" in inside:
+        raise AppException(400, _NOT_A_WEB_ADDRESS)
+    try:
+        return _ipv6_text(ipaddress.IPv6Address(inside))
+    except ValueError as exc:
+        raise AppException(400, _NOT_A_WEB_ADDRESS) from exc
+
+
+def _url_host(name: str) -> str:
+    """The host a URL names outside brackets, in lower case: a name, or an IPv4 address in
+    dotted decimal - which a host is as soon as its last label spells a number - without the
+    dots at its end."""
+    host = name.lower()
+    bare = host.rstrip(".")
+    if not bare:
+        raise AppException(400, "url has no host")
+    if not _HOST_NAME.fullmatch(name):
+        raise AppException(400, _INVALID_HOST)
+    if not _NUMBER_LABEL.search(bare):
+        return host
+    if not _DOTTED_DECIMAL.fullmatch(bare) or any(int(part) > 255 for part in bare.split(".")):
+        raise AppException(400, f"{name} {_NOT_DOTTED_DECIMAL}")
+    return bare
+
+
+def _url_host_and_port(authority: str, default: int) -> tuple[str, int]:
+    """The host and the port of a URL's authority: an address in brackets and what follows
+    them, or a name up to its first colon."""
+    if not authority.startswith("["):
+        name, _, port = authority.partition(":")
+        return _url_host(name), _url_port(port, default)
+    inside, closed, rest = authority[1:].partition("]")
+    if not closed or (rest and not rest.startswith(":")):
+        raise AppException(400, _NOT_A_WEB_ADDRESS)
+    return _bracketed_address(inside), _url_port(rest[1:], default)
+
+
+def _split_reference(text: str) -> tuple[str, str | None, str]:
+    """A URL or a reference as its part before the query, its query - None for none - and its
+    fragment."""
+    text, _, fragment = text.partition("#")
+    head, mark, query = text.partition("?")
+    return head, query if mark else None, fragment
+
+
+@dataclass(frozen=True)
+class WebAddress:
+    """A web address taken apart, each part in its one form: the scheme, the host - an IPv6
+    address without its brackets - the port it means, the path, the query and the fragment,
+    empty for none."""
+
+    scheme: str
+    host: str
+    port: int
+    path: str
+    query: str
+    fragment: str = ""
+
+    @property
+    def authority(self) -> str:
+        """The host, in brackets when it is an IPv6 address, and the port when it is not the
+        scheme's own."""
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return host if self.port == _DEFAULT_PORTS[self.scheme] else f"{host}:{self.port}"
+
+    @property
+    def target(self) -> str:
+        """The path and the query, as a request names them."""
+        return f"{self.path}?{self.query}" if self.query else self.path
+
+    @property
+    def url(self) -> str:
+        """The address in its one form, without its fragment."""
+        return f"{self.scheme}://{self.authority}{self.target}"
+
+    @property
+    def href(self) -> str:
+        """The address with its fragment, as a link names it."""
+        return f"{self.url}#{self.fragment}" if self.fragment else self.url
+
+
+def _held(address: WebAddress) -> WebAddress:
+    """An address the tools take: one longer than MAX_URL_LENGTH in its one form is a 400, so
+    what is asked of a robots.txt and of a server has a bound."""
+    if len(address.href) > MAX_URL_LENGTH:
+        raise AppException(400, _TOO_LONG)
+    return address
+
+
+def read_url(text: str) -> WebAddress:
+    """A URL taken apart by the rules above; one they do not take is a 400 that names the
+    rule."""
+    head, query, fragment = _split_reference(_stripped(text))
+    scheme = _SCHEME.match(head)
+    name = scheme.group(1).lower() if scheme else ""
+    if scheme is None or name not in _DEFAULT_PORTS or not head.startswith("//", scheme.end()):
+        raise AppException(400, _NOT_A_WEB_ADDRESS)
+    authority, slash, path = head[scheme.end() + 2 :].partition("/")
+    if "@" in authority:
+        raise AppException(400, "url must not carry credentials")
+    host, port = _url_host_and_port(authority, _DEFAULT_PORTS[name])
+    return _held(
+        WebAddress(name, host, port, _path(slash + path), _escaped(query or ""), _escaped(fragment))
+    )
+
+
+def _resolved(base: WebAddress, text: str) -> WebAddress:
+    """A reference as the address it names when it is read at a base address (RFC 3986, 5.2):
+    an address of its own, one that starts at the base's scheme, at its host or at its path, or
+    the base itself with another query or fragment. A reference that names the base's own
+    scheme and no host is read as what follows the scheme, the loose reading of 5.2.2."""
+    head, query, fragment = _split_reference(text)
+    scheme = _SCHEME.match(head)
+    if scheme and (scheme.group(1).lower() != base.scheme or head.startswith("//", scheme.end())):
+        return read_url(text)
+    if scheme:
+        head = head[scheme.end() :]
+    if head.startswith("//"):
+        return read_url(f"{base.scheme}:{text}")
+    if not head:
+        path = base.path
+        query = base.query if query is None else query
+    elif head.startswith("/"):
+        path = head
+    else:
+        path = base.path[: base.path.rfind("/") + 1] + head
+    return _held(
+        WebAddress(
+            base.scheme,
+            base.host,
+            base.port,
+            _path(path),
+            _escaped(query or ""),
+            _escaped(fragment),
+        )
+    )
+
+
+def resolve_url(base: str, reference: str) -> str:
+    """A reference found at an address - a link of a page, the Location of a redirect - as the
+    address it names, in its one form and with its fragment. A reference that names no web
+    address stays as it is written, without what a browser strips from it."""
+    text = _stripped(reference)
+    try:
+        return _resolved(read_url(base), text).href
+    except AppException:
+        return text
 
 
 # --- HTML to text, in-house ----------------------------------------------------------------------
@@ -1540,15 +2006,6 @@ _VOID_TAGS = frozenset(
     }
 )
 _SPACES = re.compile(r"[ \t\r\n\f\v]+")
-
-
-def _safe_join(base: str, href: str) -> str:
-    """A reference joined to the address it was read at; one that cannot be read as an address
-    stays as written."""
-    try:
-        return urljoin(base, href)
-    except ValueError:
-        return href
 
 
 def _is_chrome(attrs: list[tuple[str, str | None]]) -> bool:
@@ -1621,11 +2078,12 @@ class HtmlText(HTMLParser):
 
     def _start_link(self, attrs: list[tuple[str, str | None]]) -> None:
         """Open a link when the element has a target a reader can follow - not a fragment, a
-        script, a mail or a phone link; the link that was open is closed first."""
-        href = dict(attrs).get("href")
-        if href and not href.lower().startswith(("#", "javascript:", "mailto:", "tel:")):
+        script, a mail or a phone link, told once what a browser strips from a target is gone;
+        the link that was open is closed first."""
+        target = _stripped(dict(attrs).get("href") or "")
+        if target and not target.lower().startswith(("#", "javascript:", "mailto:", "tel:")):
             self._end_link()
-            self._href = _safe_join(self.base_url, href) if self.base_url else href
+            self._href = resolve_url(self.base_url, target) if self.base_url else target
             self._link_text = []
 
     # -- the parser's callbacks
@@ -1787,7 +2245,7 @@ def parse_host_rules(entries: tuple[str, ...]) -> tuple[HostRule, ...]:
     a host pattern with an optional scheme and port; a path, a query or credentials are refused."""
     rules: list[HostRule] = []
     for entry in entries:
-        text = entry.strip()
+        text = entry.strip(_BLANKS)
         scheme = "https"
         if "://" in text:
             scheme, _, text = text.partition("://")
@@ -1808,12 +2266,16 @@ def _not_a_host_pattern(entry: str) -> ToolsError:
     )
 
 
-def _is_address(text: str) -> bool:
+def _address_text(text: str) -> str | None:
+    """An address as a URL's host names it - an IPv6 address in its one short form - or None
+    for a text that is no address, or one with a zone, which no URL the tools read can name."""
+    if "%" in text:
+        return None
     try:
-        ipaddress.ip_address(text)
+        address = ipaddress.ip_address(text)
     except ValueError:
-        return False
-    return True
+        return None
+    return _ipv6_text(address) if isinstance(address, ipaddress.IPv6Address) else text
 
 
 def _host_and_port(entry: str, text: str) -> tuple[str, int | None]:
@@ -1825,37 +2287,25 @@ def _host_and_port(entry: str, text: str) -> tuple[str, int | None]:
         inside, closed, rest = text[1:].partition("]")
         if not closed:
             raise _not_a_host_pattern(entry)
-        if _is_address(inside):
+        address = _address_text(inside)
+        if address is not None:
             if rest and not rest.startswith(":"):
                 raise _not_a_host_pattern(entry)
-            return inside, (_port(entry, rest[1:]) if rest else None)
+            return address, (_port(entry, rest[1:]) if rest else None)
     if text.count(":") == 1:
         host, _, port_text = text.partition(":")
         return host, _port(entry, port_text)
-    return text, None
+    return _address_text(text) or text, None
 
 
 def _port(entry: str, text: str) -> int:
-    try:
-        port = int(text)
-    except ValueError as exc:
-        raise ToolsError(f"{WEB_ALLOW}: {entry} - the port must be a number") from exc
-    if not 1 <= port <= 65535:
+    """The port an entry names: ASCII digits, from 1 to 65535."""
+    if not _DIGITS.fullmatch(text):
+        raise ToolsError(f"{WEB_ALLOW}: {entry} - the port must be a number")
+    port = _whole(text)
+    if port is None or not 1 <= port <= 65535:
         raise ToolsError(f"{WEB_ALLOW}: {entry} - the port must be between 1 and 65535")
     return port
-
-
-# what a URL is told when it is no http(s) address, or none the reader can take apart
-_NOT_A_WEB_ADDRESS = "url must start with https:// (or http:// for a host listed with it)"
-
-
-def _url_parts(url: str) -> SplitResult:
-    """A URL taken apart; one the reader refuses - brackets that hold no address - is no web
-    address."""
-    try:
-        return urlsplit(url.strip())
-    except ValueError as exc:
-        raise AppException(400, _NOT_A_WEB_ADDRESS) from exc
 
 
 @dataclass(frozen=True)
@@ -1887,20 +2337,10 @@ class WebSandbox:
     def check_url(self, url: str) -> SplitResult:
         """The URL a tool may fetch, by the allowlist alone (no network): an http(s) URL without
         credentials, whose host is listed for its scheme and port. Anything else is a 400 that
-        names the rule; the fragment is dropped."""
-        parts = _url_parts(url)
-        scheme = parts.scheme.lower()
-        if scheme not in ("http", "https"):
-            raise AppException(400, _NOT_A_WEB_ADDRESS)
-        if parts.username is not None or parts.password is not None:
-            raise AppException(400, "url must not carry credentials")
-        host = (parts.hostname or "").lower().rstrip(".")
-        if not host:
-            raise AppException(400, "url has no host")
-        try:
-            port = parts.port or (443 if scheme == "https" else 80)
-        except ValueError as exc:
-            raise AppException(400, "url has an invalid port") from exc
+        names the rule. The URL comes back in its one form, the fragment dropped."""
+        address = read_url(url.strip(_BLANKS))
+        scheme, port = address.scheme, address.port
+        host = address.host.rstrip(".")
         listed, allowed = self.matches(host, scheme, port)
         if not allowed:
             if listed and scheme == "http":
@@ -1913,8 +2353,7 @@ class WebSandbox:
             raise AppException(
                 400, f"{host} is not one of the sites this agent may reach ({WEB_ALLOW})"
             )
-        netloc = parts.netloc.rsplit("@", 1)[-1]
-        return SplitResult(scheme, netloc, parts.path or "/", parts.query, "")
+        return SplitResult(scheme, address.authority, address.path, address.query, "")
 
     async def pin(self, host: str, port: int) -> str:
         """The address a host resolves to, checked against the private ranges, so the request is
@@ -2036,9 +2475,13 @@ def load_web_sandbox() -> WebSandbox | None:
         rules=parse_host_rules(entries),
         allow_private=_bool_setting(WEB_ALLOW_PRIVATE, False),
         max_bytes=_int_setting(WEB_MAX_BYTES, DEFAULT_WEB_MAX_BYTES, floor=1024),
-        timeout_ms=_int_setting(WEB_TIMEOUT_MS, DEFAULT_WEB_TIMEOUT_MS, floor=MIN_WEB_TIMEOUT_MS),
+        timeout_ms=_int_setting(
+            WEB_TIMEOUT_MS, DEFAULT_WEB_TIMEOUT_MS, floor=MIN_WEB_TIMEOUT_MS, most=MAX_TIMER_MS
+        ),
         crawl_max_pages=_int_setting(WEB_CRAWL_MAX_PAGES, CRAWL_PAGES_CAP, cap=CRAWL_PAGES_CAP),
-        crawl_delay_ms=_int_setting(WEB_CRAWL_DELAY_MS, DEFAULT_CRAWL_DELAY_MS, floor=0),
+        crawl_delay_ms=_int_setting(
+            WEB_CRAWL_DELAY_MS, DEFAULT_CRAWL_DELAY_MS, floor=0, most=MAX_TIMER_MS
+        ),
         page_max_chars=_int_setting(WEB_PAGE_MAX_CHARS, DEFAULT_PAGE_MAX_CHARS, floor=100),
     )
 
@@ -2080,9 +2523,14 @@ class Fetched:
 _META_CHARSET = re.compile(rb"""<meta[^>]+charset=["']?\s*([a-z0-9_.:-]+)""", re.IGNORECASE)
 
 
+# the encodings whose byte-order mark at the start of a body is no part of its text
+_MARKED_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be")
+
+
 def decode_body(fetched: Fetched) -> str:
     """The body as text: the charset of the content type, else the one a ``meta`` tag names, else
-    UTF-8; undecodable bytes are replaced, never an error."""
+    UTF-8, without a byte-order mark at its start; undecodable bytes are replaced, never an
+    error."""
     charset = fetched.charset
     if charset is None and fetched.is_html:
         match = _META_CHARSET.search(fetched.data[:4096])
@@ -2092,10 +2540,11 @@ def decode_body(fetched: Fetched) -> str:
         if not name:
             continue
         try:
-            return fetched.data.decode(name, errors="replace")
+            text = fetched.data.decode(name, errors="replace")
         except LookupError:
             continue
-    return fetched.data.decode("utf-8", errors="replace")
+        return _without_mark(text) if codecs.lookup(name).name in _MARKED_ENCODINGS else text
+    return _without_mark(fetched.data.decode("utf-8", errors="replace"))
 
 
 def _host_header(parts: SplitResult) -> str:
@@ -2104,6 +2553,98 @@ def _host_header(parts: SplitResult) -> str:
         host = f"[{host}]"
     default = 443 if parts.scheme == "https" else 80
     return host if parts.port in (None, default) else f"{host}:{parts.port}"
+
+
+# --- robots.txt, read by RFC 9309 - the same reader in both packs --------------------------------
+
+# a line of robots.txt ends at a carriage return, a line feed, or the two together
+_ROBOTS_LINE_END = re.compile(r"\r\n?|\n")
+# the product token a user-agent line names: the letters, hyphens and underscores it starts with
+_PRODUCT_TOKEN = re.compile(r"[A-Za-z_-]*")
+
+
+def _robots_groups(text: str) -> list[tuple[list[str], list[tuple[bool, str]]]]:
+    """The groups of a robots.txt, each as the agents it names and its rules - whether a rule
+    allows, and its path pattern. A group starts at a user-agent line, takes the user-agent
+    lines that follow it, and then the Allow and Disallow lines up to the next user-agent line;
+    a comment runs from a # to the end of its line, and any other line counts for nothing."""
+    groups: list[tuple[list[str], list[tuple[bool, str]]]] = []
+    for line in _ROBOTS_LINE_END.split(text):
+        name, colon, rest = line.partition("#")[0].partition(":")
+        field, value = name.strip(" \t").lower(), rest.strip(" \t")
+        if not colon:
+            continue
+        if field == "user-agent":
+            if not groups or groups[-1][1]:
+                groups.append(([], []))
+            token = _PRODUCT_TOKEN.match(value)
+            groups[-1][0].append("*" if value == "*" or token is None else token.group().lower())
+        elif field in ("allow", "disallow") and groups:
+            groups[-1][1].append((field == "allow", value))
+    return groups
+
+
+def _in_order(parts: tuple[str, ...], subject: str) -> bool:
+    """Whether a subject is the parts of a pattern in their order, with any run of characters
+    where a star stood between two of them: the first part starts the subject, the last one
+    ends it, and each part between them is looked for once, from where the part before it
+    ended. So the time is bounded by the subject's length plus the pattern's, never by their
+    product - a robots.txt is another site's text, and it is asked about every page."""
+    first, last = parts[0], parts[-1]
+    if len(parts) == 1:
+        return subject == first
+    at, end = len(first), len(subject) - len(last)
+    if end < at or not subject.startswith(first) or not subject.endswith(last):
+        return False
+    for part in parts[1:-1]:
+        at = subject.find(part, at, end)
+        if at < 0:
+            return False
+        at += len(part)
+    return True
+
+
+@dataclass(frozen=True)
+class Robots:
+    """The rules of a robots.txt that the tools obey, each as whether it allows, how long its
+    pattern is and the parts the pattern is matched as: what stands between its stars, with a
+    star added at its end unless a $ ends it there."""
+
+    rules: tuple[tuple[bool, int, tuple[str, ...]], ...] = ()
+
+    def can_fetch(self, path: str) -> bool:
+        """Whether a path - with its query, as an address names the two - may be fetched: the
+        rule with the longest pattern that matches decides, an Allow before a Disallow of the
+        same length; a path no rule matches is allowed, and so is /robots.txt itself."""
+        subject = _escaped(path)
+        best = (0, True)
+        if subject == "/robots.txt":
+            return True
+        for allow, length, parts in self.rules:
+            if (length, allow) > best and _in_order(parts, subject):
+                best = (length, allow)
+        return best[1]
+
+
+def parse_robots(text: str) -> Robots:
+    """The rules of a robots.txt for the tools, by RFC 9309: the rules of every group that names
+    the tools' product token, in any letter case - or, when no group names it, of every group
+    for ``*``. A rule without a pattern says nothing. A pattern is compared in the form the
+    tools give a path, and matched part by part between its stars, so a rule takes a time
+    bounded by its length plus the path's, however many stars it has."""
+    groups = _robots_groups(text)
+    token = ROBOTS_AGENT.lower()
+    agent = token if any(token in agents for agents, _rules in groups) else "*"
+    rules: list[tuple[bool, int, tuple[str, ...]]] = []
+    for agents, group_rules in groups:
+        if agent not in agents:
+            continue
+        for allow, written in group_rules:
+            pattern = _escaped(written)
+            if pattern:
+                matched = pattern[:-1] if pattern.endswith("$") else f"{pattern}*"
+                rules.append((allow, len(pattern), tuple(matched.split("*"))))
+    return Robots(tuple(rules))
 
 
 def _under(path: str, include: str) -> bool:
@@ -2118,7 +2659,7 @@ class _Crawl:
     links, the links waiting and the ones seen, the pages read, what is left of the text budget,
     how many pages were fetched and whether the result was cut."""
 
-    site: tuple[str, str, int | None]
+    site: tuple[str, str, int]
     include: str | None
     max_depth: int
     queue: deque[tuple[str, int]]
@@ -2129,38 +2670,28 @@ class _Crawl:
     truncated: bool = False
 
 
-def _site(parts: SplitResult) -> tuple[str, str, int | None]:
-    """The site a URL is on, as a crawl compares it: its scheme, its host as the URL names it
-    and its port."""
-    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
+def _site(address: WebAddress) -> tuple[str, str, int]:
+    """The site an address is on, as a crawl compares it: its scheme, its host and the port it
+    means - the scheme's own when it names none."""
+    return address.scheme, address.host, address.port
 
 
 def _follow_links(links: list[str], depth: int, crawl: _Crawl) -> None:
     """The links of a page that a crawl goes on to, one link deeper: the ones on its own site and
-    inside its include, each once and without its fragment. A link that cannot be read as an
-    address - brackets that hold none, a port that is no number - is passed over."""
+    inside its include, each once, in its one form and without its fragment. A link that is no
+    web address the tools read is passed over."""
     for link in links:
         try:
-            candidate = urlsplit(link)
-            site = _site(candidate)
-        except ValueError:
+            address = read_url(link)
+        except AppException:
             continue
-        if site != crawl.site:
+        if _site(address) != crawl.site:
             continue
-        if crawl.include and not _under(candidate.path, crawl.include):
+        if crawl.include and not _under(address.path, crawl.include):
             continue
-        normalized = urlunsplit(
-            (
-                candidate.scheme.lower(),
-                candidate.netloc,
-                candidate.path or "/",
-                candidate.query,
-                "",
-            )
-        )
-        if normalized not in crawl.seen:
-            crawl.seen.add(normalized)
-            crawl.queue.append((normalized, depth + 1))
+        if address.url not in crawl.seen:
+            crawl.seen.add(address.url)
+            crawl.queue.append((address.url, depth + 1))
 
 
 class WebTools:
@@ -2202,13 +2733,15 @@ class WebTools:
 
     async def _request(self, session: aiohttp.ClientSession, current: str) -> Fetched | str:
         """One request of a fetch, through the allowlist and the address check: the response, or
-        the URL a redirect names - which the next request checks like the first."""
+        the URL a redirect names - which the next request checks like the first. The request
+        names the path and the query as they were checked, never rewritten by the client."""
         parts = self.sandbox.check_url(current)
         host = (parts.hostname or "").lower().rstrip(".")
         port = parts.port or (443 if parts.scheme == "https" else 80)
         address = await self.sandbox.pin(host, port)
         pinned_host = f"[{address}]" if ":" in address else address
-        pinned = urlunsplit((parts.scheme, f"{pinned_host}:{port}", parts.path, parts.query, ""))
+        target = f"{parts.path}?{parts.query}" if parts.query else parts.path
+        pinned = URL(f"{parts.scheme}://{pinned_host}:{port}{target}", encoded=True)
         extra: dict[str, Any] = {"server_hostname": host} if parts.scheme == "https" else {}
         try:
             async with session.get(
@@ -2216,7 +2749,7 @@ class WebTools:
             ) as response:
                 location = response.headers.get("Location")
                 if response.status in REDIRECT_STATUSES and location:
-                    return _safe_join(urlunsplit(parts), location)
+                    return resolve_url(urlunsplit(parts), location)
                 data, truncated = await self._body(response)
                 content_type = (response.content_type or "").lower()
                 return Fetched(
@@ -2284,19 +2817,18 @@ class WebTools:
             "truncated": fetched.truncated or cut,
         }
 
-    async def _robots(self, parts: SplitResult) -> urllib.robotparser.RobotFileParser | None:
-        """The site's robots.txt, read through the same checks; a site without one allows all."""
-        robots_url = urlunsplit((parts.scheme, parts.netloc, "/robots.txt", "", ""))
+    async def _robots(self, start: WebAddress) -> Robots | None:
+        """The site's robots.txt, read through the same checks; a site without one, or with one
+        that cannot be read, allows all."""
+        robots_url = f"{start.scheme}://{start.authority}/robots.txt"
         try:
             fetched = await self.fetch(robots_url)
         except AppException as exc:
-            log.info("web.crawl robots.txt of %s not read (%d)", parts.hostname, exc.status)
+            log.info("web.crawl robots.txt of %s not read (%d)", start.host, exc.status)
             return None
         if fetched.status != 200 or not (fetched.is_text or fetched.is_html):
             return None
-        parser = urllib.robotparser.RobotFileParser()
-        parser.parse(decode_body(fetched).splitlines())
-        return parser
+        return parse_robots(decode_body(fetched))
 
     async def _visit_page(self, crawl: _Crawl, current: str, depth: int) -> bool:
         """One page of a crawl, fetched after the crawl's delay: its text joins the pages, inside
@@ -2350,22 +2882,22 @@ class WebTools:
         include = args.get("include")
         if include is not None and not isinstance(include, str):
             raise AppException(400, "include must be a string")
-        start = self.sandbox.check_url(url)
+        start = read_url(urlunsplit(self.sandbox.check_url(url)))
         site = _site(start)
         robots = await self._robots(start)
-        start_url = urlunsplit(start)
         crawl = _Crawl(
             site=site,
-            include=include,
+            # compared with a link's path, so in the form a path is given
+            include=None if include is None else _escaped(include),
             max_depth=max_depth,
-            queue=deque([(start_url, 0)]),
-            seen={start_url},
+            queue=deque([(start.url, 0)]),
+            seen={start.url},
             pages=[],
             budget=CRAWL_RESULT_MAX_CHARS,
         )
         while crawl.queue and len(crawl.pages) < max_pages:
             current, depth = crawl.queue.popleft()
-            if robots is not None and not robots.can_fetch(ROBOTS_AGENT, current):
+            if robots is not None and not robots.can_fetch(read_url(current).target):
                 continue
             if await self._visit_page(crawl, current, depth):
                 break
@@ -2431,7 +2963,7 @@ def load_graph_sandbox() -> GraphSandbox | None:
         delete=_bool_setting(GRAPH_DELETE, False),
         max_rows=_int_setting(GRAPH_MAX_ROWS, ROWS_DEFAULT, cap=ROWS_CAP),
         timeout_ms=_int_setting(
-            GRAPH_TIMEOUT_MS, DEFAULT_GRAPH_TIMEOUT_MS, floor=MIN_WEB_TIMEOUT_MS
+            GRAPH_TIMEOUT_MS, DEFAULT_GRAPH_TIMEOUT_MS, floor=MIN_WEB_TIMEOUT_MS, most=MAX_TIMER_MS
         ),
         ingest_max_nodes=_int_setting(GRAPH_INGEST_MAX_NODES, DEFAULT_INGEST_MAX_NODES),
     )

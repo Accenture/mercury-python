@@ -4,7 +4,10 @@ The shared vectors first (tests/vectors/ask-person-vectors.json): the ticket iss
 expired and rotated; the message validated in its fixed order and the event built; the re-advice and the
 resume requests the reply page and endpoint send; the outcomes the invoker gets back; the row a message
 becomes in the question record, the state an answer leaves and the record's transitions on the reference
-store. Then the function on the bus with channels that take, refuse and miss the event - the record
+store; a payload's one spelling and the one rule for a number, a duration and a switch; a time read
+by the one reader of both packs, the white space around a text, and whole numbers past the ones a
+double holds written to the record with every digit. Then the
+function on the bus with channels that take, refuse and miss the event - the record
 written before they are told - and the reply page and endpoint against a fake engine served in-process:
 the page's shell and the wait read without resuming, the decisions forwarded with who decided prefixed to
 each note and the answer recorded, an expired ticket refused before the engine is called, the two auth
@@ -16,6 +19,11 @@ inspect command.
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import dataclasses
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -95,14 +103,31 @@ def _case(section: str, name: str) -> dict[str, Any]:
     return next(case for case in VECTORS[section] if case["name"] == name)
 
 
+def _at(value: Any, place: list[Any]) -> Any:
+    """What stands at a place of a value: the keys and the indexes that lead to it."""
+    for step in place:
+        value = value[step]
+    return value
+
+
+def _placed(value: Any, numbers: list[dict[str, Any]]) -> Any:
+    """A copy of an exact case's value with each whole number at the place the case names - every digit, which
+    the vector file gives as text since a JSON number that large is not exact in every reader."""
+    value = json.loads(json.dumps(value))
+    for number in numbers:
+        _at(value, number["place"][:-1])[number["place"][-1]] = int(number["digits"])
+    return value
+
+
 # --- the shared vectors ---------------------------------------------------------------------------
 
 
 def test_the_vector_file_is_the_shared_contract() -> None:
     assert VECTORS["contract"] == "ask-person"
-    assert VECTORS["version"] == 3
+    assert VECTORS["version"] == 5
     for section in ("ticket_cases", "verify_cases", "message_cases", "readvice_cases", "reply_cases",
-                    "outcome_cases", "record_cases", "answer_cases", "transition_cases"):
+                    "outcome_cases", "record_cases", "answer_cases", "transition_cases", "number_cases",
+                    "switch_cases", "time_cases", "text_cases", "exact_cases"):
         assert VECTORS[section], section
 
 
@@ -217,6 +242,73 @@ async def test_transition_cases_replay_on_the_reference_store() -> None:
         }
 
 
+@pytest.mark.parametrize("name", _names("number_cases"))
+def test_number_cases(name: str) -> None:
+    """A value read as a whole number and as a duration: the one rule of both packs and of every extension."""
+    case = _case("number_cases", name)
+    assert ask.whole_number(case["value"]) == case["whole"]
+    assert ask.duration_ms(case["value"]) == case["duration_ms"]
+
+
+@pytest.mark.parametrize("name", _names("switch_cases"))
+def test_switch_cases(name: str) -> None:
+    """A switch: true or false, the default for no value and an empty one, and None - refused - for any other."""
+    case = _case("switch_cases", name)
+    on, off = (True, False) if case["switch"] == "default" else (case["switch"], case["switch"])
+    assert ask.switch_value(case["value"], True) is on
+    assert ask.switch_value(case["value"], False) is off
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("name", _names("time_cases"))
+def test_time_cases(name: str) -> None:
+    """A time a caller supplies, by the one reader of both packs: the instant to the millisecond and the text
+    written back for it - or no time at all, and a stamp the store gave as text is then kept as it came."""
+    case = _case("time_cases", name)
+    moment = ask.parse_iso(case["text"])
+    if case["ms"] is None:
+        assert moment is None
+        assert ask._stamp(case["text"]) == case["text"]
+    else:
+        assert (moment - _EPOCH) // timedelta(milliseconds=1) == case["ms"]
+        assert ask._stamp(case["text"]) == case["stamp"]
+
+
+@pytest.mark.parametrize("name", _names("text_cases"))
+def test_text_cases(name: str, configure: Callable[[dict[str, Any]], Any]) -> None:
+    """The white space around a text - the 24 characters of the number rule and no other - and what it decides:
+    a setting's text loses it, and a required text of nothing else is missing, in both packs alike."""
+    case = _case("text_cases", name)
+    assert configure({**BASE, ask.OAUTH2_AUDIENCE: case["text"]}).oauth2_audience == case["trimmed"]
+    message = approval_message(summary=case["text"], requested_at="2026-11-19T09:12:04.118Z")
+    if case["blank"]:
+        with pytest.raises(ask.AppException) as refused:
+            ask.validate_message(message)
+        assert (refused.value.status, refused.value.message) == (400, "summary is required")
+    else:
+        assert ask.validate_message(message).summary == case["text"]
+
+
+def test_the_white_space_of_a_number_and_of_a_text_is_the_same_24_characters() -> None:
+    """The white space around a number and the white space a blank text is made of are one set: no character of
+    the basic plane is the one and a character of a name, or the reverse."""
+    message = approval_message(requested_at="2026-11-19T09:12:04.118Z")
+
+    def blank(text: str) -> bool:
+        try:
+            ask.validate_message({**message, "summary": text})
+        except ask.AppException:
+            return True
+        return False
+
+    units = [chr(code) for code in range(0x10000)]
+    around_a_number = [ch for ch in units if ask.whole_number(f"{ch}5{ch}") == 5]
+    assert [ch for ch in units if blank(ch)] == around_a_number
+    assert len(around_a_number) == 24
+
+
 def test_the_duration_grammar() -> None:
     assert ask.duration_ms("500ms") == 500
     assert ask.duration_ms("30m") == 1_800_000
@@ -239,6 +331,40 @@ def test_requested_at_defaults_to_now_and_the_expiry_follows_the_ttl() -> None:
     payload = ask.verify_ticket(event["ticket"], [KEY.encode()], time.time())
     assert payload == {"g": "order-assistant", "c": "order-1002-case", "t": 2, "k": "approval", "e": int(expires)}
     assert event["link"] == f"{REPLY_URL}/ask/{event['ticket']}"
+
+
+def test_a_wait_ends_before_the_year_10000_whenever_it_was_requested() -> None:
+    """requested_at is now when the message names none: a ttl that carries now past the year 9999 is the 400 a
+    requested_at of that year gets - where the expiry was an OverflowError no caller could read - and a message
+    that was never validated is refused the same way when its event is built."""
+    with pytest.raises(ask.AppException) as refused:
+        ask.validate_message(approval_message(ttl="2913000d"))
+    assert (refused.value.status, refused.value.message) == (400, "ttl must end before the year 10000")
+    message = ask.validate_message(approval_message(ttl="2800000d"))
+    event = ask.build_event(message, KEY.encode(), REPLY_URL)
+    assert ask.parse_iso(event["expires_at"]) - ask.parse_iso(event["requested_at"]) == timedelta(days=2_800_000)
+    with pytest.raises(ask.AppException) as unchecked:
+        ask.build_event(dataclasses.replace(message, ttl_ms=ask.MAX_WHOLE), KEY.encode(), REPLY_URL)
+    assert (unchecked.value.status, unchecked.value.message) == (400, "ttl must end before the year 10000")
+
+
+def test_an_expiry_before_1970_is_its_whole_seconds_below() -> None:
+    """The expiry a ticket carries is the floor of its seconds: a quarter of a second before 1970 is -1, as the
+    Node.js twin counts it, where cutting the fraction off gave 0 and the two packs issued different tickets."""
+    message = ask.validate_message(approval_message(requested_at="1969-12-31T23:59:58.250Z", ttl=1))
+    event = ask.build_event(message, KEY.encode(), REPLY_URL)
+    assert event["expires_at"] == "1969-12-31T23:59:59.250Z"
+    assert ask.verify_ticket(event["ticket"], [KEY.encode()], -10)["e"] == -1
+
+
+def test_a_whole_float_is_the_whole_number_in_the_event() -> None:
+    """A turn and a ttl written as floats with a whole value - all the Node.js twin sees of them - leave the
+    message as the whole numbers they are, so both packs send the same event."""
+    event = ask.build_event(ask.validate_message(approval_message(turn=2.0, ttl=3600.0)), KEY.encode(), REPLY_URL)
+    assert type(event["turn"]) is int
+    assert type(event["ttl"]) is int
+    assert json.dumps({"turn": event["turn"], "ttl": event["ttl"]}) == '{"turn": 2, "ttl": 3600}'
+    assert ask.verify_ticket(event["ticket"], [KEY.encode()], 0)["t"] == 2
 
 
 _BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
@@ -275,6 +401,43 @@ def test_a_ticket_has_one_spelling() -> None:
         others += [f"{version}.{encoded}.{part}" for part in _respelled(signature)]
         assert [other for other in others if _verifies(other, now)] == [], f"a correlation id of {size} characters"
     assert lengths == {0, 2, 3}
+
+
+def _signed(payload: bytes) -> str:
+    """A ticket whose payload part is these bytes, signed with the current key: what a key holder can make."""
+    def part(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+    return f"v1.{part(payload)}.{part(hmac.new(KEY.encode(), payload, hashlib.sha256).digest())}"
+
+
+def test_a_signed_payload_has_one_spelling() -> None:
+    """The payload under a valid signature is the canonical JSON of a wait's five fields: the issuer's own bytes
+    verify, and the same wait spelled another way - or nested deeper than the decoder reads - is malformed."""
+    now = 1795089600
+    payload = {"g": "order-assistant", "c": "order-1002-case", "t": 2, "k": "approval", "e": now + 3600}
+    canonical = ask.canonical_json(payload).encode("utf-8")
+    keys = [KEY.encode()]
+    assert ask.verify_ticket(_signed(canonical), keys, now) == payload
+    others = [
+        canonical.replace(b'"t":2', b'"t":2.0'),
+        canonical.replace(b'"t":2', b'"t":-0'),
+        canonical.replace(b'"t":2', b'"t":9007199254740992'),
+        canonical.replace(b"order-1002", b"order-\\u0031002"),
+        canonical.replace(b"order-1002", b"order-\\ud800"),
+        canonical.replace(b"order-1002", b"order-\xff"),
+        canonical.replace(b'"t":2', b'"t":2,"t":2'),
+        canonical.replace(b",", b", "),
+        json.dumps(payload, separators=(",", ":")).encode("utf-8"),
+        canonical + b"\n",
+        canonical.replace(b'"t":2', b'"t":' + b"9" * 5000),
+        b"[" * 100_000 + b"]" * 100_000,
+    ]
+    for other in others:
+        ticket = _signed(other)
+        with pytest.raises(ask.TicketError) as refused:
+            ask.verify_ticket(ticket, keys, now)
+        assert (refused.value.status, refused.value.message) == (400, "Ticket is malformed"), other[:80]
 
 
 # --- configuration ----------------------------------------------------------------------------------
@@ -349,6 +512,45 @@ def test_settings_read_lists_and_pairs_in_both_forms(configure: Callable[[dict[s
         ({ask.GRAPHS: [{"id": "g"}]}, "ask.graphs entries need id and entry"),
         ({ask.CHANNEL_ENDPOINTS: "nonsense"}, "ask.channel.endpoints takes route=url pairs"),
         ({ask.CHANNEL_TIMEOUT: "0"}, "ask.channel.timeout must be a duration"),
+        # a switch is true or false: any other value stops the boot instead of leaving the switch off
+        ({ask.ENABLED: "maybe"}, "ask.enabled must be true or false"),
+        ({ask.ENABLED: "yes"}, "ask.enabled must be true or false"),
+        ({ask.ENABLED: 1}, "ask.enabled must be true or false"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "ssl": "off"}, "ask.audit.postgres.ssl must be true or false"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "ssl": " false"}, "ask.audit.postgres.ssl must be true or false"),
+        # a number is ASCII digits: the digits of another script, a sign and a number past 2**53 - 1 are refused
+        ({ask.AUDIT_INSTANCES: "\u0663"}, "ask.audit.instances must be a whole number >= 1"),
+        ({ask.AUDIT_INSTANCES: "+3"}, "ask.audit.instances must be a whole number >= 1"),
+        ({ask.AUDIT_INSTANCES: 9007199254740992}, "ask.audit.instances must be a whole number >= 1"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": "\uff15\uff10\uff10"},
+         "ask.audit.postgres.timeout.ms must be a whole number >= 1"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "port": "\u0665\u0664\u0663\u0662"},
+         "ask.audit.postgres.port must be a port number"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "port": 5432.5}, "ask.audit.postgres.port must be a port number"),
+        # a duration is such a number and, right after it, a unit
+        ({ask.CHANNEL_TIMEOUT: "\u0663s"}, "ask.channel.timeout must be a duration"),
+        ({ask.CHANNEL_TIMEOUT: "2 s"}, "ask.channel.timeout must be a duration"),
+        ({ask.ENGINE_TIMEOUT: "1.5m"}, "ask.engine.timeout must be a duration"),
+        ({ask.AUDIT_SWEEP: "9007199254741s"}, "ask.audit.sweep must be a duration"),
+        ({ask.AUDIT_TIMEOUT: "9" * 5000}, "ask.audit.timeout must be a duration"),
+        # a setting that sets a timer takes no more than a timer holds in both packs: 2147483647 ms
+        ({ask.CHANNEL_TIMEOUT: "2147483648ms"}, "ask.channel.timeout must be a duration"),
+        ({ask.ENGINE_TIMEOUT: "25d"}, "ask.engine.timeout must be a duration"),
+        ({ask.AUDIT_SWEEP: "30d"}, "ask.audit.sweep must be a duration"),
+        ({ask.AUDIT_TIMEOUT: 2147484}, "ask.audit.timeout must be a duration"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": 2147483648},
+         "ask.audit.postgres.timeout.ms must be a whole number >= 1"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": "9007199254740991"},
+         "ask.audit.postgres.timeout.ms must be a whole number >= 1"),
+        # a port is 1 to 65535
+        ({ask.AUDIT_POSTGRES_PREFIX + "port": 65536}, "ask.audit.postgres.port must be a port number"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "port": "70000"}, "ask.audit.postgres.port must be a port number"),
+        ({ask.AUDIT_POSTGRES_PREFIX + "port": 0}, "ask.audit.postgres.port must be a port number"),
+        # a setting's text is trimmed by the white space of the number rule: any other character is part of it
+        ({ask.REPLY_AUTH: "\u0085none"}, "ask.reply.auth must be one of none, oauth2"),
+        ({ask.REPLY_AUTH: "none\ufeff"}, "ask.reply.auth must be one of none, oauth2"),
+        ({ask.AUDIT: "\u001fmemory"}, "ask.audit must be one of memory, postgres"),
+        ({ask.REPLY_URL: "\ufeffhttps://ask.example.test"}, "ask.reply.url must be the public base"),
     ],
 )
 def test_the_boot_fails_by_name(
@@ -363,6 +565,108 @@ def test_a_disabled_extension_loads_without_a_key(configure: Callable[[dict[str,
     settings = configure({**BASE, ask.ENABLED: False, ask.TICKET_KEY: "", ask.PREVIOUS_KEY: ""})
     assert settings.enabled is False
     assert settings.keys == ()
+
+
+def test_settings_read_a_number_a_duration_and_a_switch_by_the_one_rule(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """The text a ${NAME:default} reference resolves to and the value a YAML file holds are read alike: a switch in
+    any letter case, a whole number or a duration with white space around it, a float with a whole value."""
+    settings = configure({
+        **BASE, ask.ENABLED: "TRUE", ask.CHANNEL_TIMEOUT: " 1500ms ", ask.ENGINE_TIMEOUT: 90.0, ask.AUDIT_SWEEP: "007s",
+        ask.AUDIT_TIMEOUT: "2", ask.AUDIT_INSTANCES: " 3\n", ask.AUDIT_POSTGRES_PREFIX + "ssl": "False",
+        ask.AUDIT_POSTGRES_PREFIX + "port": " 6543 ", ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": 2500.0,
+    })  # fmt: skip
+    assert settings.enabled is True
+    assert settings.channel_timeout_ms == 1500
+    assert settings.engine_timeout_ms == 90_000
+    assert settings.audit_sweep_ms == 7000
+    assert settings.audit_timeout_ms == 2000
+    assert settings.audit_instances == 3
+    assert settings.audit_postgres["sslmode"] == "disable"
+    assert settings.audit_postgres["port"] == 6543
+    assert type(settings.audit_postgres["port"]) is int
+    assert settings.audit_postgres["options"] == "-c statement_timeout=2500"
+    off = configure({ask.ENABLED: "false", ask.AUDIT_POSTGRES_PREFIX + "ssl": ""})
+    assert off.enabled is False
+    assert off.audit_postgres["sslmode"] == "require", "an empty value is the default"
+
+
+def test_a_setting_that_sets_a_timer_takes_the_longest_wait_a_timer_holds(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """2147483647 ms is the longest delay the Node.js twin's timers hold, so it is the most such a setting takes in
+    both packs - in any unit - and a port is at most 65535."""
+    settings = configure({
+        **BASE, ask.CHANNEL_TIMEOUT: "2147483647ms", ask.ENGINE_TIMEOUT: "2147483s", ask.AUDIT_SWEEP: "24d",
+        ask.AUDIT_TIMEOUT: 2147483, ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": "2147483647",
+        ask.AUDIT_POSTGRES_PREFIX + "port": 65535,
+    })  # fmt: skip
+    assert settings.channel_timeout_ms == 2_147_483_647
+    assert settings.engine_timeout_ms == 2_147_483_000
+    assert settings.audit_sweep_ms == 2_073_600_000
+    assert settings.audit_timeout_ms == 2_147_483_000
+    assert settings.audit_postgres["options"] == "-c statement_timeout=2147483647"
+    assert settings.audit_postgres["port"] == 65535
+    assert configure({ask.AUDIT_POSTGRES_PREFIX + "port": "1"}).audit_postgres["port"] == 1
+
+
+def test_a_setting_s_text_is_trimmed_by_the_white_space_of_the_number_rule(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """A setting's text loses the 24 characters around it and no other, so both packs read one key, one list of
+    names and one mode from the same file: a byte order mark, a next-line character or a separator - white space
+    to one runtime's own trim only - is part of the value."""
+    settings = configure({
+        **BASE, ask.TICKET_KEY: "\u00a0key\u3000", ask.PREVIOUS_KEY: "\ufeffold\u0085", ask.REPLY_AUTH: "\u2028none\t",
+        ask.CHANNELS: "a.route\u0085,\u2003b.route\u00a0, \ufeff ,\u001f", ask.OAUTH2_AUDIENCE: "\u001caudience\ufeff",
+        ask.GRAPHS: "\u205fg1\u1680=\u2000http://e/1\u200a, g\u0085=http://e/2\ufeff",
+        ask.CHANNEL_ENDPOINTS: [{"route": "\tb.route\u2029", "url": "\u202fhttp://peer/api/event\n"}],
+    })  # fmt: skip
+    assert settings.keys == (b"key", "\ufeffold\u0085".encode())
+    assert settings.auth == "none"
+    assert settings.channels == ("a.route\u0085", "b.route", "\ufeff", "\u001f")
+    assert settings.oauth2_audience == "\u001caudience\ufeff"
+    assert settings.graphs == {"g1": "http://e/1", "g\u0085": "http://e/2\ufeff"}
+    assert settings.channel_endpoints == {"b.route": "http://peer/api/event"}
+
+
+def test_a_graph_and_a_route_may_carry_the_name_of_a_member_every_object_has(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """The allowlist and the endpoints are tables of the names the configuration gives, whatever they are - the
+    Node.js twin keeps them as an object's own keys, where a plain lookup would find constructor and lose
+    __proto__."""
+    settings = configure({
+        **BASE,
+        ask.GRAPHS: [{"id": "__proto__", "entry": "http://e/p"}, {"id": "constructor", "entry": "http://e/c"}],
+        ask.CHANNEL_ENDPOINTS: "__proto__=http://peer/api/event, toString=http://other/api/event",
+    })
+    assert settings.graphs == {"__proto__": "http://e/p", "constructor": "http://e/c"}
+    assert settings.channel_endpoints == {"__proto__": "http://peer/api/event", "toString": "http://other/api/event"}
+    payload = {"g": "__proto__", "c": "order-1002-case", "t": 2, "k": "approval", "e": 1795252324}
+    graphs = settings.graphs
+    assert ask.readvice_request(payload, graphs).url == "http://e/p"
+    other = {**payload, "g": "toString"}
+    with pytest.raises(ask.ReplyError) as refused:
+        ask.readvice_request(other, graphs)
+    assert (refused.value.status, refused.value.message) == (404, "graph toString is not configured for replies")
+
+
+async def test_a_channel_named_as_a_member_every_object_has_is_a_route_nobody_serves(
+    configure: Callable[[dict[str, Any]], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A channel has an endpoint only when the configuration gives it one: a route named constructor or
+    __proto__ with none is looked for in this process and, as nobody serves it, reported as any missing route."""
+    settings = configure({**BASE, ask.CHANNELS: ["constructor", "__proto__", "ask.test.nobody"]})
+    registry = FunctionRegistry()
+    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=registry))
+    event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
+    try:
+        delivered = await ask.deliver(event, settings)
+    finally:
+        await registry.bus.close()
+    assert delivered == [{"route": route, "ok": False, "status": 404} for route in settings.channels]
 
 
 # --- the function on the bus -----------------------------------------------------------------------
@@ -567,6 +871,8 @@ class FakeEngine:
         body = await request.json()
         cid = request.headers.get("x-correlation-id")
         self.requests.append({"graph": request.match_info["graph_id"], "cid": cid, "body": body})
+        if cid == "slow-case":
+            await asyncio.sleep(0.1)  # an engine that takes its time
         if cid == "expired-case":
             return web.json_response({"type": "nothing-waiting", "cid": cid}, status=410)
         if "decisions" in body:
@@ -702,6 +1008,30 @@ async def test_the_page_refuses_bad_tickets_and_reports_an_expired_wait(
             assert response.status == 410
             assert (await response.json())["type"] == "nothing-waiting"
     assert len(fake.requests) == 1
+
+
+async def test_a_graph_named_as_a_member_every_object_has_is_not_configured(
+    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str
+) -> None:
+    """A graph id from a ticket matches the names the allowlist gives and no other: constructor, toString and
+    __proto__ are members every object of the Node.js twin has, and none of them is a graph."""
+    fake, engine_url = engine
+    configure({**BASE, ask.GRAPHS: f"order-assistant={engine_url}/api/graph/order-assistant"})
+    decisions = [{"id": "toolu_01A", "approved": True}]
+    async with aiohttp.ClientSession() as http:
+        for graph_id in ("constructor", "toString", "hasOwnProperty", "__proto__"):
+            ticket = _ticket(graph_id=graph_id)
+            refusal = f"graph {graph_id} is not configured for replies"
+            async with http.get(f"{host}/ask/{ticket}") as response:
+                assert response.status == 404, graph_id
+                assert refusal in await response.text(), graph_id
+            async with http.get(f"{host}/ask/{ticket}/wait") as response:
+                assert response.status == 404, graph_id
+                assert (await response.json())["message"] == refusal, graph_id
+            async with http.post(f"{host}/ask/reply", json={"ticket": ticket, "decisions": decisions}) as response:
+                assert response.status == 404, graph_id
+                assert (await response.json())["message"] == refusal, graph_id
+    assert fake.requests == [], "no ticket above reached the engine"
 
 
 async def test_a_reply_resumes_the_graph_with_who_decided_on_each_note(
@@ -871,6 +1201,42 @@ async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how
         assert fake.requests[-1]["body"]["decisions"][0]["note"].startswith("[operator-9 at ")
 
 
+async def test_a_bearer_is_trimmed_by_the_white_space_of_the_number_rule(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """The token after Bearer loses the 24 characters around it and no other, and is compared as its bytes: a
+    next-line character, a separator or a byte order mark is part of the token in both packs - one runtime's own
+    trim took it off and let the token pass, and a character past ASCII was an error no caller could read."""
+    settings = configure({**BASE, ask.APP_TOKEN: APP_TOKEN})
+
+    async def via(header: str) -> str:
+        request = ask.AsyncHttpRequest().set_header("authorization", header)
+        return (await ask.identify(request, settings, "operator-9", True)).via
+
+    assert await via(f"Bearer {APP_TOKEN}") == "app"
+    assert await via(f"Bearer \u00a0{APP_TOKEN}\u3000") == "app"
+    assert await via(f"Bearer {APP_TOKEN}\u0085") == "none"
+    assert await via(f"Bearer {APP_TOKEN}\u001f") == "none"
+    assert await via(f"Bearer {APP_TOKEN}\ufeff") == "none"
+    assert await via("Bearer caf\u00e9") == "none"
+    assert await via("Bearer \u2003") == "none"
+
+
+async def test_the_engine_has_its_time_at_the_longest_wait_a_timer_holds(
+    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str
+) -> None:
+    """ask.engine.timeout at the most a timer holds: the request to the engine is given that long and no longer -
+    a second more would carry the Node.js twin's timer past what it holds, which aborts the request at once, before
+    a graph that takes a tenth of a second has answered."""
+    _fake, engine_url = engine
+    configure({**BASE, ask.GRAPHS: f"order-assistant={engine_url}/api/graph/order-assistant",
+               ask.ENGINE_TIMEOUT: "2147483647ms"})
+    body = {"ticket": _ticket(cid="slow-case"), "decisions": [{"id": "toolu_01A", "approved": True}]}
+    async with aiohttp.ClientSession() as http, http.post(f"{host}/ask/reply", json=body) as response:
+        assert response.status == 200
+        assert (await response.json())["type"] == "answer"
+
+
 # --- the PostgreSQL store on a recording fake of the pool -----------------------------------------
 
 
@@ -991,6 +1357,94 @@ async def test_the_postgres_store_runs_the_statements_and_maps_the_records() -> 
     assert mapped.decisions == [{"id": "x", "approved": True}]
     assert mapped.outcome is None
     assert ask.failure(RuntimeError("quotes a row")) == "RuntimeError"
+
+
+async def test_a_row_past_the_whole_numbers_a_double_holds_is_told_by_the_number_it_has(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The record's id and seq are BIGINT columns: a row is told by the numbers it has - in the row, in the
+    recorder's answer and in its log line - where the Node.js twin's own numbers would round them."""
+    largest, past = 2**63 - 1, 2**53 + 1
+    row = ask.row_from_record(_record(id=largest, seq=past))
+    assert (str(row.id), str(row.seq)) == ("9223372036854775807", "9007199254740993")
+    monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(_FakePool([_record(id=largest, seq=past)]), 2.5))
+    event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
+    with caplog.at_level("INFO"):
+        answer = await ask.question_audit({}, {"record": event})
+    assert {name: str(value) for name, value in answer.items()} == {
+        "recorded": "True", "id": "9223372036854775807", "seq": "9007199254740993", "state": "open"}
+    assert "recorded approval 9223372036854775807 for order-assistant turn 2 (seq 9007199254740993)" in caplog.text
+
+
+async def test_exact_cases_reach_the_record_with_every_digit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A whole number past 9007199254740991 in a waiting call's input, and in a decision: the record's message and
+    decisions columns are given the text both packs write, every digit in it - the Node.js twin's own JSON refused
+    such a number, and its question was not recorded."""
+    for case in VECTORS["exact_cases"]:
+        event = ask.build_event(ask.validate_message(_placed(case["message"], case["numbers"])),
+                                case["key"].encode(), case["reply_url"])
+        assert event["ticket"] == case["ticket"]
+        pool = _FakePool([_record()])
+        monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(pool, 2.5))
+        recorded = await ask.question_audit({}, {"record": event})
+        assert recorded["recorded"] is True, case["name"]
+        params = pool.log[-1][1]
+        assert params is not None
+        assert params[7] == case["record"], case["name"]
+        answer = {"graph_id": event["graph_id"], "correlation_id": event["correlation_id"], "turn": event["turn"],
+                  "decisions": _placed(case["decisions"], case["decision_numbers"]), "who": "operator-9", "status": 200,
+                  "body": {"type": "answer"}}
+        answered = await ask.question_audit({}, {"answer": answer})
+        assert answered["recorded"] is True, case["name"]
+        params = pool.log[-1][1]
+        assert params is not None
+        assert params[1] == case["decisions_record"], case["name"]
+
+
+async def test_a_whole_number_past_a_double_crosses_the_bus_to_the_channels_and_the_record(
+    configure: Callable[[dict[str, Any]], Any], channel: list[dict[str, Any]], recorder: Any
+) -> None:
+    """The same message through the function: the channel is handed every number as it was sent, and the row the
+    recorder keeps is the event the channel got."""
+    case = VECTORS["exact_cases"][0]
+    configure({**BASE, ask.CHANNELS: ["ask.test.channel"]})
+    office = PostOffice(registry=default_registry)
+    reply = await office.request(ask.ROUTE, _placed(case["message"], case["numbers"]), timeout_ms=5000)
+    assert reply.get_status() == 200, reply.body
+    assert reply.body["recorded"] is True
+    assert reply.body["delivered"] == [{"route": "ask.test.channel", "ok": True, "status": 200}]
+    assert reply.body["ticket"] == case["ticket"]
+    assert reply.body["expires_at"] == case["expires_at"]
+    for number in case["numbers"]:
+        assert str(_at(channel[0], number["place"])) == number["digits"], number["place"]
+    rows = await recorder.since(0, 10)
+    assert json.dumps(rows[0].message, separators=(",", ":"), ensure_ascii=False) == case["record"]
+
+
+async def test_a_whole_number_past_a_double_in_a_decision_reaches_the_engine_and_the_record(
+    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], recorder: Any
+) -> None:
+    """A decision that carries such a number: the resume the engine receives and the answer on the row hold every
+    digit of it."""
+    case = VECTORS["exact_cases"][0]
+    fake, engine_url = engine
+    configure({**BASE, ask.GRAPHS: f"ledger-assistant={engine_url}/api/graph/ledger-assistant"})
+    event = ask.build_event(ask.validate_message(_placed(case["message"], case["numbers"])), KEY.encode(), REPLY_URL)
+    await recorder.record(event, ask.iso_utc())
+    decisions = _placed(case["decisions"], case["decision_numbers"])
+    ticket = _ticket(graph_id=event["graph_id"], cid=event["correlation_id"], turn=event["turn"])
+    request = ask.AsyncHttpRequest().set_method("POST").set_url("/ask/reply").set_body({"ticket": ticket, "decisions": decisions})
+    try:
+        reply = await ask.ask_reply({}, request.to_map())
+    finally:
+        await ask.shutdown()
+    assert reply.get_status() == 200, reply.body
+    for number in case["decision_numbers"]:
+        assert str(_at(fake.requests[-1]["body"]["decisions"], number["place"])) == number["digits"]
+    rows = await recorder.since(0, 10)
+    assert rows[0].state == "answered"
+    for number in case["decision_numbers"]:
+        assert str(_at(rows[0].decisions, number["place"])) == number["digits"]
 
 
 async def test_the_boot_registers_the_recorder_and_a_silent_database_does_not_stop_it(

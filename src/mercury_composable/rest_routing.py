@@ -16,26 +16,31 @@ What a pack refuses by name, so the grammar itself shows the scope fence: a ``fl
 (``flow:`` or ``service: http.flow.adapter`` - flows run in the engines), the HTTP relay (an
 ``http(s)://`` service) and the A/B dual service (a list of two routes). ``upload: true`` is the
 pack's bounded form of the engines' streaming upload: the files arrive in the request map, their
-bytes beside the engines' keys, within ``rest.upload.max.bytes``. Deferred as in the Rust port:
-``custom.content.types``, ``mime.types``, XML and request-body streaming.
+bytes beside the engines' keys, within ``rest.upload.max.bytes`` - the multipart body is read by
+:func:`parse_upload`, the pack's own reader, so both packs take the same parts and refuse the
+same ones. Deferred as in the Rust port: ``custom.content.types``, ``mime.types``, XML and
+request-body streaming.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 from urllib.parse import unquote_plus
 
-import yaml
-
+from .async_http_request import UploadedFile
+from .config import duration_ms, load_yaml, property_text, switch_value
 from .exceptions import AppException
 
 ALLOWED_METHODS = ("GET", "PUT", "POST", "DELETE", "HEAD", "PATCH")
 DEFAULT_TIMEOUT_MS = 30_000
 MIN_TIMEOUT_MS = 1_000
 MAX_TIMEOUT_MS = 300_000
+# what an entry's timeout is, in the words of its refusal
+TIMEOUT_RULE = "a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
 FLOW_ADAPTER = "http.flow.adapter"
 # the engines' built-in default endpoints (platform-core's default-rest.yaml): merged only when the
 # application's rest.yaml does not already claim the URL - a user entry always wins
@@ -75,38 +80,46 @@ _APPLICATION_JSON = "application/json"
 _APPLICATION_XML = "application/xml"
 _TEXT_HTML = "text/html"
 _TEXT_PLAIN = "text/plain"
+_OCTET_STREAM = "application/octet-stream"
 HTML_START = "<html><body><pre>\n"
 HTML_END = "\n</pre></body></html>"
+# ---- an upload's multipart body: what a browser's form sends, and the refusal of anything else ----
+# an upload's parts are text fields and files: the refusal of a part that is multipart itself
+NESTED_PART = "Upload takes text fields and files, not a nested multipart part"
+# a boundary as RFC 2046 allows one: up to 70 of these characters, the last one not a space
+_BOUNDARY = re.compile(r"[0-9A-Za-z'()+_,\-./:=? ]{0,69}[0-9A-Za-z'()+_,\-./:=?]")
+# one parameter of a header - ; name="value" or ; name=value, no blank inside the name or beside
+# the equals sign - and what may follow the last one
+_PARAMETER = re.compile(r'[ \t]*;[ \t]*([^=;" \t]*)=(?:"([^"]*)"|([^;"]*))')
+_PARAMETERS_END = re.compile(r"[ \t]*(?:;[ \t]*)?")
+# the three characters a form escapes in a field name and a filename
+_ESCAPED = re.compile(r"%(22|0[AaDd])")
+_UNESCAPED = {"22": '"', "0a": "\n", "0d": "\r"}
+# the charsets the extended form of a parameter may name (RFC 5987: name*, filename*): its codec,
+# and its name in a refusal; and a run of the percent-encoded bytes of its value
+_EXTENDED_CHARSETS = {"utf-8": ("utf-8", "UTF-8"), "iso-8859-1": ("latin-1", "ISO-8859-1")}
+_PERCENT_BYTES = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+# the transfer encodings that leave a part's bytes as they are
+_PLAIN_TRANSFER = ("7bit", "8bit", "binary")
+# the charsets a text field may declare: its codec, and its name in a refusal
+_FIELD_CHARSETS = {"utf-8": ("utf-8", "UTF-8"), "utf8": ("utf-8", "UTF-8"),
+                   "iso-8859-1": ("latin-1", "ISO-8859-1"), "us-ascii": ("ascii", "US-ASCII")}
 
 
 def _text(value: Any) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def parse_timeout(value: Any) -> int:
-    """A duration like ``30s``, ``2m``, ``1500ms`` or a bare number of seconds, in milliseconds;
-    the default 30 s when unparsable, clamped to 1 s - 5 min (the engines' rule)."""
-    parsed: int | None = None
-    if isinstance(value, bool):
-        parsed = None
-    elif isinstance(value, (int, float)):
-        parsed = int(value) * 1000
-    elif isinstance(value, str):
-        text = value.strip().lower()
-        try:
-            if text.endswith("ms"):
-                parsed = int(text[:-2].strip())
-            elif text.endswith("m"):
-                parsed = int(text[:-1].strip()) * 60_000
-            elif text.endswith("s"):
-                parsed = int(text[:-1].strip()) * 1000
-            else:
-                parsed = int(text) * 1000
-        except ValueError:
-            parsed = None
-    if parsed is None or parsed < 0:
-        parsed = DEFAULT_TIMEOUT_MS
-    return max(MIN_TIMEOUT_MS, min(MAX_TIMEOUT_MS, parsed))
+def parse_timeout(value: Any) -> int | None:
+    """An entry's ``timeout`` in milliseconds: a whole number of seconds, or such a number and,
+    right after it, one of ``ms``, ``s``, ``m``, ``h``, ``d`` (``30s``, ``2m``, ``1500ms``),
+    clamped to 1 s - 5 min as the engines clamp it; no value is the default 30 s. None for a
+    value that is no duration: the Java engine reads one as a second without a word, so here the
+    entry is refused."""
+    if value is None:
+        return DEFAULT_TIMEOUT_MS
+    ms = duration_ms(value)
+    return None if ms is None else max(MIN_TIMEOUT_MS, min(MAX_TIMEOUT_MS, ms))
 
 
 @dataclass
@@ -435,19 +448,17 @@ def _parse_flag(index: int, entry: Mapping[str, Any], key: str) -> bool:
     ``${NAME:default}`` reference resolves to; ``false``, no value and an empty one leave it off.
     The engine reads any other value as off without a word, which is how a flag meant to be on
     stays off - so here it fails the load, by the entry and the flag."""
-    value = _lookup(entry, key)
-    if value is None or value == "":
-        return False
-    if isinstance(value, bool):
-        return value
-    lowered = value.lower() if isinstance(value, str) else ""
-    if lowered in ("true", "false"):
-        return lowered == "true"
-    raise AppException(400, f"rest[{index}] '{key}' must be true or false")
+    switch = switch_value(_lookup(entry, key), False)
+    if switch is None:
+        raise AppException(400, f"rest[{index}] '{key}' must be true or false")
+    return switch
 
 
 def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str, CorsInfo],
                  header_blocks: Mapping[str, HeaderInfo]) -> RouteInfo:
+    """One ``rest`` entry. Its faults are reported in this order, the first one found failing the
+    load: the service, the url, the methods, then the cors and the headers reference, then the
+    timeout, then the flags - tracing, stream, upload."""
     service = _parse_service(index, entry)
     url = _text(_lookup(entry, "url"))
     if url is None:
@@ -465,9 +476,12 @@ def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str,
         headers = header_blocks.get(headers_id)
         if headers is None:
             raise AppException(400, f"rest[{index}] unknown headers id '{headers_id}'")
+    timeout_ms = parse_timeout(_lookup(entry, "timeout"))
+    if timeout_ms is None:
+        raise AppException(400, f"rest[{index}] 'timeout' must be {TIMEOUT_RULE}")
     return RouteInfo(
         service=service, methods=methods, url=url,
-        timeout_ms=parse_timeout(_lookup(entry, "timeout")),
+        timeout_ms=timeout_ms,
         cors=cors, headers=headers,
         authentication=_text(_lookup(entry, "authentication")),
         tracing=_parse_flag(index, entry, "tracing"),
@@ -487,7 +501,7 @@ def substitute_values(data: Any, resolve: Callable[[str], Any]) -> Any:
         resolved = resolve(data)
         if resolved is None:
             return data
-        return resolved if isinstance(resolved, str) else str(resolved)
+        return resolved if isinstance(resolved, str) else property_text(resolved)
     if isinstance(data, list):
         return [substitute_values(item, resolve) for item in data]
     if isinstance(data, Mapping):
@@ -522,7 +536,7 @@ class RoutingTable:
 
     @classmethod
     def from_yaml_text(cls, text: str) -> RoutingTable:
-        return cls.load(yaml.safe_load(text))
+        return cls.load(load_yaml(text))
 
     def has_url(self, url: str) -> bool:
         return any(route.url.lower() == url.lower() for route in self.routes)
@@ -662,6 +676,207 @@ def parse_body(content_type: str | None, data: bytes) -> ParsedBody:
     if not data:
         return ParsedBody("value", None)
     return ParsedBody("bytes", bytes(data))
+
+
+def _invalid_upload(reason: str) -> AppException:
+    return AppException(400, f"Invalid multipart body - {reason}")
+
+
+def _parameters(text: str) -> dict[str, str] | None:
+    """The parameters of a header after its first value - ``; name="a"; filename=b`` - under
+    their names in lower case, the first of a name standing: a value in double quotes runs to the
+    next one, a bare value to the next semicolon. None when the text is anything else."""
+    found: dict[str, str] = {}
+    at = 0
+    while True:
+        match = _PARAMETER.match(text, at)
+        if match is None:
+            break
+        quoted = match.group(2)
+        value = quoted if quoted is not None else match.group(3).strip(" \t")
+        found.setdefault(match.group(1).lower(), value)
+        at = match.end()
+    return found if _PARAMETERS_END.fullmatch(text, at) else None
+
+
+def _header_parameters(headers: Mapping[str, str], name: str) -> tuple[str, dict[str, str]]:
+    """A part's header as its first value, in lower case, and its parameters; a header the part
+    does not carry is an empty value without parameters."""
+    first, sep, rest = headers.get(name, "").partition(";")
+    parameters = _parameters(sep + rest)
+    if parameters is None:
+        raise _invalid_upload("a part's header parameters are malformed")
+    return first.strip(" \t").lower(), parameters
+
+
+def _boundary(content_type: str | None) -> bytes:
+    """The boundary the request's content type declares, as the bytes the body is delimited by."""
+    _, sep, rest = (content_type or "").partition(";")
+    boundary = (_parameters(sep + rest) or {}).get("boundary", "")
+    if not _BOUNDARY.fullmatch(boundary):
+        raise _invalid_upload("the content type declares no boundary")
+    return boundary.encode("ascii")
+
+
+def _first_delimiter(body: bytes, delimiter: bytes) -> int:
+    """Where the first delimiter starts: at the first byte, or on a line of its own after a
+    preamble, which is ignored."""
+    if body.startswith(delimiter):
+        return 0
+    at = body.find(b"\r\n" + delimiter)
+    if at == -1:
+        raise _invalid_upload("no part is delimited by the boundary the content type declares")
+    return at + 2
+
+
+def _after_delimiter(body: bytes, at: int) -> int:
+    """Where the part after a delimiter starts - past blanks and the line end - or -1 when the
+    delimiter is the closing one, with two dashes after it; what follows that is ignored."""
+    if body[at:at + 2] == b"--":
+        return -1
+    while body[at:at + 1] in (b" ", b"\t"):
+        at += 1
+    if body[at:at + 2] != b"\r\n":
+        raise _invalid_upload("a delimiter is followed by neither a line end nor the closing dashes")
+    return at + 2
+
+
+def _part_headers(body: bytes, at: int) -> tuple[dict[str, str], int]:
+    """A part's header lines under their names in lower case, the first of a name standing, and
+    where its content starts - after the empty line."""
+    headers: dict[str, str] = {}
+    while True:
+        end = body.find(b"\r\n", at)
+        if end == -1:
+            raise _invalid_upload("the closing delimiter is missing")
+        if end == at:
+            return headers, end + 2
+        try:
+            line = body[at:end].decode("utf-8")
+        except UnicodeDecodeError:
+            raise _invalid_upload("a part's headers are not UTF-8") from None
+        name, sep, value = line.partition(":")
+        if not sep:
+            raise _invalid_upload("a part's header line is not 'name: value'")
+        headers.setdefault(name.strip(" \t").lower(), value.strip(" \t"))
+        at = end + 2
+
+
+def _unescape(text: str) -> str:
+    """A field name or a filename as the form spelt it: a double quote, a line feed and a carriage
+    return arrive as ``%22``, ``%0A`` and ``%0D``."""
+    return _ESCAPED.sub(lambda match: _UNESCAPED[match.group(1).lower()], text)
+
+
+def _extended(key: str, value: str) -> str:
+    """A parameter in the extended form of RFC 5987 (``name*``, ``filename*``) as text - what a
+    client writes for a name that is not ASCII: ``charset'language'value``, the charset UTF-8 or
+    ISO-8859-1 in any letter case, the language passed over, and the value's bytes
+    percent-encoded, any other character standing for itself."""
+    charset, first, rest = value.partition("'")
+    _language, second, encoded = rest.partition("'")
+    if not (first and second):
+        raise _invalid_upload(f"a part's {key} is not charset'language'value")
+    codec = _EXTENDED_CHARSETS.get(charset.lower())
+    if codec is None:
+        raise AppException(400, f"Upload takes a part's {key} in UTF-8 or ISO-8859-1, not in '{charset}'")
+    if "%" in _PERCENT_BYTES.sub("", encoded):
+        raise _invalid_upload(f"a part's {key} holds a % that two hexadecimal digits do not follow")
+    try:
+        return _PERCENT_BYTES.sub(
+            lambda match: bytes.fromhex(match.group().replace("%", "")).decode(codec[0]), encoded)
+    except UnicodeDecodeError:
+        raise AppException(400, f"Upload parameter {key} of a part is not {codec[1]}") from None
+
+
+def _named(parameters: Mapping[str, str], key: str) -> str | None:
+    """A part's ``name`` or ``filename``: the extended parameter when the part carries one - it
+    wins over the plain one, wherever it stands - else the plain one as the form spelt it; None
+    when the part carries neither."""
+    extended = parameters.get(f"{key}*")
+    if extended is not None:
+        return _extended(f"{key}*", extended)
+    plain = parameters.get(key)
+    return None if plain is None else _unescape(plain)
+
+
+def _part_names(headers: Mapping[str, str]) -> tuple[str, str | None]:
+    """A part's field name and, for a file, its filename - after the part is held against what an
+    upload takes: no part that is multipart itself, a ``form-data`` disposition with a ``name``,
+    and bytes that arrive as they are."""
+    declared = (base_content_type(headers.get("content-type")) or "").lower()
+    if declared == "multipart" or declared.startswith("multipart/"):
+        raise AppException(400, NESTED_PART)
+    disposition, parameters = _header_parameters(headers, "content-disposition")
+    name = _named(parameters, "name")
+    if disposition != "form-data" or name is None:
+        raise _invalid_upload("a part is not 'Content-Disposition: form-data' with a name")
+    transfer = headers.get("content-transfer-encoding")
+    if transfer is not None and transfer.lower() not in _PLAIN_TRANSFER:
+        raise AppException(400, "Upload takes the bytes of a part as they are, not a"
+                                f" Content-Transfer-Encoding of '{transfer}'")
+    encoding = headers.get("content-encoding")
+    if encoding is not None and encoding.lower() != "identity":
+        raise AppException(
+            400, f"Upload takes the bytes of a part as they are, not a Content-Encoding of '{encoding}'")
+    return name, _named(parameters, "filename")
+
+
+def _field_text(name: str, headers: Mapping[str, str], content: bytes) -> str:
+    """A text field's bytes as text: UTF-8, unless the part declares ISO-8859-1 or US-ASCII."""
+    _, parameters = _header_parameters(headers, "content-type")
+    declared = parameters.get("charset", "utf-8")
+    charset = _FIELD_CHARSETS.get(declared.lower())
+    if charset is None:
+        raise AppException(
+            400, f"Upload takes a text field in UTF-8, ISO-8859-1 or US-ASCII, not in '{declared}'")
+    try:
+        return content.decode(charset[0])
+    except UnicodeDecodeError:
+        raise AppException(400, f"Upload text field '{name}' is not {charset[1]}") from None
+
+
+def parse_upload(body: bytes, content_type: str | None,
+                 bound: int) -> tuple[list[UploadedFile], dict[str, str]]:
+    """The files and the text fields of a ``multipart/form-data`` body, read as a browser's form
+    sends one and the same way in both packs. The body is delimited by the boundary its content
+    type declares, with ``\\r\\n`` line ends; a part is ``Content-Disposition: form-data`` with a
+    ``name`` and, for a file, a ``filename`` (an empty one included: a file input left empty) -
+    in quotes, where ``%22``, ``%0A`` and ``%0D`` stand for a quote and the two line ends, or bare,
+    or in the extended form a client writes for a name that is not ASCII (``filename*=UTF-8''...``,
+    ``name*``), which wins over the plain one.
+    A file's type is its ``Content-Type`` as written, ``application/octet-stream`` without one;
+    its bytes are the bytes that arrived. A text field is UTF-8, or the ISO-8859-1 or US-ASCII its
+    part declares; a later field of a name replaces an earlier one. The parts' contents together,
+    counted in bytes in the order they arrive, may not exceed ``bound`` - a 413. Anything else is
+    a 400 that names it: a part that is multipart itself, a part without a name, an extended
+    parameter that is malformed, in another charset or not the text it declares, a transfer or
+    content encoding that changes the bytes, a field in another charset or one that is not the
+    text it declares, a body that is not delimited as declared."""
+    delimiter = b"--" + _boundary(content_type)
+    files: list[UploadedFile] = []
+    fields: dict[str, str] = {}
+    total = 0
+    at = _first_delimiter(body, delimiter)
+    while True:
+        at = _after_delimiter(body, at + len(delimiter))
+        if at == -1:
+            return files, fields
+        headers, at = _part_headers(body, at)
+        name, filename = _part_names(headers)
+        end = body.find(b"\r\n" + delimiter, at)
+        if end == -1:
+            raise _invalid_upload("the closing delimiter is missing")
+        content = body[at:end]
+        total += len(content)
+        if total > bound:
+            raise AppException(413, f"Upload exceeds {bound} bytes")
+        if filename is None:
+            fields[name] = _field_text(name, headers, content)
+        else:
+            files.append(UploadedFile(filename, headers.get("content-type") or _OCTET_STREAM,
+                                      len(content), name or "file", content))
+        at = end + 2
 
 
 def accept_fallback_type(accept: str | None) -> str | None:

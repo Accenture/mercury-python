@@ -54,8 +54,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-import yaml
-
 try:
     import httpx2
     from mcp import ClientSession, types
@@ -68,6 +66,7 @@ except ImportError as missing_sdk:  # the SDK is this app's one dependency - tea
     ) from missing_sdk
 
 from mercury_composable import AppException, Body, app_config, get_logger, platform, preload
+from mercury_composable.config import load_yaml, property_text
 
 log = get_logger(__name__)
 
@@ -193,10 +192,17 @@ def tool_as_plain(tool: types.Tool) -> dict[str, Any]:
 
 def _resolve(value: Any) -> Any:
     """``${VAR}`` and ``${VAR:default}`` placeholders from the environment or the configuration, the
-    pack's rule for every setting; the resolved value is never logged."""
+    pack's rule for every setting, as the text a setting reads; the resolved value is never logged."""
     if isinstance(value, str):
-        return app_config().resolve_text(value)
+        return app_config().resolve_property(value)
     return value
+
+
+def _text(value: Any) -> str:
+    """A value of the server file as text. The file is read as every YAML file of the pack is, so a
+    value written without quotes may be a boolean or a number: it is the text a setting reads
+    (``true``, ``1.0``), the same in the Node.js twin."""
+    return property_text(value)
 
 
 def _str_map(server: str, key: str, value: Any) -> dict[str, str]:
@@ -209,7 +215,7 @@ def _str_map(server: str, key: str, value: Any) -> dict[str, str]:
         text = _resolve(item)
         if text is None or text == "":
             raise BindingError(f"MCP server {server}: {key}.{name} resolves to nothing - set the variable it names")
-        resolved[str(name)] = str(text)
+        resolved[str(name)] = _text(text)
     return resolved
 
 
@@ -244,9 +250,9 @@ def _stdio_server(name: str, value: dict[str, Any], timeout_ms: int) -> ServerSp
     if value.get("url") or value.get("headers"):
         raise BindingError(f"MCP server {name}: url and headers belong to an http server")
     cwd = _resolve(value.get("cwd"))
-    return ServerSpec(name=name, transport=TRANSPORT_STDIO, command=str(command),
-                      args=tuple(str(_resolve(a)) for a in raw_args),
-                      env=_str_map(name, "env", value.get("env")), cwd=None if cwd is None else str(cwd),
+    return ServerSpec(name=name, transport=TRANSPORT_STDIO, command=_text(command),
+                      args=tuple(_text(_resolve(a)) for a in raw_args),
+                      env=_str_map(name, "env", value.get("env")), cwd=None if cwd is None else _text(cwd),
                       timeout_ms=timeout_ms)
 
 
@@ -257,7 +263,7 @@ def _http_server(name: str, value: dict[str, Any], timeout_ms: int) -> ServerSpe
         raise BindingError(f"MCP server {name}: an http server needs a url")
     if value.get("command") or value.get("args") or value.get("env") or value.get("cwd"):
         raise BindingError(f"MCP server {name}: command, args, env and cwd belong to a stdio server")
-    return ServerSpec(name=name, transport=TRANSPORT_HTTP, url=str(url),
+    return ServerSpec(name=name, transport=TRANSPORT_HTTP, url=_text(url),
                       headers=_str_map(name, "headers", value.get("headers")), timeout_ms=timeout_ms)
 
 
@@ -273,7 +279,7 @@ def load_servers(path: str | None = None) -> list[ServerSpec]:
     if not os.path.isfile(file):
         raise BindingError(f"MCP server file not found - {file} (mcp.servers names it)")
     with open(file, encoding="utf-8") as f:
-        data = yaml.safe_load(f.read()) or {}
+        data = load_yaml(f.read()) or {}
     servers = data.get("servers") if isinstance(data, dict) else None
     if servers is None:
         servers = {}

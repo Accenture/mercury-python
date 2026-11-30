@@ -37,6 +37,9 @@ tools.file.hidden: false
 tools.file.write.extensions: ''
 # a line file.search returns is cut to this many characters
 tools.file.line.max.chars: 500
+# how long a file.search by regular expression may take, in milliseconds (100 at least): the search
+# is ended there and answers a 408
+tools.file.search.timeout.ms: 10000
 # the most characters file.extract returns of a document (PDF and Word need the documents extra:
 # pip install 'mercury-composable[documents]'; without it file.extract does not register)
 tools.file.extract.max.chars: 60000

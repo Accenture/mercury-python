@@ -60,6 +60,9 @@ Event-over-HTTP entry on the engine.
 ## The server file
 
 `mcp.servers` names the file (default `mcp-servers.yml` in the resources folder; a relative path is read from there).
+The file is read as every YAML file of the pack is, by YAML 1.2.2 (`yes` and `on` are text, `010` is ten), and a value
+written without quotes that is a boolean or a number reaches the server as the text a setting reads (`true`, `1.0`),
+the same from both packs; quote a value that must stay as written.
 It holds what is environment-specific, never the tools:
 
 ```yaml

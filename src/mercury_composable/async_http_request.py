@@ -30,6 +30,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from .config import whole_number
+
 _UNSET: Any = object()
 
 
@@ -225,14 +227,10 @@ class AsyncHttpRequest:
 
     @property
     def timeout_seconds(self) -> int | None:
-        """The entry's timeout in seconds; a caller-sent ``x-ttl`` (milliseconds) wins."""
-        ttl = self.header("x-ttl")
-        if ttl is not None:
-            try:
-                return max(1, int(ttl.strip()) // 1000)
-            except ValueError:
-                pass
-        return self._timeout
+        """The entry's timeout in seconds; a caller-sent ``x-ttl`` (milliseconds) wins when it
+        is a whole number."""
+        ttl = whole_number(self.header("x-ttl"))
+        return self._timeout if ttl is None else max(1, ttl // 1000)
 
     @property
     def query_string(self) -> str | None:

@@ -42,7 +42,7 @@ _TESTS = Path(__file__).resolve().parent
 _FIXTURES = _TESTS / "fixtures" / "attachments"
 _VECTORS = _TESTS / "vectors" / "llm-attachments-vectors.json"
 # the Node.js twin pins the same digests: change a file in both packs or in neither
-_VECTORS_SHA256 = "06b0e85f7fa67c51eb9e63e0833d25a5e96f660c91210e460d3a346f2c574153"
+_VECTORS_SHA256 = "3d76157645db836ad64388d969dfefb644e732e5233fe623a3f0c756e17c2c7e"
 _FIXTURES_SHA256 = {
     "damaged.pdf": "36a27d716a382936c825c5c3cb7bd7a2d38c0af35242d89b186b31faf2eb4ee1",
     "encrypted.pdf": "9f9e621bbe4dad963b3f5846b449dcc7424344335722c670e5d425efc7580dc7",
@@ -198,6 +198,26 @@ async def test_an_image_over_the_backends_limit_is_refused_before_any_call(
         "attachments[0]: an image of 92 bytes base64-encoded - the backend's limit is 91"
     )
     assert len(client.ledger.calls) == 1, "only the call that passed reached the provider"
+
+
+async def test_a_file_is_read_in_pieces_whatever_the_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A file is read a piece at a time, as the Node.js twin reads it, so the largest limit the
+    configuration takes costs no more memory than the file: one read of the whole allowance
+    asked for it all at once, and every attachment was a 500."""
+    root = _root(monkeypatch, tmp_path, {"page.png": "pixel.png"})
+    config = {helper.ATTACHMENTS_ROOT: str(root), helper.ATTACHMENTS_MAX_BYTES: str(helper.MAX_WHOLE)}
+    _install_backend(monkeypatch, _FakeClient(_ANSWER), config)
+    assert (await helper.llm_chat({}, {"prompt": "x", "attachments": ["page.png"]}))["text"] == "A page."
+    # the reader itself: the whole file under a larger limit, and never more than the limit
+    piece = helper._READ_PIECE
+    content = bytes(range(256)) * (2 * piece // 256) + b"tail"
+    long_file = tmp_path / "long.bin"
+    long_file.write_bytes(content)
+    for limit in (0, 1, piece - 1, piece, piece + 1, len(content), len(content) + 1, helper.MAX_WHOLE):
+        with long_file.open("rb") as handle:
+            assert helper._read_up_to(handle, limit) == content[:limit], limit
 
 
 async def test_without_the_pdf_library_pages_are_a_503_and_a_whole_document_goes_as_it_is(

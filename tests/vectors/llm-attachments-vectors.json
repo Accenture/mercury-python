@@ -185,6 +185,24 @@
       }
     },
     {
+      "name": "shape/a-path-of-no-break-and-ideographic-spaces",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "Read the page.",
+        "attachments": [
+          "\u00a0\u3000"
+        ]
+      },
+      "expect": {
+        "error": {
+          "status": 400,
+          "message_contains": [
+            "attachments[0].path must be a path inside llm.attachments.root"
+          ]
+        }
+      }
+    },
+    {
       "name": "shape/pages-that-are-not-pages",
       "route": "llm.chat",
       "body": {
@@ -576,6 +594,69 @@
         "prompt": "Read the page.",
         "attachments": [
           "missing.png"
+        ]
+      },
+      "files": {
+        "page.png": "pixel.png"
+      },
+      "expect": {
+        "error": {
+          "status": 400,
+          "message_contains": [
+            "attachments[0]: not found"
+          ]
+        }
+      }
+    },
+    {
+      "name": "root/a-path-of-a-byte-order-mark-is-a-name",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "Read the page.",
+        "attachments": [
+          "\ufeff"
+        ]
+      },
+      "files": {
+        "page.png": "pixel.png"
+      },
+      "expect": {
+        "error": {
+          "status": 400,
+          "message_contains": [
+            "attachments[0]: not found"
+          ]
+        }
+      }
+    },
+    {
+      "name": "root/a-path-of-a-separator-character-is-a-name",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "Read the page.",
+        "attachments": [
+          "\u001c"
+        ]
+      },
+      "files": {
+        "page.png": "pixel.png"
+      },
+      "expect": {
+        "error": {
+          "status": 400,
+          "message_contains": [
+            "attachments[0]: not found"
+          ]
+        }
+      }
+    },
+    {
+      "name": "root/a-path-of-a-next-line-character-is-a-name",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "Read the page.",
+        "attachments": [
+          "\u0085"
         ]
       },
       "files": {

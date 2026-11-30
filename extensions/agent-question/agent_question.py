@@ -47,7 +47,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import aiohttp
@@ -66,7 +66,6 @@ from mercury_composable import (
     EventStreamWriter,
     app_config,
     get_logger,
-    iso_utc,
     platform,
     preload,
 )
@@ -135,8 +134,37 @@ PAGE_TITLE = "question.page.title"
 MISSING_POSTGRES = "question.store is postgres but psycopg is not installed - pip install 'mercury-composable[postgres]'"
 # what the UI is told when the record's store cannot be read: a 503 by type, never the store's own message
 _RECORD_UNAVAILABLE = "the question record is not available"
-DURATION = re.compile(r"^(\d+)\s*(ms|s|m|h|d)?$")
+# how a number is read, the same in both packs and in every extension: the largest whole number both packs hold
+# exactly (2**53 - 1) - above it the Node.js twin's numbers round, and the twins would read two different numbers
+MAX_WHOLE = 9007199254740991
+# the longest wait both packs' timers hold, in milliseconds (2**31 - 1, about 24.8 days): the Node.js twin's timers
+# keep a delay in 32 bits with a sign and fire at once on a longer one, so a setting that sets a timer takes no more,
+# here as there
+MAX_TIMER_MS = 2147483647
+# the highest port a connection can name
+MAX_PORT = 65535
+# the largest turn the question record holds: its turn column is a 32-bit INTEGER (extensions/ask-person/schema)
+MAX_TURN = 2147483647
+# the white space ignored around a number and a duration: the characters Python's str.strip() and JavaScript's
+# trim() both take for white space, so neither pack accepts a character the other refuses
+_SPACE = r"[\t-\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+# the same 24 characters as a text, to take off the ends of a text: a required text is blank and a setting's text is
+# trimmed by these and no other. Each runtime's own trim takes a few more - this one's U+001C to U+001F and U+0085,
+# the Node.js twin's U+FEFF - which here are characters of a name
+_SPACES = "\t\n\x0b\x0c\r \xa0\u1680" + "".join(map(chr, range(0x2000, 0x200B))) + "\u2028\u2029\u202f\u205f\u3000"
+# the digits 0 to 9 and no other, by flag: Python's own \d takes the digits of every script
+WHOLE = re.compile(rf"^{_SPACE}*(\d+){_SPACE}*$", re.ASCII)
+DURATION = re.compile(rf"^{_SPACE}*(\d+)(ms|s|m|h|d)?{_SPACE}*$", re.ASCII)
 UNIT_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
+# a time as both packs read one: a date, an upper-case T, a time to the minute or to the second - the second with a
+# fraction of one to nine digits at most - and Z or an offset in hours and minutes
+ISO_TIME = re.compile(
+    r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d\d):(\d\d))", re.ASCII
+)
+# the host's key of the keep-alive interval of a Server-Sent Events reply, which is also how often a quiet stream of
+# this app looks for its device, and what the host says of a value it refuses
+KEEP_ALIVE = "event.stream.keep.alive"
+_KEEP_ALIVE_RULE = f"{KEEP_ALIVE} must be a duration such as 30s, 2m or 500ms (seconds, ms, s, m, h, d), or 0 for none"
 
 
 class QuestionError(Exception):
@@ -152,30 +180,100 @@ class ReplyError(Exception):
         self.message = message
 
 
+def _number_text(value: Any) -> str | None:
+    """What a number is read from: a string as written, or the digits of a JSON number with a whole value - an
+    integer, or a float, which the Node.js twin cannot tell from one. None for anything else: a boolean, a
+    fraction, a number beyond MAX_WHOLE."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or abs(value) > MAX_WHOLE:
+        return None
+    return str(value)
+
+
+def _digits(digits: str) -> int | None:
+    """The whole number a run of ASCII digits spells, or None above MAX_WHOLE - told by the count of its digits
+    first, so a run of any length is judged without being converted."""
+    significant = digits.lstrip("0")
+    if len(significant) > len(str(MAX_WHOLE)):
+        return None
+    number = int(significant or "0")
+    return number if number <= MAX_WHOLE else None
+
+
+def whole_number(value: Any) -> int | None:
+    """The whole number a value spells - a JSON number with a whole value, or ASCII digits with white space
+    around them at most - up to MAX_WHOLE; None when it spells none: a sign, an underscore, a point or an
+    exponent in text, a digit of another script."""
+    text = _number_text(value)
+    match = WHOLE.fullmatch(text) if text is not None else None
+    return _digits(match.group(1)) if match else None
+
+
 def duration_ms(value: Any) -> int | None:
+    """Milliseconds from a whole number of seconds or a duration such as 500ms, 30m, 12h or 2d - such a number
+    and, right after it, one of ms, s, m, h, d - up to MAX_WHOLE milliseconds; None when the value is neither."""
+    text = _number_text(value)
+    match = DURATION.fullmatch(text) if text is not None else None
+    count = _digits(match.group(1)) if match else None
+    if match is None or count is None:
+        return None
+    ms = count * UNIT_MS[match.group(2) or "s"]
+    return ms if ms <= MAX_WHOLE else None
+
+
+def switch_value(value: Any, default: bool) -> bool | None:
+    """What a switch is set to: the boolean, or the text true or false in any letter case; no value and an empty
+    one are the default. None for any other value - it is never read as off."""
+    if value is None or value == "":
+        return default
     if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value * 1000 if value >= 0 else None
-    if not isinstance(value, str):
-        return None
-    match = DURATION.fullmatch(value.strip())
-    if not match:
-        return None
-    return int(match.group(1)) * UNIT_MS[match.group(2) or "s"]
+        return value
+    lowered = value.lower() if isinstance(value, str) else ""
+    return lowered == "true" if lowered in ("true", "false") else None
+
+
+def _trimmed(text: str) -> str:
+    """A text without the white space around it - the 24 characters of the number rule, the same in both packs,
+    where str.strip() alone takes a few more. A blank text leaves nothing."""
+    return text.strip(_SPACES)
 
 
 def parse_iso(text: str) -> datetime | None:
-    candidate = text.strip()
-    if candidate.endswith(("Z", "z")):
-        candidate = candidate[:-1] + "+00:00"
-    try:
-        value = datetime.fromisoformat(candidate)
-    except ValueError:
+    """An ISO-8601 time with an offset or ``Z``, as a UTC datetime; None when it is not one. One reader in both
+    packs and in the main flow: a date ``YYYY-MM-DD``, an upper-case ``T``, a time ``HH:MM`` or ``HH:MM:SS`` - the
+    second with a fraction of one to nine digits at most - then ``Z`` or ``+HH:MM`` / ``-HH:MM``, and nothing
+    before or after it; a date the calendar has, in the years 0001 to 9999 as written and in UTC. The instant is
+    read to the millisecond: a longer fraction is cut, never rounded."""
+    match = ISO_TIME.fullmatch(text)
+    if match is None:
         return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+    year, month, day, hour, minute = (int(part) for part in match.group(1, 2, 3, 4, 5))
+    second, fraction, sign = match.group(6, 7, 8)
+    offset_hours, offset_minutes = (int(part or 0) for part in match.group(9, 10))
+    if offset_hours > 23 or offset_minutes > 59:
+        return None
+    offset = timedelta(hours=offset_hours, minutes=offset_minutes)
+    millisecond = int((fraction or "").ljust(3, "0")[:3])
+    try:
+        # datetime refuses a date the calendar does not have and a time the clock does not
+        written = datetime(year, month, day, hour, minute, int(second or 0), millisecond * 1000, tzinfo=UTC)
+        return written + offset if sign == "-" else written - offset
+    # a ValueError is the date or the time; an OverflowError the instant, outside the years in UTC
+    except (ValueError, OverflowError):
+        return None
+
+
+def _utc_stamp(moment: datetime) -> str:
+    """The text both packs write for an instant: UTC, to the millisecond, the year in four digits - spelled out
+    here, since strftime leaves a year before 1000 unpadded on some platforms."""
+    utc = (moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)).astimezone(UTC)
+    return (
+        f"{utc.year:04d}-{utc.month:02d}-{utc.day:02d}T{utc.hour:02d}:{utc.minute:02d}:{utc.second:02d}"
+        f".{utc.microsecond // 1000:03d}Z"
+    )
 
 
 # --- configuration ----------------------------------------------------------------------------
@@ -200,24 +298,45 @@ class Settings:
 
 def _text(config: AppConfig, key: str, default: str = "") -> str:
     value = config.get(key)
-    return default if value is None else str(value).strip()
+    return default if value is None else _trimmed(str(value))
 
 
 def _timeout(config: AppConfig, key: str, default: str) -> int:
+    """A setting that sets a timer: a duration of more than nothing and of no more than a timer holds in both
+    packs."""
     value = config.get(key)
     ms = duration_ms(default if value is None else value)
-    if ms is None or ms <= 0:
+    if ms is None or ms <= 0 or ms > MAX_TIMER_MS:
         raise QuestionError(f"{key} must be a duration such as 10s or 2m (seconds, s, m, h, d) > 0")
     return ms
 
 
 def _whole_ms(config: AppConfig, key: str, default: int) -> int:
-    """A key named in milliseconds (``timeout.ms``): a whole number > 0."""
+    """A key named in milliseconds (``timeout.ms``): a whole number > 0, and no more than a timer holds."""
     value = config.get(key)
-    text = str(default if value is None else value).strip()
-    if not text.isdigit() or int(text) <= 0:
+    number = whole_number(default if value is None else value)
+    if number is None or number <= 0 or number > MAX_TIMER_MS:
         raise QuestionError(f"{key} must be a whole number of milliseconds > 0")
-    return int(text)
+    return number
+
+
+def _check_keep_alive(config: AppConfig) -> None:
+    """The host's keep-alive interval sets a timer of this app too - a quiet stream looks for its device that
+    often: one longer than a timer holds stops the boot by the key's own message. A value that is no duration is
+    the host's to refuse."""
+    value = config.get(KEEP_ALIVE)
+    ms = duration_ms("30s" if value is None else value)
+    if ms is not None and ms > MAX_TIMER_MS:
+        raise QuestionError(_KEEP_ALIVE_RULE)
+
+
+def _switch(config: AppConfig, key: str, default: bool) -> bool:
+    """A switch of the configuration, or a QuestionError naming the key: a value that is neither true nor false
+    stops the boot instead of leaving the switch off."""
+    switch = switch_value(config.get(key), default)
+    if switch is None:
+        raise QuestionError(f"{key} must be true or false")
+    return switch
 
 
 def _check_oauth2(issuer: str, jwks_url: str, client_id: str) -> None:
@@ -245,16 +364,19 @@ def load_settings(config: AppConfig) -> Settings:
     if auth == "oauth2":
         _check_oauth2(issuer, jwks_url, client_id)
     timeout_ms = _whole_ms(config, POSTGRES_PREFIX + "timeout.ms", 5000)
-    port_text = _text(config, POSTGRES_PREFIX + "port", "5432")
-    if not port_text.isdigit() or int(port_text) <= 0:
+    port_value = config.get(POSTGRES_PREFIX + "port")
+    port = whole_number(5432 if port_value is None else port_value)
+    if port is None or not 1 <= port <= MAX_PORT:
         raise QuestionError(f"{POSTGRES_PREFIX}port must be a port number")
+    ssl = _switch(config, POSTGRES_PREFIX + "ssl", True)
+    _check_keep_alive(config)
     postgres: dict[str, Any] = {
         "host": _text(config, POSTGRES_PREFIX + "host", "127.0.0.1"),
-        "port": int(port_text),
+        "port": port,
         "dbname": _text(config, POSTGRES_PREFIX + "database", "mercury"),
         "user": _text(config, POSTGRES_PREFIX + "username") or None,
         "password": _text(config, POSTGRES_PREFIX + "password") or None,
-        "sslmode": "disable" if _text(config, POSTGRES_PREFIX + "ssl", "true").lower() == "false" else "require",
+        "sslmode": "require" if ssl else "disable",
         "connect_timeout": max(1, round(timeout_ms / 1000)),
         # the server-side bound on a statement, as the transcript audit store sets it
         "options": f"-c statement_timeout={timeout_ms}",
@@ -330,8 +452,8 @@ class Row:
 
 
 def _check_wait(event: Mapping[str, Any], turn: Any) -> None:
-    """What a wait's event carries beyond an advice's - its turn, the ticket, the link, the expiry and the
-    waiting calls - or an AppException(400)."""
+    """What a wait's event carries beyond an advice's - its turn, the ticket, the link, the expiry (a time by the
+    one reader of both packs) and the waiting calls - or an AppException(400)."""
     if turn is None:
         raise AppException(400, "turn is required for an approval or a question")
     for name in ("ticket", "link", "expires_at"):
@@ -340,6 +462,30 @@ def _check_wait(event: Mapping[str, Any], turn: Any) -> None:
     calls = event.get("calls")
     if not isinstance(calls, list) or not calls:
         raise AppException(400, "calls must be a non-empty list for an approval or a question")
+    if parse_iso(event["expires_at"]) is None:
+        raise AppException(400, "expires_at must be an ISO-8601 time")
+
+
+def _turn(event: Mapping[str, Any]) -> int | None:
+    """An event's turn as the whole number it is - up to the largest the record's column holds - and None when
+    the event carries none; or an AppException(400)."""
+    given = event.get("turn")
+    if given is None:
+        return None
+    turn = whole_number(given)
+    if turn is None or turn > MAX_TURN:
+        raise AppException(400, "turn must be a whole number >= 0")
+    return turn
+
+
+def _check_optional(event: Mapping[str, Any]) -> None:
+    """What an event may carry beyond what it must: details and requested_at as text, and requested_at a time by
+    the one reader of both packs - or an AppException(400)."""
+    for name in ("details", "requested_at"):
+        if event.get(name) is not None and not isinstance(event[name], str):
+            raise AppException(400, f"{name} must be text")
+    if event.get("requested_at") is not None and parse_iso(event["requested_at"]) is None:
+        raise AppException(400, "requested_at must be an ISO-8601 time")
 
 
 def validate_event(event: Any) -> dict[str, Any]:
@@ -351,17 +497,15 @@ def validate_event(event: Any) -> dict[str, Any]:
         raise AppException(400, "kind must be one of approval, question, advice")
     for name in ("graph_id", "description", "correlation_id", "summary"):
         value = event.get(name)
-        if not isinstance(value, str) or not value.strip():
+        # blank - nothing but the white space of the number rule - is as good as missing, in both packs
+        if not isinstance(value, str) or not _trimmed(value):
             raise AppException(400, f"{name} is required")
-    turn = event.get("turn")
-    if turn is not None and (isinstance(turn, bool) or not isinstance(turn, int) or turn < 0):
-        raise AppException(400, "turn must be a whole number >= 0")
+    turn = _turn(event)
     if kind in WAIT_KINDS:
         _check_wait(event, turn)
-    for name in ("details", "requested_at"):
-        if event.get(name) is not None and not isinstance(event[name], str):
-            raise AppException(400, f"{name} must be text")
-    return dict(event)
+    _check_optional(event)
+    # the turn as the whole number it is, however it was written - 2.0 and "2" are turn 2 in both packs
+    return dict(event) if turn is None else {**event, "turn": turn}
 
 
 def reply_request(link: str, ticket: str, decisions: Sequence[Mapping[str, Any]], who: str) -> tuple[str, dict[str, Any]]:
@@ -397,6 +541,29 @@ def stream_cursor(last_event_id: str | None, since: str | None) -> int:
     if value is None:
         raise AppException(400, "Last-Event-ID must be a whole number")
     return value
+
+
+def page_size(text: str | None, default: int, most: int) -> int | None:
+    """The size of a page as a query names it: the default when it names none, else a whole number held between
+    1 and the most a page takes - or None when the text spells no whole number."""
+    if text is None or text == "":
+        return default
+    number = whole_number(text)
+    return None if number is None else min(most, max(1, number))
+
+
+def list_query(query: Mapping[str, str | None]) -> tuple[bool, int | None, int]:
+    """What ``GET /questions`` asks for - whether it pages back through the history, its cursor and its page
+    size - or an AppException(400). ``before`` (empty: the newest page) and ``since`` (none or empty: the
+    beginning) are numbers of the record, read as a row id and a stream's cursor are; ``limit`` is a whole
+    number."""
+    paging = "before" in query
+    text = query.get("before" if paging else "since")
+    cursor = _record_number(text) if text else None
+    limit = page_size(query.get("limit"), LIST_LIMIT, LIST_LIMIT_MAX)
+    if limit is None or (text and cursor is None):
+        raise AppException(400, "since, before and limit must be whole numbers")
+    return paging, cursor if paging else cursor or 0, limit
 
 
 def page_since(rows: Sequence[Row], since: int, limit: int) -> dict[str, Any]:
@@ -542,9 +709,9 @@ def _stamp(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return iso_utc(value)
+        return _utc_stamp(value)
     parsed = parse_iso(str(value))
-    return iso_utc(parsed) if parsed else str(value)
+    return _utc_stamp(parsed) if parsed else str(value)
 
 
 def _json(value: Any) -> Any:
@@ -805,9 +972,13 @@ async def question_health(headers: dict[str, str], _body: Body) -> Any:
             counts = await reader().counts()
         except Exception as exc:  # noqa: BLE001 - health reports a store it cannot read by type
             counts = {"error": failure(exc)}
+        # a cursor past MAX_WHOLE is told in its digits, as text: the Node.js twin's host renders this map and
+        # renders no number that large, so both packs tell the same
+        cursor = _feed.cursor
         return {
             "service": INTAKE_ROUTE, "href": "http://127.0.0.1", "store": reader().name, "rows": counts,
-            "feed": _feed.cursor, "connected": _wakeups.connected, "auth": settings.auth,
+            "feed": cursor if cursor <= MAX_WHOLE else str(cursor), "connected": _wakeups.connected,
+            "auth": settings.auth,
         }  # fmt: skip
     return "agent.question.inbox is running fine"
 
@@ -823,7 +994,8 @@ class Identity:
 
 def _bearer(request: AsyncHttpRequest) -> str | None:
     scheme, _, token = (request.header("authorization") or "").partition(" ")
-    return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+    token = _trimmed(token)
+    return token if scheme.lower() == "bearer" and token else None
 
 
 class OAuth2Verifier:
@@ -966,14 +1138,6 @@ async def question_config(_headers: dict[str, str], _body: Body) -> Any:
     return _json_reply(ui_config(current_settings()))
 
 
-def _whole(text: str | None, default: int) -> int:
-    if text is None or text == "":
-        return default
-    if not text.isdigit():
-        raise ValueError(text)
-    return int(text)
-
-
 @preload(route=LIST_ROUTE, instances=INSTANCES, private=True)
 async def question_list(_headers: dict[str, str], body: Body) -> Any:
     """``GET /questions?since=<seq>&limit=<n>``: every row that changed since the cursor, oldest change first,
@@ -981,22 +1145,12 @@ async def question_list(_headers: dict[str, str], body: Body) -> Any:
     ``GET /questions?before=<seq>&limit=<n>``: the history's older page, newest change first, and the cursor of
     the page before it - the infinite scroll."""
     request = AsyncHttpRequest(body)
-    paging = "before" in request.query_parameters_map
-    before: int | None = None
-    since = 0
-    try:
-        limit = min(LIST_LIMIT_MAX, max(1, _whole(request.query_parameter("limit"), LIST_LIMIT)))
-        if paging:
-            text = request.query_parameter("before")
-            before = _whole(text, 0) if text else None
-        else:
-            since = _whole(request.query_parameter("since"), 0)
-    except ValueError:
-        raise AppException(400, "since, before and limit must be whole numbers") from None
+    paging, cursor, limit = list_query({name: request.query_parameter(name) for name in request.query_parameters_map})
+    since = 0 if cursor is None else cursor
     try:
         if paging:
-            older = await reader().before(before, limit)
-            return _json_reply(page_before(older, None, limit) | {"before": before})
+            older = await reader().before(cursor, limit)
+            return _json_reply(page_before(older, None, limit) | {"before": cursor})
         rows = await reader().since(since, limit)
     except Exception as exc:  # noqa: BLE001 - a store that cannot be read is a 503 by type
         log.warning("The record could not be read - %s", failure(exc))
@@ -1012,13 +1166,18 @@ def _frame(row: Row) -> str:
 _streams: set[asyncio.Task[None]] = set()
 
 
+def look_seconds(ping_ms: int) -> float:
+    """How often a quiet stream looks for its device: at the host's keep-alive interval, and every 30 seconds
+    when the host sends none or the interval is longer than a timer holds - the Node.js twin's would fire at once."""
+    return ping_ms / 1000 if 0 < ping_ms <= MAX_TIMER_MS else 30.0
+
+
 async def _follow(out: EventStreamWriter, since: int) -> None:
     """One device's stream: the rows since its cursor first, then every change the feed finds, until the device
     leaves (the edge closes the reply sink and ``connected`` turns false) or the application stops (the wake-ups
     close); the edge sends the keep-alive comments while nothing changes."""
     queue = _wakeups.subscribe()
-    ping_ms = keep_alive_ms()
-    check_seconds = ping_ms / 1000 if ping_ms > 0 else 30.0
+    check_seconds = look_seconds(keep_alive_ms())
     try:
         for row in await reader().since(since, LIST_LIMIT_MAX):
             out.write_named("question", _frame(row))
@@ -1066,11 +1225,10 @@ async def transcript_list(_headers: dict[str, str], body: Body) -> Any:
         parsed = parse_iso(before)
         if parsed is None:
             raise AppException(400, "before must be an ISO-8601 time")
-        before = iso_utc(parsed)
-    try:
-        limit = min(TRANSCRIPTS_LIMIT_MAX, max(1, _whole(request.query_parameter("limit"), TRANSCRIPTS_LIMIT)))
-    except ValueError:
-        raise AppException(400, "limit must be a whole number") from None
+        before = _utc_stamp(parsed)
+    limit = page_size(request.query_parameter("limit"), TRANSCRIPTS_LIMIT, TRANSCRIPTS_LIMIT_MAX)
+    if limit is None:
+        raise AppException(400, "limit must be a whole number")
     try:
         rows = await reader().conversations(before, limit, request.query_parameter("correlation_id") or None,
                                             request.query_parameter("graph_id") or None)

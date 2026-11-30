@@ -1,7 +1,7 @@
 {
   "contract": "llm-helper",
   "version": 1,
-  "description": "One contract, two function hosts. mercury-python and mercury-nodejs ship this file byte-identical and run every case against their own fake of the Anthropic SDK, so the two helpers cannot drift apart. A case's config may name llm.backend, and the harness then installs its fake under that backend's shape (bedrock: no server-side fallbacks, the messages namespace, and the model id by surface - llm.aws.api mantle, the default, prefixes a bare id with anthropic.; runtime sends every id as written). A case names the route, the config keys in force, the request body and what the fake provider does; the expectation is the exact SDK call (namespace, parameters, options), then either the reply map or the error (status and message fragments) for llm.chat, or the head, the segments in order, the terminal metadata (a subset) or the in-band error for llm.stream. numbers states how a number is read, the same in both packs: its own description gives the rule and what the harness checks.",
+  "description": "One contract, two function hosts. mercury-python and mercury-nodejs ship this file byte-identical and run every case against their own fake of the Anthropic SDK, so the two helpers cannot drift apart. A case's config may name llm.backend, and the harness then installs its fake under that backend's shape (bedrock: no server-side fallbacks, the messages namespace, and the model id by surface - llm.aws.api mantle, the default, prefixes a bare id with anthropic.; runtime sends every id as written). A case names the route, the config keys in force, the request body and what the fake provider does; the expectation is the exact SDK call (namespace, parameters, options), then either the reply map or the error (status and message fragments) for llm.chat, or the head, the segments in order, the terminal metadata (a subset) or the in-band error for llm.stream. numbers states how a number is read, switches how a switch of the configuration is read and start which settings stop the application when it starts, each the same in both packs: a section's own description gives the rule and what the harness checks.",
   "provider_kinds": {
     "message": "succeeds: deltas are the token batches; text is the final message text (default: the deltas joined); usage, model, stop_reason, request_id (the request-id response header), stop_details",
     "status": "an HTTP error from the API: status, type, message, request_id; after = the number of deltas delivered before it is raised (0: at open), deltas = those batches",
@@ -11,7 +11,7 @@
     "hang": "never answers - the helper's own deadline must fire"
   },
   "numbers": {
-    "description": "How a number is read, the same in both packs: one list of values, each read as a whole number, as a duration and as the pages of a PDF. whole is the whole number the value spells, duration the seconds it spells, pages the ranges [first, last] it names, in the order named; null where it spells none, and \"absent\" for a null, which is a field left out. The rule: a whole number is a JSON number with a whole value (16000, or 16000.0, which one runtime cannot tell from it) or a string of the ASCII digits 0 to 9, up to 9007199254740991, the largest whole number both runtimes hold exactly; a duration is such a number of seconds, or ASCII digits and one of s, m, h, d, up to that many seconds; pages are numbers from 1 and ranges of them, joined by commas. The white space both runtimes' own trim takes (tab to carriage return, space, no-break space and the other space separators, the line and paragraph separators) is ignored around a whole number and a duration and anywhere in pages; any other character spells nothing - a sign, an underscore, a point, a digit of another script, a byte order mark. The harness reads each value as params.max_tokens (minimum 1) of llm.chat and, when it is a string, as the setting llm.max.retries (minimum 0): the SDK call carries the number, or the request is refused before any provider call. It reads it as the ttl (minimum 1) and as the retention (minimum 0) of a first loop turn on the memory store: the stored record lives that many seconds, or carries that retention, or the turn is refused before any provider call and no record is stored. It reads it as attachments[0].pages through the request check, which decides the shape before any file is read. A field refuses a number below its minimum as it refuses a value that spells none: status 400 and the text of refusals for its kind, {name} being the field and {minimum} its minimum.",
+    "description": "How a number is read, the same in both packs: one list of values, each read as a whole number, as a duration and as the pages of a PDF. whole is the whole number the value spells, duration the seconds it spells, pages the ranges [first, last] it names, in the order named; null where it spells none, and \"absent\" for a null, which is a field left out. The rule: a whole number is a JSON number with a whole value (16000, or 16000.0, which one runtime cannot tell from it) or a string of the ASCII digits 0 to 9, up to 9007199254740991, the largest whole number both runtimes hold exactly; a duration is such a number of seconds, or ASCII digits and one of s, m, h, d, up to that many seconds; pages are numbers from 1 and ranges of them, joined by commas. The white space both runtimes' own trim takes (tab to carriage return, space, no-break space and the other space separators, the line and paragraph separators) is ignored around a number - around a whole number and a duration, and in pages around each page number, so around a comma and a hyphen - and never inside one; any other character spells nothing - a sign, an underscore, a point, a digit of another script, a byte order mark. The harness reads each value as params.max_tokens (minimum 1) of llm.chat and, when it is a string, as the setting llm.max.retries (minimum 0): the SDK call carries the number, or the request is refused before any provider call. It reads it as the ttl (minimum 1) and as the retention (minimum 0) of a first loop turn on the memory store: the stored record lives that many seconds, or carries that retention, or the turn is refused before any provider call and no record is stored. It reads it as attachments[0].pages through the request check, which decides the shape before any file is read. A field refuses a number below its minimum as it refuses a value that spells none: status 400 and the text of refusals for its kind, {name} being the field and {minimum} its minimum.",
     "refusals": {
       "whole": "{name} must be a whole number >= {minimum}",
       "duration": "{name} must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= {minimum}",
@@ -138,12 +138,7 @@
         "value": "5 12",
         "whole": null,
         "duration": null,
-        "pages": [
-          [
-            512,
-            512
-          ]
-        ]
+        "pages": null
       },
       {
         "name": "a-byte-order-mark-before",
@@ -758,6 +753,32 @@
         ]
       },
       {
+        "name": "two-pages-without-a-comma",
+        "value": "1 3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-space-inside-a-page-of-a-range",
+        "value": "1 0-12",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "line-breaks-around-a-hyphen",
+        "value": "1\n-\n3",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
         "name": "pages-with-a-byte-order-mark",
         "value": "1\ufeff-3",
         "whole": null,
@@ -824,6 +845,553 @@
         "whole": null,
         "duration": null,
         "pages": null
+      }
+    ]
+  },
+  "switches": {
+    "description": "How a switch of the configuration is read, the same in both packs: true or false, the boolean or the text in any letter case; no value and an empty one are the switch's default; any other value - yes, on, 1, a number, text with a space around it - is refused by name, where it used to be read as off without a word. on is what the value reads as: true, false, \"default\", or null for a value that is refused. The harness gives each value to llm.transcript.audit.postgres.ssl (default true) and to llm.transcript.redis.ssl (default false) and builds the store from the connection keys: the connection is made with TLS or without it, or the build is refused with status 500 and the text of refusal, {name} being the key. A value reaches the reader as a boolean or as text, whichever the configuration gave; the two read the same.",
+    "refusal": "{name} must be true or false",
+    "probes": [
+      {
+        "name": "the-boolean-true",
+        "value": true,
+        "on": true
+      },
+      {
+        "name": "the-boolean-false",
+        "value": false,
+        "on": false
+      },
+      {
+        "name": "true",
+        "value": "true",
+        "on": true
+      },
+      {
+        "name": "false",
+        "value": "false",
+        "on": false
+      },
+      {
+        "name": "upper-case-true",
+        "value": "TRUE",
+        "on": true
+      },
+      {
+        "name": "capitalized-true",
+        "value": "True",
+        "on": true
+      },
+      {
+        "name": "upper-case-false",
+        "value": "FALSE",
+        "on": false
+      },
+      {
+        "name": "mixed-case-false",
+        "value": "fAlSe",
+        "on": false
+      },
+      {
+        "name": "empty-text",
+        "value": "",
+        "on": "default"
+      },
+      {
+        "name": "no-value",
+        "value": null,
+        "on": "default"
+      },
+      {
+        "name": "yes",
+        "value": "yes",
+        "on": null
+      },
+      {
+        "name": "no",
+        "value": "no",
+        "on": null
+      },
+      {
+        "name": "on",
+        "value": "on",
+        "on": null
+      },
+      {
+        "name": "off",
+        "value": "off",
+        "on": null
+      },
+      {
+        "name": "one-as-text",
+        "value": "1",
+        "on": null
+      },
+      {
+        "name": "zero-as-text",
+        "value": "0",
+        "on": null
+      },
+      {
+        "name": "a-word",
+        "value": "maybe",
+        "on": null
+      },
+      {
+        "name": "a-letter",
+        "value": "t",
+        "on": null
+      },
+      {
+        "name": "spaces-around-true",
+        "value": " true ",
+        "on": null
+      },
+      {
+        "name": "the-number-one",
+        "value": 1,
+        "on": null
+      },
+      {
+        "name": "the-number-zero",
+        "value": 0,
+        "on": null
+      },
+      {
+        "name": "a-list",
+        "value": [
+          true
+        ],
+        "on": null
+      }
+    ]
+  },
+  "start": {
+    "description": "What stops the application when it starts, the same in both packs: a setting that is wrong is a deployment error, refused by name before a request finds it, where it used to be refused on the first request that needed it - some after the model was called - or read as off. A case names the start-up step (settings: the settings a request falls back on and the transcript store with its connection keys; attachments: the limits and the root; audit: the audit store), the configuration keys in force and refused: null when the step passes, else the refusal. A step that refuses logs one line at ERROR, the text of voices for the step with {message} the refusal, and stops the start; a step that passes logs none. The harness builds the stores from the connection keys with clients that reach no server, so a step that passes opens nothing. A request's own params are not settings: they keep their 400 on the request. A timer takes at most 2147483647 ms (about 24.8 days, the longest wait both runtimes' timers hold), a port is at most 65535, and the audit retention at most 1000000d, with which a conversation's expires_at is a date of a four-digit year.",
+    "voices": {
+      "settings": "llm.helper cannot start - {message}",
+      "attachments": "attachments cannot start - {message}",
+      "audit": "transcript audit store cannot start - {message}"
+    },
+    "cases": [
+      {
+        "name": "settings/the-defaults-start",
+        "boot": "settings",
+        "config": {},
+        "refused": null
+      },
+      {
+        "name": "settings/an-unknown-provider",
+        "boot": "settings",
+        "config": {
+          "llm.provider": "gemini"
+        },
+        "refused": "unknown LLM provider 'gemini' - this helper serves: anthropic"
+      },
+      {
+        "name": "settings/an-unknown-backend",
+        "boot": "settings",
+        "config": {
+          "llm.backend": "vertex"
+        },
+        "refused": "unknown LLM backend 'vertex' - this helper serves: anthropic, bedrock"
+      },
+      {
+        "name": "settings/an-unknown-bedrock-surface",
+        "boot": "settings",
+        "config": {
+          "llm.backend": "bedrock",
+          "llm.aws.api": "console"
+        },
+        "refused": "llm.aws.api must be one of: mantle, runtime"
+      },
+      {
+        "name": "settings/the-bedrock-surface-is-read-for-bedrock-only",
+        "boot": "settings",
+        "config": {
+          "llm.aws.api": "console"
+        },
+        "refused": null
+      },
+      {
+        "name": "settings/max-tokens-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.max.tokens": "lots"
+        },
+        "refused": "llm.max.tokens must be a whole number >= 1"
+      },
+      {
+        "name": "settings/max-tokens-zero",
+        "boot": "settings",
+        "config": {
+          "llm.max.tokens": "0"
+        },
+        "refused": "llm.max.tokens must be a whole number >= 1"
+      },
+      {
+        "name": "settings/max-tokens-in-the-digits-of-another-script",
+        "boot": "settings",
+        "config": {
+          "llm.max.tokens": "\u0663"
+        },
+        "refused": "llm.max.tokens must be a whole number >= 1"
+      },
+      {
+        "name": "settings/timeout-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.timeout.ms": "soon"
+        },
+        "refused": "llm.timeout.ms must be a whole number >= 1"
+      },
+      {
+        "name": "settings/timeout-above-the-longest-timer",
+        "boot": "settings",
+        "config": {
+          "llm.timeout.ms": "2147483648"
+        },
+        "refused": "llm.timeout.ms must be a whole number >= 1"
+      },
+      {
+        "name": "settings/the-longest-timer-starts",
+        "boot": "settings",
+        "config": {
+          "llm.timeout.ms": "2147483647"
+        },
+        "refused": null
+      },
+      {
+        "name": "settings/retries-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.max.retries": "two"
+        },
+        "refused": "llm.max.retries must be a whole number >= 0"
+      },
+      {
+        "name": "settings/an-unknown-effort",
+        "boot": "settings",
+        "config": {
+          "llm.effort": "extreme"
+        },
+        "refused": "llm.effort must be one of: low, medium, high, xhigh, max"
+      },
+      {
+        "name": "settings/fallbacks-neither-default-nor-off",
+        "boot": "settings",
+        "config": {
+          "llm.fallbacks": "maybe"
+        },
+        "refused": "llm.fallbacks must be 'default' or 'off'"
+      },
+      {
+        "name": "settings/batch-logging-not-a-switch",
+        "boot": "settings",
+        "config": {
+          "llm.log.batches": "yes"
+        },
+        "refused": "llm.log.batches must be true or false"
+      },
+      {
+        "name": "settings/ttl-not-a-duration",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.ttl": "week"
+        },
+        "refused": "llm.transcript.ttl must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 1"
+      },
+      {
+        "name": "settings/ttl-zero",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.ttl": "0"
+        },
+        "refused": "llm.transcript.ttl must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 1"
+      },
+      {
+        "name": "settings/retention-not-a-duration",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.retention": "forever"
+        },
+        "refused": "llm.transcript.retention must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 0"
+      },
+      {
+        "name": "settings/an-unknown-transcript-store",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "rediss"
+        },
+        "refused": "llm.transcript.store must be one of: memory, redis"
+      },
+      {
+        "name": "settings/redis-port-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.port": "sixty"
+        },
+        "refused": "llm.transcript.redis.port must be a whole number >= 1"
+      },
+      {
+        "name": "settings/redis-port-above-the-highest",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.port": "65536"
+        },
+        "refused": "llm.transcript.redis.port must be a whole number >= 1"
+      },
+      {
+        "name": "settings/redis-database-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.database": "x"
+        },
+        "refused": "llm.transcript.redis.database must be a whole number >= 0"
+      },
+      {
+        "name": "settings/redis-timeout-not-a-number",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.timeout.ms": "x"
+        },
+        "refused": "llm.transcript.redis.timeout.ms must be a whole number >= 1"
+      },
+      {
+        "name": "settings/redis-timeout-above-the-longest-timer",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.timeout.ms": "2147483648"
+        },
+        "refused": "llm.transcript.redis.timeout.ms must be a whole number >= 1"
+      },
+      {
+        "name": "settings/redis-tls-not-a-switch",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.ssl": "yes"
+        },
+        "refused": "llm.transcript.redis.ssl must be true or false"
+      },
+      {
+        "name": "settings/the-redis-keys-are-read-for-redis-only",
+        "boot": "settings",
+        "config": {
+          "llm.transcript.store": "memory",
+          "llm.transcript.redis.port": "sixty"
+        },
+        "refused": null
+      },
+      {
+        "name": "settings/every-setting-well-formed-starts",
+        "boot": "settings",
+        "config": {
+          "llm.provider": "anthropic",
+          "llm.backend": "bedrock",
+          "llm.aws.api": "runtime",
+          "llm.max.tokens": "2048",
+          "llm.timeout.ms": "9000",
+          "llm.max.retries": "0",
+          "llm.effort": "LOW",
+          "llm.fallbacks": "OFF",
+          "llm.log.batches": "TRUE",
+          "llm.transcript.ttl": "12h",
+          "llm.transcript.retention": "0",
+          "llm.transcript.store": "redis",
+          "llm.transcript.redis.port": "65535",
+          "llm.transcript.redis.database": "2",
+          "llm.transcript.redis.timeout.ms": "2147483647",
+          "llm.transcript.redis.ssl": "true"
+        },
+        "refused": null
+      },
+      {
+        "name": "attachments/the-defaults-start",
+        "boot": "attachments",
+        "config": {},
+        "refused": null
+      },
+      {
+        "name": "attachments/max-count-not-a-number",
+        "boot": "attachments",
+        "config": {
+          "llm.attachments.max.count": "many"
+        },
+        "refused": "llm.attachments.max.count must be a whole number >= 1"
+      },
+      {
+        "name": "attachments/max-bytes-not-a-number",
+        "boot": "attachments",
+        "config": {
+          "llm.attachments.max.bytes": "big"
+        },
+        "refused": "llm.attachments.max.bytes must be a whole number >= 1"
+      },
+      {
+        "name": "attachments/max-bytes-zero",
+        "boot": "attachments",
+        "config": {
+          "llm.attachments.max.bytes": "0"
+        },
+        "refused": "llm.attachments.max.bytes must be a whole number >= 1"
+      },
+      {
+        "name": "attachments/limits-well-formed-start",
+        "boot": "attachments",
+        "config": {
+          "llm.attachments.max.count": "5",
+          "llm.attachments.max.bytes": "1000"
+        },
+        "refused": null
+      },
+      {
+        "name": "audit/grace-not-a-duration",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.grace": "x"
+        },
+        "refused": "llm.transcript.audit.grace must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 1"
+      },
+      {
+        "name": "audit/retention-not-a-duration",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.retention": "forever"
+        },
+        "refused": "llm.transcript.audit.retention must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 0"
+      },
+      {
+        "name": "audit/retention-above-the-longest",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.retention": "1000001d"
+        },
+        "refused": "llm.transcript.audit.retention must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= 0"
+      },
+      {
+        "name": "audit/the-longest-retention-starts",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.retention": "1000000d",
+          "llm.transcript.audit.sweep.ms": "0"
+        },
+        "refused": null
+      },
+      {
+        "name": "audit/sweep-not-a-number",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.sweep.ms": "soon"
+        },
+        "refused": "llm.transcript.audit.sweep.ms must be a whole number >= 0"
+      },
+      {
+        "name": "audit/sweep-above-the-longest-timer",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.sweep.ms": "2147483648"
+        },
+        "refused": "llm.transcript.audit.sweep.ms must be a whole number >= 0"
+      },
+      {
+        "name": "audit/single-calls-not-a-switch",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.store": "memory",
+          "llm.transcript.audit.single": "yes"
+        },
+        "refused": "llm.transcript.audit.single must be true or false"
+      },
+      {
+        "name": "audit/single-calls-without-the-working-store",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.single": "true"
+        },
+        "refused": "llm.transcript.audit.single needs the working store - set llm.transcript.store (redis, or memory for a single process)"
+      },
+      {
+        "name": "audit/postgres-tls-not-a-switch",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.postgres.ssl": "yes"
+        },
+        "refused": "llm.transcript.audit.postgres.ssl must be true or false"
+      },
+      {
+        "name": "audit/postgres-port-not-a-number",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.postgres.port": "x"
+        },
+        "refused": "llm.transcript.audit.postgres.port must be a whole number >= 1"
+      },
+      {
+        "name": "audit/postgres-port-above-the-highest",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.postgres.port": "65536"
+        },
+        "refused": "llm.transcript.audit.postgres.port must be a whole number >= 1"
+      },
+      {
+        "name": "audit/postgres-timeout-above-the-longest-timer",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.audit.postgres.timeout.ms": "2147483648"
+        },
+        "refused": "llm.transcript.audit.postgres.timeout.ms must be a whole number >= 1"
+      },
+      {
+        "name": "audit/an-unknown-audit-store",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "mongo"
+        },
+        "refused": "llm.transcript.audit must be one of: postgres"
+      },
+      {
+        "name": "audit/every-setting-well-formed-starts",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit": "postgres",
+          "llm.transcript.store": "memory",
+          "llm.transcript.audit.grace": "2h",
+          "llm.transcript.audit.retention": "30d",
+          "llm.transcript.audit.sweep.ms": "0",
+          "llm.transcript.audit.single": "TRUE",
+          "llm.transcript.audit.postgres.ssl": "False",
+          "llm.transcript.audit.postgres.port": "5433",
+          "llm.transcript.audit.postgres.timeout.ms": "2500"
+        },
+        "refused": null
+      },
+      {
+        "name": "audit/the-audit-keys-are-read-with-an-audit-store-only",
+        "boot": "audit",
+        "config": {
+          "llm.transcript.audit.grace": "x",
+          "llm.transcript.audit.sweep.ms": "soon"
+        },
+        "refused": null
       }
     ]
   },
@@ -1036,6 +1604,24 @@
         "prompt": "x",
         "params": {
           "timeout_ms": -5
+        }
+      },
+      "expect": {
+        "error": {
+          "status": 400,
+          "message_contains": [
+            "params.timeout_ms must be a whole number >= 1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "prep/timeout-above-the-longest-timer",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "x",
+        "params": {
+          "timeout_ms": 2147483648
         }
       },
       "expect": {
@@ -1722,6 +2308,62 @@
           },
           "options": {
             "timeout_ms": 2500,
+            "max_retries": 2
+          }
+        },
+        "result": {
+          "text": "ok",
+          "model": "claude-opus-5-5",
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 5,
+            "output_tokens": 1
+          },
+          "request_id": "req_ok_001"
+        }
+      }
+    },
+    {
+      "name": "chat/the-longest-timeout-is-accepted",
+      "route": "llm.chat",
+      "body": {
+        "prompt": "x",
+        "params": {
+          "timeout_ms": 2147483647
+        }
+      },
+      "provider": {
+        "kind": "message",
+        "model": "claude-opus-5-5",
+        "stop_reason": "end_turn",
+        "deltas": [
+          "ok"
+        ],
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 1
+        },
+        "request_id": "req_ok_001"
+      },
+      "expect": {
+        "sdk": {
+          "namespace": "beta.messages",
+          "params": {
+            "model": "claude-opus-5-5",
+            "max_tokens": 16000,
+            "messages": [
+              {
+                "role": "user",
+                "content": "x"
+              }
+            ],
+            "betas": [
+              "server-side-fallback-2026-07-01"
+            ],
+            "fallbacks": "default"
+          },
+          "options": {
+            "timeout_ms": 2147483647,
             "max_retries": 2
           }
         },

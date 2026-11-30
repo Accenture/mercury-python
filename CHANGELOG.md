@@ -242,6 +242,44 @@
     choose it as deployment configuration and give it only what a graph may show a model. **Upgrade note:** none
     without `attachments`; a call without the field reads no folder and sends text as before.
 
+13. **REST automation: `rest.yaml` as the router of a Python application (RFC-0018 in mercury-composable, build
+   plan step 1).** With `rest.automation: true` the host reads one `yaml.rest.automation` location (default
+   `classpath:/rest.yaml`, the `resources/rest.yaml` next to the application file; `file:` an absolute path) in the
+   engines' grammar and serves its entries on the one server: a URL and its methods mapped to a function, which
+   receives the whole request as the engines' `AsyncHttpRequest` map (the class is exported for reading it); CORS
+   blocks with the preflight; request and response header transforms; an `authentication` function whose `true`
+   verdict lets the request through and whose headers ride as the session map; the entry's `timeout` riding the
+   request as `x-ttl` (an inbound one wins) and answering 408; `tracing` from a W3C `traceparent`, the trace-id
+   header or a fresh id with the per-entry header-name overrides, leaving the edge's `http.request` record and the
+   function's round-trip record as the engines leave them; the correlation id always ensured, delivered as
+   `my_correlation_id` and echoed on the response; the request body parsed by its declared content type, repeated
+   query parameters as a list, cookies as a map; the response content type the function's or negotiated from
+   `Accept`, a failure as the standard error body, a returned envelope setting the status and headers;
+   `stream: true` rendering an interceptor's segments as Server-Sent Events or chunked text; `POST /api/event` and
+   the actuators as the engines' default entries a user entry may override; the `static-content` block's
+   `no-cache-pages` and `filter` over the static folder. An entry whose function is not registered at the end of
+   the boot is skipped with the engines' warning, never a live URL. Refused by name at load, so the grammar shows the
+   scope fence: a flow binding, the HTTP relay, the A/B dual service and `upload`; deferred as in the Rust port:
+   `custom.content.types`, `mime.types` and XML. Off by default: without the switch the host is unchanged. Pinned
+   by `tests/vectors/rest-automation-vectors.json` (new, 126 cases over the pure half, shared with the Node pack)
+   and the 45 tests of `tests/test_rest_automation.py` over HTTP; the demo app gains `hello.rest` at
+   `GET /api/hello/{name}` with its `resources/rest.yaml`. No new dependency.
+
+14. **Upload in REST automation, and the LLM helper's document intake (RFC-0018; Eric's direction of 2026-11-25:
+   documents uploaded to the helper for a model to read).** `upload: true` on a `POST` entry is the pack's bounded form
+   of the engines' streaming upload: the files of a `multipart/form-data` body arrive in the request map under the
+   engines' keys (`filename`, `file_type`, `file_length`, the `upload` tags, `size`) with their bytes in `contents` -
+   the stream routes the engines send replaced by the bytes - all together within `rest.upload.max.bytes` (16 MiB; a
+   413 the moment they exceed it), the form's text fields as query parameters, the body absent; a non-multipart body
+   on such an entry dispatches as usual. `AsyncHttpRequest.files()` reads them as `UploadedFile` (name, content type,
+   size, tag, bytes), both exported. The LLM helper gains `llm.upload` behind `POST /api/llm/upload`
+   (`resources/rest.yaml`, `rest.automation: true` in its `application.yml`): each file is saved under `uploads/`
+   inside `llm.attachments.root` under a new name and the references returned - the `path` a later `llm.chat` call
+   names in `attachments`, the kind by the first bytes, the size, the SHA-256 the audit keeps and `attachable`,
+   whether the model takes the file as it is or a conversion comes first. Pinned by the vector file at version 2
+   (an upload entry accepted, the request map and the accessors with the bytes as base64 in the file), four tests
+   over HTTP and `tests/test_llm_upload.py`. The host's static-content rules and the rest of the edge are unchanged.
+
 ### Fixed
 
 1. **The agent-question app keeps the first accepted decision when two devices decide one card at the same moment**
@@ -360,43 +398,103 @@
    or `false`. A text field of an upload counts toward `rest.upload.max.bytes` by its bytes, so a long field in
    another script counts for more than before.
 
-13. **REST automation: `rest.yaml` as the router of a Python application (RFC-0018 in mercury-composable, build
-   plan step 1).** With `rest.automation: true` the host reads one `yaml.rest.automation` location (default
-   `classpath:/rest.yaml`, the `resources/rest.yaml` next to the application file; `file:` an absolute path) in the
-   engines' grammar and serves its entries on the one server: a URL and its methods mapped to a function, which
-   receives the whole request as the engines' `AsyncHttpRequest` map (the class is exported for reading it); CORS
-   blocks with the preflight; request and response header transforms; an `authentication` function whose `true`
-   verdict lets the request through and whose headers ride as the session map; the entry's `timeout` riding the
-   request as `x-ttl` (an inbound one wins) and answering 408; `tracing` from a W3C `traceparent`, the trace-id
-   header or a fresh id with the per-entry header-name overrides, leaving the edge's `http.request` record and the
-   function's round-trip record as the engines leave them; the correlation id always ensured, delivered as
-   `my_correlation_id` and echoed on the response; the request body parsed by its declared content type, repeated
-   query parameters as a list, cookies as a map; the response content type the function's or negotiated from
-   `Accept`, a failure as the standard error body, a returned envelope setting the status and headers;
-   `stream: true` rendering an interceptor's segments as Server-Sent Events or chunked text; `POST /api/event` and
-   the actuators as the engines' default entries a user entry may override; the `static-content` block's
-   `no-cache-pages` and `filter` over the static folder. An entry whose function is not registered at the end of
-   the boot is skipped with the engines' warning, never a live URL. Refused by name at load, so the grammar shows the
-   scope fence: a flow binding, the HTTP relay, the A/B dual service and `upload`; deferred as in the Rust port:
-   `custom.content.types`, `mime.types` and XML. Off by default: without the switch the host is unchanged. Pinned
-   by `tests/vectors/rest-automation-vectors.json` (new, 126 cases over the pure half, shared with the Node pack)
-   and the 45 tests of `tests/test_rest_automation.py` over HTTP; the demo app gains `hello.rest` at
-   `GET /api/hello/{name}` with its `resources/rest.yaml`. No new dependency.
+8. **The agent tools: one reader of a URL and of `robots.txt` in both packs, a search by regular expression that
+   ends at a bound, and settings read by one rule.** The web tools read a URL with each runtime's own reader, and
+   103 of 210 probe URLs came out differently in the two packs: `http://0177.0.0.1/` was kept here and was
+   127.0.0.1 in the Node.js twin, and one page was fetched once for each spelling of its link. Both packs now take
+   a URL apart by one set of rules and write it back in one form - `http` or `https`, no credentials, a host that is
+   a name, an IPv4 address in dotted decimal or an IPv6 address in brackets, a port in the digits 0 to 9, the path
+   and the query percent-encoded one way and without `.` and `..` segments, at most 8192 characters - refuse
+   anything else by name, and ask a site for exactly what was checked. `robots.txt` is read by the tools' own
+   RFC 9309 reader in place of `urllib.robotparser`, whose answers changed with the Python version, and a rule is
+   matched part by part between its stars, so its time is bounded by its length plus the path's. `file.search` with `regex: true` runs the expression in a child
+   interpreter that is ended at `tools.file.search.timeout.ms` (10 s by default) with a 408 - `(a+)+$` against
+   forty letters did not finish, with the event loop held - and a literal is a substring test in the host. Smaller:
+   a byte-order mark at the start of a text is no part of it; a walk looks at 20,000 entries at most and says
+   `truncated`; the port of an allowlist entry and a page number are the digits 0 to 9; a number argument above
+   9007199254740991 is a 400; a `tools.*` setting that is no number or no switch stops the start by name.
+   **Upgrade note:** a host outside letters, digits, hyphen, dot and underscore is refused, so an internationalized
+   name is written in its `xn--` form; a URL in a result is in the one form and may be spelled differently than
+   before; a switch written `yes`, `on` or `1`, and a number written with a sign or an underscore, stop the start; a workspace of more than 20,000 entries is listed and searched up to there; a search by regular
+   expression starts one interpreter, about 55 ms, and answers a 408 at its bound.
 
-14. **Upload in REST automation, and the LLM helper's document intake (RFC-0018; Eric's direction of 2026-11-25:
-   documents uploaded to the helper for a model to read).** `upload: true` on a `POST` entry is the pack's bounded form
-   of the engines' streaming upload: the files of a `multipart/form-data` body arrive in the request map under the
-   engines' keys (`filename`, `file_type`, `file_length`, the `upload` tags, `size`) with their bytes in `contents` -
-   the stream routes the engines send replaced by the bytes - all together within `rest.upload.max.bytes` (16 MiB; a
-   413 the moment they exceed it), the form's text fields as query parameters, the body absent; a non-multipart body
-   on such an entry dispatches as usual. `AsyncHttpRequest.files()` reads them as `UploadedFile` (name, content type,
-   size, tag, bytes), both exported. The LLM helper gains `llm.upload` behind `POST /api/llm/upload`
-   (`resources/rest.yaml`, `rest.automation: true` in its `application.yml`): each file is saved under `uploads/`
-   inside `llm.attachments.root` under a new name and the references returned - the `path` a later `llm.chat` call
-   names in `attachments`, the kind by the first bytes, the size, the SHA-256 the audit keeps and `attachable`,
-   whether the model takes the file as it is or a conversion comes first. Pinned by the vector file at version 2
-   (an upload entry accepted, the request map and the accessors with the bytes as base64 in the file), four tests
-   over HTTP and `tests/test_llm_upload.py`. The host's static-content rules and the rest of the edge are unchanged.
+9. **The LLM helper reads its settings when it starts, and a switch, a time in milliseconds and a page list by one
+   rule.** A wrong `llm.provider`, `llm.backend`, `llm.max.tokens`, `llm.timeout.ms`, `llm.max.retries`,
+   `llm.effort`, `llm.fallbacks`, `llm.transcript.ttl` or `llm.transcript.retention` was refused by the first
+   request that needed it. A start-up step now reads them, and builds the transcript store when one is named, so a
+   wrong one stops the application by name (`llm.helper cannot start - llm.max.tokens must be a whole number >= 1`);
+   the attachment limits and the audit's sweep and switches are read by their own steps. A switch
+   (`llm.log.batches`, `llm.transcript.audit.single`, the two `ssl` keys) is `true` or `false`: `yes`, `on` and `1`
+   were read as off without a word - TLS written `yes` was no TLS - and now stop the start. A time in milliseconds
+   is at most 2147483647, the longest wait the Node.js twin's timers hold; the audit's retention is at most
+   `1000000d`, since a longer one overflowed the expiry's date in the closing turn; a port is at most 65535. In a
+   page list white space is ignored around a number and refused inside one: `"1 3"` was page 13. A path is blank
+   by the same 24 characters in both packs. An attachment is read a mebibyte at a time: one read of the whole
+   allowance was a `MemoryError` under a very large `llm.attachments.max.bytes`. The shared vectors gain `switches`
+   (22 values) and `start` (47 cases). **Upgrade note:** a deployment with a wrong value it never exercised no
+   longer starts; `llm.transcript.store: redis` without its client stops the start, where it was a 503 on the first
+   loop turn; an empty `llm.transcript.audit.postgres.ssl` is its default, TLS on, where it was off; `"1 3"` as
+   pages is a 400.
+
+10. **ask-person and agent-question: one reader of a time, a number, a duration and a switch, a signed payload with
+    one spelling, and a wait that always has an expiry both packs can write.** A time without an offset was UTC
+    here and local time in the Node.js twin, and each pack took spellings the other refused; a time is now a date,
+    `T`, a time to the minute or the second, and `Z` or an offset, read to the millisecond by one rule, for
+    `requested_at`, a wait's `expires_at` at the intake and the transcripts' `before`. A `ttl` whose expiry is past
+    the year 9999 was an unhandled `OverflowError`; it is a 400, `ttl must end before the year 10000`. `turn`, `ttl`,
+    `GET /questions`' `since`, `before` and `limit`, and every setting follow the number and duration rule, where
+    digits of another script were taken here and a 5,000-digit value raised; a switch that is neither `true` nor
+    `false` stops the boot, where `ask.enabled: yes` was on and `ask.audit.postgres.ssl: no` was read as on. The
+    bytes under a ticket's signature must be the canonical JSON of its five fields: both packs took other spellings,
+    and agree with a reference on 200,074 generated payloads now. A `graph_id` or `correlation_id` with a lone
+    surrogate raised `UnicodeEncodeError` and is a 400. A setting that sets a timer is at most 2147483647 ms, a
+    port at most 65535, a `turn` at most 2147483647, the record's column; a required text is blank by the same 24
+    characters in both packs; a bearer token with a character past ASCII raised `TypeError` and is compared by its
+    bytes. **Upgrade note:** a time without an offset, with white space around it or with a lower-case `t` or `z` is
+    a 400; `"2 d"` with a space before its unit is refused; `ask.enabled` and the `ssl` switches take `true` or
+    `false` only, and an empty `ask.enabled` is its default, on, where it was off; a ticket minted outside the packs
+    with another JSON spelling is malformed; `turn` as text digits (`"2"`) is taken.
+
+11. **Every YAML file is read by YAML 1.2.2 in both packs, and a setting of the host by one rule (the maintainer's
+    ruling of 2026-11-29).** The configuration file was read by each pack's YAML library - PyYAML reads YAML 1.1,
+    the Node.js twin's library YAML 1.2 - and 130 of 239 probe scalars came out differently through the two packs:
+    `yes` was a boolean here and text there, `010` was 8 and 10, `16_000` and `1:30` were numbers here only, `1e3` a
+    number there only, a date a `datetime.date`, and the text of a boolean `True`. One reader per pack now resolves
+    a plain scalar by the core schema of YAML 1.2.2: `true` and `false` are the booleans, `010` is 10, `0o10` is 8,
+    and `yes`, `on`, `16_000`, `1:30`, `0b101`, a date and the merge key are text or an ordinary key. It reads
+    `application.yml`, `rest.yaml`, `app-log-context.yaml` and the MCP binding's file; a reference written from the
+    specification agrees with both packs on 239 probes, and on 126,316 generated scalars but for what the two
+    parsers take differently before a scalar is resolved. As text a boolean is `true` or `false` and a float keeps
+    its point. A key with no value takes its default, and so does one whose references leave it empty
+    (`'${NAME:}'`), as in the Java engine; a `${key}` reference sees a `-D` or `set` override; a reference that
+    leads back to itself is logged and has no value, where it was a `RecursionError`. A setting of the host that is
+    no number, no duration or no switch stops the start by name instead of being read as a default or as off:
+    `rest.automation`, `rest.server.port`, `rest.upload.max.bytes`, `event.stream.keep.alive`, an entry's `timeout`,
+    `otel.forwarding` and `app.log.context`. The guides say how a file is read and recommend YAML 1.2.2 to whoever
+    writes one - a developer or an AI assistant - with the spellings the Java engine's YAML 1.1 reader takes
+    another way (Configuration Reference, the AI agent guide's checklist, `llms.txt`). **Upgrade note:** in a
+    file, `yes`, `no`, `on` and `off` are text, so a switch or a flag written that way stops the start - write
+    `true` or `false`; `010` is 10, not 8; `16_000`, `1:30` and `0b101` are text; `<<` merges nothing; a file with
+    a tag such as `!!binary` or `!!timestamp` does not load. An entry's `timeout` of `5 s`, `-5s` or a word stops
+    the start, where it was 5 s or the default, and `1h` is an hour held to the five-minute cap, where it was the
+    default. `get_property` of a boolean is `true`, not `True`.
+
+12. **REST automation and the host: an upload is read by the pack's own reader, the same in both packs, and an
+    edge failure is the failure the caller sees.** The two packs read a `multipart/form-data` body with their web
+    framework's reader and differed on a file without a content type, a first field named `_charset_` (a 500 page
+    here), a field that is not UTF-8, a declared ISO-8859-1, a part without a name, an empty filename and a
+    transfer encoding. `parse_upload` now reads the body in both packs, pinned by 76 shared cases that run over the
+    reader and over HTTP: a file without a content type is `application/octet-stream`; a text field is UTF-8, or
+    the ISO-8859-1 or US-ASCII its part declares; `filename*` and `name*` are taken as RFC 5987 writes them, which
+    some HTTP clients send for a name that is not ASCII; a part whose transfer or content encoding
+    changes its bytes is refused by name. The client's `request()` and `send()` return an edge's JSON error as the
+    failure it carries, as `stream()` did, where they raised `Invalid event-over-http response`. A reply the wire
+    codec refuses on `POST /api/event`, and a static-content filter's reply that cannot be rendered, are the
+    engines' 500 `Reply cannot be rendered`, where they were the web framework's own page with the edge recorded
+    at 200. A traced request the edge refuses while it reads the body - a 400, a 413 - leaves its record, as the
+    Java engine's edge does. An `x-ttl` is a whole number or counts as none. **Upgrade note:** a part with
+    `Content-Transfer-Encoding: base64` was decoded and is refused, and so is a part with a content encoding,
+    whose bytes were cut at 256 KiB without a word.
 
 ### Changed
 
@@ -439,12 +537,12 @@
 4. **The agent-question app generates no page: `GET /questions/app` is retired.** The React UI's bundle at the root
    replaces the vanilla page (Added 9). **Upgrade note:** open `http://127.0.0.1:8092/` instead of `/questions/app`.
 
-2. **`web.crawl` accepts a relative `include`.** A prefix that does not start with `/` now matches anywhere in a link's path,
+5. **`web.crawl` accepts a relative `include`.** A prefix that does not start with `/` now matches anywhere in a link's path,
    since a model names a section as `guides/` as often as `/guides/`: the live drive of the Playground's `site-notes` graph
    showed a crawl returning the start page alone because the model's `include` was relative. The README's Event-over-HTTP
    example lists one route per entry - the engines' map takes no comma-separated list.
 
-2. **A `-D` override value is resolved with the same `${ENV_VAR:default}` substitution as a file value - the engines'
+6. **A `-D` override value is resolved with the same `${ENV_VAR:default}` substitution as a file value - the engines'
    change of the same day.** `AppConfig.get` returned an override as written, so a key moved from `application.yml` to
    a `-D` flag silently lost its substitution and a credential had to travel on the command line in clear. Now the value
    of a `-D` override (and of `AppConfig.set`) - an environment variable with a default, or a reference to another
@@ -453,7 +551,7 @@
    **Upgrade note:** a `-D` value that relied on a literal `${...}` is now resolved, as a file value always was; an
    unresolved reference without a default is no value, as in a file.
 
-2. **The transcript audit store's PostgreSQL pool sets a server-side `statement_timeout` from
+7. **The transcript audit store's PostgreSQL pool sets a server-side `statement_timeout` from
    `llm.transcript.audit.postgres.timeout.ms`.** The live drive of 2026-11-17 (mercury-composable
    `docs/test-reports/transcript-audit-live-drive.md`) showed a stopped database failing a write by type within the
    connection timeout, as designed, but a paused one - a TCP black hole - holding the pooled connection's statement, and
