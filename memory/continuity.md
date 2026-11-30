@@ -349,6 +349,14 @@
   authentication functions resolving the identity into the session map, the device stream a streaming entry whose
   interceptor opens at once and follows the feed from a task; `Platform.add_routes` stays as the escape hatch for
   what an entry cannot express (PR #87, MERGED 2026-11-25, `a0fd5fa`; the Node twin mercury-nodejs #148 the same day).
+  **Extended 2026-11-30 (the loose-ends round, PR #92, merge `00e9afb`):** an upload is read by the pack's own
+  reader, `parse_upload` in `rest_routing.py`, in place of aiohttp's multipart reader - the same function in both
+  packs, pinned by 76 shared cases that run over the reader and over HTTP; aiohttp's handling of a `_charset_`
+  field could not be bypassed through a public interface, and its behaviour moves with the aiohttp version the
+  pack allows. `filename*` and `name*` are taken as RFC 5987 writes them, in UTF-8 or ISO-8859-1, and a part with
+  `Content-Transfer-Encoding: base64` is refused. An entry's flags and `timeout` and the host's settings are read
+  by [[conv-one-rule-and-a-bound]], the file itself by [[conv-yaml-1-2-2-python]]. The client returns an edge's
+  JSON error as an envelope from `request()` and `send()`, as `stream()` did.
   **How to
   apply:** a new endpoint is a `rest.yaml` entry and a `@preload` function reading `AsyncHttpRequest(body)`, never a
   mounted route; a behaviour of the edge is first a vector case, then code, in both packs; the grammar's messages
@@ -451,6 +459,61 @@
     so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
   The Node pack holds the twin of this rule.
   <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-031840 -->
+
+- **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
+  decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
+  mercury-nodejs #153, merged the same day).** Two principles, each with the Node pack as its other half.
+  **One rule.** A whole number is a JSON number with a whole value, or the digits 0 to 9 as text, at most
+  9007199254740991, the 24 white-space characters both runtimes' trim take ignored around it and none inside. A
+  duration is a number and an optional unit (`ms`, `s`, `m`, `h`, `d` in the host and in ask-person; seconds with
+  `s`, `m`, `h`, `d` in the LLM helper). A switch is the boolean, or the text `true` or `false` in any letter case;
+  no value is the default, and any other value (`yes`, `on`, `1`) is refused by the key's name. A timer holds at
+  most 2147483647 ms and a port is 1 to 65535. A time needs `Z` or an offset and an upper-case `T`. A URL of the
+  agent tools is read, written and resolved by the tools' own code, in one form, 8192 characters at most. A
+  setting is read when the application starts and stops the start by its key's name - it is never read as a
+  default or as off - and the keys of a feature that is off are not read. An argument of an agent tool is typed
+  as its catalog row types it (`"5"` is a 400); a field of the LLM helper and of ask-person takes digits as text,
+  as their documents say. The readers: `whole_number`, `duration_ms`, `switch_value` and `property_text` in
+  `config.py`, and each extension's own (`_whole_number` and `_switch` in the LLM helper; `whole_number`,
+  `duration_ms` and `switch_value` in ask-person and agent-question).
+  **A bound.** A model's regular expression, a site's `robots.txt` and a page's link are texts someone else
+  writes. Each is matched in a time bounded by its length and the subject's - a glob and a host pattern
+  (`_match_run`), a `robots.txt` rule (`_in_order`), a literal search - or it runs outside the host and is ended
+  at a bound: a search by regular expression runs in a child interpreter and ends at
+  `tools.file.search.timeout.ms` with a 408, because `re` holds the interpreter and cannot be stopped from a
+  thread. A walk looks at 20,000 entries at most and says `truncated`.
+  **How to apply:** a new setting or field goes through the module's reader, never `int()`, `float()`, `bool()`,
+  `datetime.fromisoformat`, `urlsplit` or `urljoin`; a new reading is first a case in the shared vectors, then
+  code in both packs, with the same message; the pair is checked from the outside - generated inputs through
+  both packs, and against a reference written without either pack's code where there is a standard. For a new
+  tool input, ask who writes the text and what bounds the work, and time the worst case: the rule's length times
+  the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
+  before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
+  clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-083700 -->
+
+- **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
+  2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
+  rulings: `yes`/`no` as a boolean need no support in the packs, "because yes/no as boolean is not documented as
+  supported. It is just the Java YAML reader being more relaxed"; and, after reading both specifications, "In
+  YAML 1.2, it drops some 1.1 quirks to make it compatible with JSON. Therefore, it makes sense to adhere to
+  newer specs v1.2.2". PyYAML is a YAML 1.1 library without a 1.2 mode, so `config.py` keeps it as the parser and
+  replaces every resolver and constructor for a plain scalar with the core schema's rows (`_Loader`, `_ROWS`):
+  `true` and `false` in three letter cases are the booleans, and `yes`, `no`, `on` and `off` are text; `010` is
+  10 and `0o10` is 8; `16_000`, `1:30` and `0b101` are text; an unquoted date is text; `<<` is an ordinary key; a
+  tag outside the core schema fails the load. Kept from the Java engine's `ConfigReader`, outside YAML 1.2.2: a
+  tab is read as two spaces, the last of two equal keys wins, and a key whose references leave it empty takes
+  its default. `tests/vectors/config-vectors.json`, shared with the Node pack, pins the reader. Against a
+  reference of the core schema 239 probes agree, and 308 of 126,316 generated scalars differ, all in what
+  PyYAML's parser does before a scalar is resolved (U+0085, U+2028 and U+2029 as line breaks, a limit on anchor
+  names, a comment right after a quoted scalar). **How to apply:** a YAML file is read through `load_yaml`,
+  never `yaml.safe_load`; a guide, an example or a fixture writes `true`/`false`, a plain decimal without a
+  leading zero (the Java engine reads `010` as 8, the Rust engine as text) and quotes around text that could be
+  read as something else; a switch written `yes` stops the start by name, by [[conv-one-rule-and-a-bound]];
+  *Write YAML 1.2.2, and none of the additional syntax of YAML 1.1* in the configuration reference is the page
+  to point to. "The Java engine does it" binds this pack where a guide or a shipped file states the behaviour,
+  never where it is the leniency of the engine's library.
+  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-083700 -->
 
 ## Open Threads
 
