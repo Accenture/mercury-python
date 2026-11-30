@@ -22,6 +22,11 @@ authored on the engine — use the
 3. Function is stateless. State belongs to the calling flow/graph.
 4. Orchestration-shaped logic (sequencing, retries, branching) → STOP; author an
    Event Script flow or MiniGraph graph on the engine instead.
+5. Every YAML file (`application.yml`, `rest.yaml`) is YAML 1.2.2: write `true`/`false`, plain
+   decimal numbers, `0x` for hex, and quotes around any text that looks like a boolean, a number,
+   a date or null. Never `yes`/`no`/`on`/`off`, `010`, `0o10`, `0b101`, `1:30`, `16_000`, an
+   unquoted date or the merge key `<<` — the Java engine reads those another way
+   ([the rule](configuration-reference.md#how-a-yaml-file-is-read)).
 
 ## The contract
 

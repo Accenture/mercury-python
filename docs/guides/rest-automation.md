@@ -73,11 +73,19 @@ headers:
         - "Cache-Control: no-cache, no-store"
 ```
 
-`${key:default}` in any value resolves against the configuration, as in the engines. A flag —
-`tracing`, `stream`, `upload` — is `true` or `false`, read as the Java engine reads it: the
+`${key:default}` in any value resolves against the configuration, as in the engines: the
+environment variable of that name, then the configuration key — a `-Dkey=value` override of it
+before the file's value — then the default. The file itself is read as `application.yml` is, by
+YAML 1.2.2 ([the rule](configuration-reference.md#how-a-yaml-file-is-read)): a boolean is `true`
+or `false`, `yes` and `on` are text, `1e3` is a number, `1_0` and `1:30` are text, a date is the
+text as written. A flag — `tracing`, `stream`, `upload` — is `true` or `false`: the
 boolean, or the text in any letter case, which is what a reference such as `${TRACING:true}`
-resolves to. Left out or empty it is off; any other value fails the start by name
-(`rest[0] 'tracing' must be true or false`) rather than leave the flag off without a word. At the end
+resolves to and what the Java engine takes too. Left out or empty it is off; any other value fails the start by name
+(`rest[0] 'tracing' must be true or false`) rather than leave the flag off without a word. A
+`timeout` is a whole number of seconds, or such a number and, right after it, one of `ms`, `s`,
+`m`, `h`, `d` (`30s`, `2m`, `1500ms`); a value that is neither fails the start by name too
+(`rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)`), where
+the Java engine reads it as one second without a word. At the end
 of the boot the host announces every live entry — `REST [GET] /api/hello/{name} -> hello.rest` —
 and skips, with a warning, an entry whose function is not registered: never a live URL without a
 function behind it.
@@ -143,12 +151,15 @@ unchanged — a flow binding apart — and behaves the same:
   the trace-id header (`http.trace.id.header`, `X-Trace-Id`), else a fresh id, and leaves the
   `http.request` record and the function's round-trip record the engines leave, so the
   [OpenTelemetry forwarder](config-logging-actuators.md#distributed-tracing-the-opentelemetry-forwarder-opt-in)
-  exports the request as a SERVER span with the function beneath it. An entry may rename its
+  exports the request as a SERVER span with the function beneath it. A request the edge refuses
+  while it reads the body — a malformed upload, a body over a limit — leaves the `http.request`
+  record too, with the status and the message, as the engines record a traced request once its
+  trace is resolved. An entry may rename its
   headers for a legacy caller with `trace.id.header`, `correlation.id.header` and
   `traceparent.header`.
 - **Timeout** — the entry's `timeout` (1 s to 5 min, 30 s by default; the `/api/event` default
   entry keeps the engines' 60 s) rides the request as `x-ttl` in milliseconds and answers 408
-  `Timeout for N ms` when it expires; an inbound `x-ttl` wins.
+  `Timeout for N ms` when it expires; an inbound `x-ttl` that is a whole number wins.
 - **Headers** — the entry's `headers` block drops, keeps or adds request and response headers
   (`keep` takes precedence over `drop`, the Java rule); its `cors` block's `headers` lines ride
   every response.
@@ -251,8 +262,26 @@ read with `request.files()` as `UploadedFile(name, content_type, size, tag, cont
 text fields become query parameters and the body stays absent, as in the Java engine. The files and
 the text fields of one upload together, counted in bytes, may not exceed `rest.upload.max.bytes`
 (16 MiB by default) — 413 `Upload exceeds N bytes` the moment they do, before anything is
-delivered. A malformed body is 400, and so is a part that is multipart itself:
-`Upload takes text fields and files, not a nested multipart part`.
+delivered.
+
+The body is read by the pack's own reader, the same in the Python and the Node.js pack, as a
+browser's form sends one: parts delimited by the boundary the content type declares, each
+`Content-Disposition: form-data` with a `name` and, for a file, a `filename` — a file input left
+empty arrives as a file with an empty name and no bytes. A name or a filename may also come in the
+extended form a client writes for one that is not ASCII (`filename*=UTF-8''caf%C3%A9.txt`, RFC
+5987: UTF-8 or ISO-8859-1, the bytes percent-encoded), which wins over the plain parameter of its
+name. A file's type is its `Content-Type` as
+written, `application/octet-stream` without one, and its bytes are the bytes that arrived. A text
+field is UTF-8, or the ISO-8859-1 or US-ASCII its part declares, and a field named `_charset_` is
+a field like any other. What a form does not send is a 400 that names it: a part that is multipart
+itself (`Upload takes text fields and files, not a nested multipart part`), a part without a name,
+an extended parameter that is malformed, in another charset or not the text it declares
+(`Upload takes a part's filename* in UTF-8 or ISO-8859-1, not in 'Windows-1252'`), a
+`Content-Transfer-Encoding` other than `7bit`, `8bit` or
+`binary` and any `Content-Encoding` (`Upload takes the bytes of a part as they are, not a
+Content-Encoding of 'gzip'`), a field in another charset or one that is not the text it declares
+(`Upload text field 'note' is not UTF-8`), and a body that is not delimited as declared
+(`Invalid multipart body - the closing delimiter is missing`).
 A non-multipart body on such an entry, and a multipart body on an entry without the flag, dispatch
 as any other body. The LLM helper's `llm.upload` — documents saved into the attachments root for a
 model to read — is the shipped example.
@@ -264,7 +293,8 @@ A `GET` or `HEAD` no entry claims is served from the
 `static-content` block of `rest.yaml`: the `no-cache-pages` (default `/` and `/index.html`) are
 served `Cache-Control: no-cache, no-store`, and the `filter` function sees every matching static
 request first — its reply headers ride the response, a status other than 200 (a 302 to a sign-in
-page) passes through, and a filter that fails lets the file be served.
+page) passes through, and a filter that fails lets the file be served. A reply of its own that
+cannot be rendered is answered as any other: 500 `Reply cannot be rendered`.
 
 ```yaml
 static-content:

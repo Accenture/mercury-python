@@ -139,8 +139,9 @@ class Exporter:
             async with self._client().post(self.endpoint, data=body, headers=headers) as response:
                 payload = await response.read()
                 status = response.status
-        except (TimeoutError, aiohttp.ClientError, OSError) as e:
-            # the transport failed before an HTTP answer - retried like the Java
+        except (aiohttp.ClientError, OSError) as e:
+            # the transport failed before an HTTP answer - a timeout among the
+            # failures, since TimeoutError is an OSError - retried like the Java
             # exporter retries every IOException
             raise _AttemptError(True, str(e) or e.__class__.__name__) from None
         _classify(status, payload)

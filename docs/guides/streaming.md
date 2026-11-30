@@ -65,7 +65,8 @@ byte-identical to a normal RPC reply; idle expiry fails the stream in-band with 
 standard 408 error body. The `x-ttl` request header (ms) is the idle allowance
 between segments — your `first(..., ttl_seconds=...)` can extend it for the whole
 stream. While the producer is quiet, the host emits `: ping` keep-alive comments
-(`event.stream.keep.alive`, the engines' config key — default 30s, `0` disables).
+(`event.stream.keep.alive`, the engines' config key — default 30s, `0` disables; a whole number
+of seconds or a duration such as `500ms` or `2m`, and a value that is neither stops the start).
 
 ## Consume a stream
 

@@ -82,7 +82,8 @@ otel.service.name: 'my-python-functions'
 ```
 
 With `otel.forwarding=true` (the switch is the only thing that turns it on — `false` by
-default, and `-Dotel.forwarding=true` at run time is enough), the host also hands each
+default, `-Dotel.forwarding=true` at run time is enough, and a value that is neither `true`
+nor `false` stops the start by name), the host also hands each
 dataset to the engines' extension route `distributed.trace.forwarder`, where the built-in
 forwarder registers itself at start-up (private, two workers; an application that registers
 its own function on that route wins). Each dataset becomes **one OpenTelemetry span carrying

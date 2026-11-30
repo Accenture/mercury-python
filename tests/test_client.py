@@ -2,10 +2,20 @@
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
+from pathlib import Path
 
+import pytest
 import pytest_asyncio
+from aiohttp import web
 
-from mercury_composable import Body, FunctionRegistry, PostOffice
+from mercury_composable import (
+    AppException,
+    Body,
+    FunctionRegistry,
+    PostOffice,
+    app_config,
+    load_config,
+)
 from mercury_composable.trace import trace_context
 
 
@@ -60,3 +70,70 @@ async def test_drop_n_forget_ack(endpoint: str):
         ack = await po.send("client.echo", body={"fire": "forget"}, timeout_ms=5000)
     assert ack.get_status() == 202
     assert ack.body["delivered"] is True
+
+
+GUARDED_YAML = """\
+rest:
+  - service: "event.api.service"
+    methods: ['POST']
+    url: "/api/event"
+    authentication: "client.guard"
+"""
+
+
+@pytest_asyncio.fixture
+async def guarded(tmp_path: Path, serve: Callable[[FunctionRegistry], AbstractAsyncContextManager[str]]
+                  ) -> AsyncIterator[str]:
+    """A peer whose /api/event sits behind a REST automation entry with an authentication
+    function that lets nobody through: the entry answers for the Event API, in JSON."""
+    resources = tmp_path / "app" / "resources"
+    resources.mkdir(parents=True)
+    (resources / "rest.yaml").write_text(GUARDED_YAML, encoding="utf-8")
+    load_config(app_dir=str(tmp_path / "app"))
+    app_config().set("rest.automation", True)
+    registry = build_registry()
+
+    async def guard(_headers: dict[str, str], _body: Body):
+        return False
+
+    registry.register("client.guard", guard)
+    try:
+        async with serve(registry) as base:
+            yield f"{base}/api/event"
+    finally:
+        load_config()
+
+
+async def test_an_edge_level_rest_error_is_the_failure_it_carries(guarded: str):
+    """The peer's edge answered for the Event API - JSON, not an envelope: request() and send()
+    return the failure it carries, as stream() and the engines' client do."""
+    async with PostOffice(endpoint=guarded) as po:
+        reply = await po.request("client.echo", body={"hello": "world"}, timeout_ms=5000)
+        assert reply.get_status() == 401
+        assert reply.body == "Unauthorized"
+        ack = await po.send("client.echo", body={"fire": "forget"}, timeout_ms=5000)
+        assert ack.get_status() == 401
+        assert ack.body == "Unauthorized"
+        streamed = [segment async for segment in po.stream("client.echo", body={}, timeout_ms=5000)]
+        assert [(s.get_status(), s.body) for s in streamed] == [(401, "Unauthorized")]
+
+
+async def test_a_reply_that_is_neither_an_envelope_nor_a_rest_error_is_still_raised():
+    """A peer that answers something else - a proxy's page, JSON that is no error body - is not
+    read as a failure the function sent: the call raises, as it did."""
+    async def page(_request: web.Request) -> web.Response:
+        return web.json_response({"type": "notice", "message": "maintenance"}, status=503)
+
+    app = web.Application()
+    app.router.add_post("/api/event", page)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "127.0.0.1", 0).start()
+    try:
+        async with PostOffice(endpoint=f"http://127.0.0.1:{runner.addresses[0][1]}/api/event") as po:
+            with pytest.raises(AppException) as raised:
+                await po.request("client.echo", body={}, timeout_ms=5000)
+    finally:
+        await runner.cleanup()
+    assert raised.value.status == 503
+    assert raised.value.message.startswith("Invalid event-over-http response - ")

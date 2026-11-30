@@ -1,0 +1,2409 @@
+{
+  "contract": "configuration",
+  "version": 2,
+  "description": "The configuration reader's shared vectors, run by mercury-python and mercury-nodejs against the same file. scalar_cases pin how a YAML file is read: each is the text written after 'k: ' in an application.yml, with the kind of value a setting's reader gets from get (null, boolean, integer, float, text) and the text it gets from get_property / getProperty - or kind error when the file does not load. A plain scalar is resolved by the core schema of YAML 1.2.2 (section 10.3.2 of the specification), its rows tried in order: nothing, ~ and null, also capitalized or in upper case, are no value; true and false, also capitalized or in upper case, a boolean; [-+]?[0-9]+ an integer in base 10, so 010 is ten; 0o[0-7]+ an integer in base 8; 0x[0-9a-fA-F]+ an integer in base 16; a decimal number with a point or an exponent, .inf and .nan a float; anything else, and anything in quotes, text. So yes, no, on and off, a number with an underscore, in base 2 or in base 60, a date, the lone = and << are text. The expected values are the reading of a reference written from the specification, not of either pack. Under an explicit tag a scalar is valid when the core schema has the tag (!!null, !!bool, !!int, !!float, !!str) and the content is one of the tag's rows; under the non-specific tag ! it is text; a document with any other tag does not load. As text, a boolean is true or false and a float keeps its point (16000.0), written as Python writes one. key_cases pin the dotted keys of a document whose mapping keys YAML read as something other than text - the text of that value - and that << is a key like any other, since the core schema has no merge key. reference_cases pin ${name:default}: the environment variable (env; unset names the ones that must be absent), then the key of that name as a key is read - a -D override (overrides) before the file's value - then the default; a reference that leads back to a key being resolved has no value, so its default stands; a value its references leave empty is no value either, as in the Java engine, while an empty text written as one stays one; expect gives get_property per key, null for no value, read with the default a case gives for the key (defaults) - get then returns the same - and kinds the kind of get where a case names it. default_cases pin a key written without a value (key:, a YAML null): it reads as a key that is not there, as in the Java engine, so get_property returns the default given (defaults) - also through a reference to such a key. whole_number_cases, duration_cases and switch_cases pin the one rule for a number, a duration and a switch: number, ms and switch are null for a value that is none - which a setting refuses by name.",
+  "scalar_cases": [
+    {
+      "yaml": "true",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "True",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "TRUE",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "false",
+      "kind": "boolean",
+      "text": "false"
+    },
+    {
+      "yaml": "False",
+      "kind": "boolean",
+      "text": "false"
+    },
+    {
+      "yaml": "FALSE",
+      "kind": "boolean",
+      "text": "false"
+    },
+    {
+      "yaml": "yes",
+      "kind": "text",
+      "text": "yes"
+    },
+    {
+      "yaml": "Yes",
+      "kind": "text",
+      "text": "Yes"
+    },
+    {
+      "yaml": "YES",
+      "kind": "text",
+      "text": "YES"
+    },
+    {
+      "yaml": "no",
+      "kind": "text",
+      "text": "no"
+    },
+    {
+      "yaml": "No",
+      "kind": "text",
+      "text": "No"
+    },
+    {
+      "yaml": "NO",
+      "kind": "text",
+      "text": "NO"
+    },
+    {
+      "yaml": "on",
+      "kind": "text",
+      "text": "on"
+    },
+    {
+      "yaml": "On",
+      "kind": "text",
+      "text": "On"
+    },
+    {
+      "yaml": "ON",
+      "kind": "text",
+      "text": "ON"
+    },
+    {
+      "yaml": "off",
+      "kind": "text",
+      "text": "off"
+    },
+    {
+      "yaml": "Off",
+      "kind": "text",
+      "text": "Off"
+    },
+    {
+      "yaml": "OFF",
+      "kind": "text",
+      "text": "OFF"
+    },
+    {
+      "yaml": "y",
+      "kind": "text",
+      "text": "y"
+    },
+    {
+      "yaml": "Y",
+      "kind": "text",
+      "text": "Y"
+    },
+    {
+      "yaml": "n",
+      "kind": "text",
+      "text": "n"
+    },
+    {
+      "yaml": "N",
+      "kind": "text",
+      "text": "N"
+    },
+    {
+      "yaml": "tRue",
+      "kind": "text",
+      "text": "tRue"
+    },
+    {
+      "yaml": "yEs",
+      "kind": "text",
+      "text": "yEs"
+    },
+    {
+      "yaml": "oN",
+      "kind": "text",
+      "text": "oN"
+    },
+    {
+      "yaml": "fALSE",
+      "kind": "text",
+      "text": "fALSE"
+    },
+    {
+      "yaml": "~",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "null",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "Null",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "NULL",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "nULL",
+      "kind": "text",
+      "text": "nULL"
+    },
+    {
+      "yaml": "none",
+      "kind": "text",
+      "text": "none"
+    },
+    {
+      "yaml": "None",
+      "kind": "text",
+      "text": "None"
+    },
+    {
+      "yaml": "nil",
+      "kind": "text",
+      "text": "nil"
+    },
+    {
+      "yaml": "0",
+      "kind": "integer",
+      "text": "0"
+    },
+    {
+      "yaml": "1",
+      "kind": "integer",
+      "text": "1"
+    },
+    {
+      "yaml": "16000",
+      "kind": "integer",
+      "text": "16000"
+    },
+    {
+      "yaml": "-5",
+      "kind": "integer",
+      "text": "-5"
+    },
+    {
+      "yaml": "+5",
+      "kind": "integer",
+      "text": "5"
+    },
+    {
+      "yaml": "16_000",
+      "kind": "text",
+      "text": "16_000"
+    },
+    {
+      "yaml": "1_000",
+      "kind": "text",
+      "text": "1_000"
+    },
+    {
+      "yaml": "010",
+      "kind": "integer",
+      "text": "10"
+    },
+    {
+      "yaml": "0o10",
+      "kind": "integer",
+      "text": "8"
+    },
+    {
+      "yaml": "0O10",
+      "kind": "text",
+      "text": "0O10"
+    },
+    {
+      "yaml": "0x10",
+      "kind": "integer",
+      "text": "16"
+    },
+    {
+      "yaml": "0X10",
+      "kind": "text",
+      "text": "0X10"
+    },
+    {
+      "yaml": "0b101",
+      "kind": "text",
+      "text": "0b101"
+    },
+    {
+      "yaml": "0B101",
+      "kind": "text",
+      "text": "0B101"
+    },
+    {
+      "yaml": "08",
+      "kind": "integer",
+      "text": "8"
+    },
+    {
+      "yaml": "09",
+      "kind": "integer",
+      "text": "9"
+    },
+    {
+      "yaml": "00",
+      "kind": "integer",
+      "text": "0"
+    },
+    {
+      "yaml": "-010",
+      "kind": "integer",
+      "text": "-10"
+    },
+    {
+      "yaml": "+010",
+      "kind": "integer",
+      "text": "10"
+    },
+    {
+      "yaml": "0_",
+      "kind": "text",
+      "text": "0_"
+    },
+    {
+      "yaml": "_1",
+      "kind": "text",
+      "text": "_1"
+    },
+    {
+      "yaml": "1_",
+      "kind": "text",
+      "text": "1_"
+    },
+    {
+      "yaml": "1__0",
+      "kind": "text",
+      "text": "1__0"
+    },
+    {
+      "yaml": "9007199254740991",
+      "kind": "integer",
+      "text": "9007199254740991"
+    },
+    {
+      "yaml": "9007199254740992",
+      "kind": "integer",
+      "text": "9007199254740992"
+    },
+    {
+      "yaml": "9007199254740993",
+      "kind": "integer",
+      "text": "9007199254740993"
+    },
+    {
+      "yaml": "-9007199254740993",
+      "kind": "integer",
+      "text": "-9007199254740993"
+    },
+    {
+      "yaml": "12345678901234567890",
+      "kind": "integer",
+      "text": "12345678901234567890"
+    },
+    {
+      "yaml": "-0",
+      "kind": "integer",
+      "text": "0"
+    },
+    {
+      "yaml": "+0",
+      "kind": "integer",
+      "text": "0"
+    },
+    {
+      "yaml": "0x_10",
+      "kind": "text",
+      "text": "0x_10"
+    },
+    {
+      "yaml": "0xFF_FF",
+      "kind": "text",
+      "text": "0xFF_FF"
+    },
+    {
+      "yaml": "0xff",
+      "kind": "integer",
+      "text": "255"
+    },
+    {
+      "yaml": "-0x10",
+      "kind": "text",
+      "text": "-0x10"
+    },
+    {
+      "yaml": "0b1_0",
+      "kind": "text",
+      "text": "0b1_0"
+    },
+    {
+      "yaml": "0x",
+      "kind": "text",
+      "text": "0x"
+    },
+    {
+      "yaml": "0b",
+      "kind": "text",
+      "text": "0b"
+    },
+    {
+      "yaml": "007",
+      "kind": "integer",
+      "text": "7"
+    },
+    {
+      "yaml": "0_7",
+      "kind": "text",
+      "text": "0_7"
+    },
+    {
+      "yaml": "1 000",
+      "kind": "text",
+      "text": "1 000"
+    },
+    {
+      "yaml": "1:30",
+      "kind": "text",
+      "text": "1:30"
+    },
+    {
+      "yaml": "1:30:00",
+      "kind": "text",
+      "text": "1:30:00"
+    },
+    {
+      "yaml": "-1:30",
+      "kind": "text",
+      "text": "-1:30"
+    },
+    {
+      "yaml": "+1:30",
+      "kind": "text",
+      "text": "+1:30"
+    },
+    {
+      "yaml": "190:20:30",
+      "kind": "text",
+      "text": "190:20:30"
+    },
+    {
+      "yaml": "1:60",
+      "kind": "text",
+      "text": "1:60"
+    },
+    {
+      "yaml": "01:30",
+      "kind": "text",
+      "text": "01:30"
+    },
+    {
+      "yaml": "1:5",
+      "kind": "text",
+      "text": "1:5"
+    },
+    {
+      "yaml": "1:05",
+      "kind": "text",
+      "text": "1:05"
+    },
+    {
+      "yaml": "1:30.5",
+      "kind": "text",
+      "text": "1:30.5"
+    },
+    {
+      "yaml": "1:30.",
+      "kind": "text",
+      "text": "1:30."
+    },
+    {
+      "yaml": "0:0",
+      "kind": "text",
+      "text": "0:0"
+    },
+    {
+      "yaml": "1:30:",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "1:2:3:4",
+      "kind": "text",
+      "text": "1:2:3:4"
+    },
+    {
+      "yaml": "1.5",
+      "kind": "float",
+      "text": "1.5"
+    },
+    {
+      "yaml": "16000.0",
+      "kind": "float",
+      "text": "16000.0"
+    },
+    {
+      "yaml": "1.",
+      "kind": "float",
+      "text": "1.0"
+    },
+    {
+      "yaml": ".5",
+      "kind": "float",
+      "text": "0.5"
+    },
+    {
+      "yaml": "-.5",
+      "kind": "float",
+      "text": "-0.5"
+    },
+    {
+      "yaml": "+.5",
+      "kind": "float",
+      "text": "0.5"
+    },
+    {
+      "yaml": "1e3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1E3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1.0e3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1.0e+3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1.0E+3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1e+3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1e-3",
+      "kind": "float",
+      "text": "0.001"
+    },
+    {
+      "yaml": "1.5e3",
+      "kind": "float",
+      "text": "1500.0"
+    },
+    {
+      "yaml": ".5e3",
+      "kind": "float",
+      "text": "500.0"
+    },
+    {
+      "yaml": ".5e+3",
+      "kind": "float",
+      "text": "500.0"
+    },
+    {
+      "yaml": "1_000.5",
+      "kind": "text",
+      "text": "1_000.5"
+    },
+    {
+      "yaml": "1_0.0_1",
+      "kind": "text",
+      "text": "1_0.0_1"
+    },
+    {
+      "yaml": ".inf",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": ".Inf",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": ".INF",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": "-.inf",
+      "kind": "float",
+      "text": "-inf"
+    },
+    {
+      "yaml": "+.inf",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": ".nan",
+      "kind": "float",
+      "text": "nan"
+    },
+    {
+      "yaml": ".NaN",
+      "kind": "float",
+      "text": "nan"
+    },
+    {
+      "yaml": ".NAN",
+      "kind": "float",
+      "text": "nan"
+    },
+    {
+      "yaml": "inf",
+      "kind": "text",
+      "text": "inf"
+    },
+    {
+      "yaml": "nan",
+      "kind": "text",
+      "text": "nan"
+    },
+    {
+      "yaml": "Infinity",
+      "kind": "text",
+      "text": "Infinity"
+    },
+    {
+      "yaml": "NaN",
+      "kind": "text",
+      "text": "NaN"
+    },
+    {
+      "yaml": "0.0",
+      "kind": "float",
+      "text": "0.0"
+    },
+    {
+      "yaml": "-0.0",
+      "kind": "float",
+      "text": "-0.0"
+    },
+    {
+      "yaml": "1.0",
+      "kind": "float",
+      "text": "1.0"
+    },
+    {
+      "yaml": "1.10",
+      "kind": "float",
+      "text": "1.1"
+    },
+    {
+      "yaml": "100000000000000000000.0",
+      "kind": "float",
+      "text": "1e+20"
+    },
+    {
+      "yaml": "0.1",
+      "kind": "float",
+      "text": "0.1"
+    },
+    {
+      "yaml": "1e400",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": "1.0e+400",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": "0.000001",
+      "kind": "float",
+      "text": "1e-06"
+    },
+    {
+      "yaml": "0.00001",
+      "kind": "float",
+      "text": "1e-05"
+    },
+    {
+      "yaml": "1.5E+10",
+      "kind": "float",
+      "text": "15000000000.0"
+    },
+    {
+      "yaml": "+1.5",
+      "kind": "float",
+      "text": "1.5"
+    },
+    {
+      "yaml": "1.e3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1.e+3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "1e",
+      "kind": "text",
+      "text": "1e"
+    },
+    {
+      "yaml": "1.5e",
+      "kind": "text",
+      "text": "1.5e"
+    },
+    {
+      "yaml": ".",
+      "kind": "text",
+      "text": "."
+    },
+    {
+      "yaml": "..",
+      "kind": "text",
+      "text": ".."
+    },
+    {
+      "yaml": "-.",
+      "kind": "text",
+      "text": "-."
+    },
+    {
+      "yaml": "1.2.3",
+      "kind": "text",
+      "text": "1.2.3"
+    },
+    {
+      "yaml": "12345678901234567.0",
+      "kind": "float",
+      "text": "1.2345678901234568e+16"
+    },
+    {
+      "yaml": "1e16",
+      "kind": "float",
+      "text": "1e+16"
+    },
+    {
+      "yaml": "1.0e+16",
+      "kind": "float",
+      "text": "1e+16"
+    },
+    {
+      "yaml": "0.1e+1",
+      "kind": "float",
+      "text": "1.0"
+    },
+    {
+      "yaml": "123456789012345680000.0",
+      "kind": "float",
+      "text": "1.2345678901234568e+20"
+    },
+    {
+      "yaml": "1.0e-5",
+      "kind": "float",
+      "text": "1e-05"
+    },
+    {
+      "yaml": "1.0e-7",
+      "kind": "float",
+      "text": "1e-07"
+    },
+    {
+      "yaml": "4.0e+15",
+      "kind": "float",
+      "text": "4000000000000000.0"
+    },
+    {
+      "yaml": "1.0e+15",
+      "kind": "float",
+      "text": "1000000000000000.0"
+    },
+    {
+      "yaml": "9007199254740993.0",
+      "kind": "float",
+      "text": "9007199254740992.0"
+    },
+    {
+      "yaml": "2026-11-30",
+      "kind": "text",
+      "text": "2026-11-30"
+    },
+    {
+      "yaml": "2026-11-30T10:00:00Z",
+      "kind": "text",
+      "text": "2026-11-30T10:00:00Z"
+    },
+    {
+      "yaml": "2026-11-30 10:00:00",
+      "kind": "text",
+      "text": "2026-11-30 10:00:00"
+    },
+    {
+      "yaml": "2026-11-30T10:00:00+08:00",
+      "kind": "text",
+      "text": "2026-11-30T10:00:00+08:00"
+    },
+    {
+      "yaml": "2026-11-30t10:00:00.5Z",
+      "kind": "text",
+      "text": "2026-11-30t10:00:00.5Z"
+    },
+    {
+      "yaml": "2026-1-1",
+      "kind": "text",
+      "text": "2026-1-1"
+    },
+    {
+      "yaml": "2026-13-45",
+      "kind": "text",
+      "text": "2026-13-45"
+    },
+    {
+      "yaml": "2026-11-30T10:00:00",
+      "kind": "text",
+      "text": "2026-11-30T10:00:00"
+    },
+    {
+      "yaml": "2026-11-30 10:00:00 +8",
+      "kind": "text",
+      "text": "2026-11-30 10:00:00 +8"
+    },
+    {
+      "yaml": "2026-11-30T10:00:00.123456789Z",
+      "kind": "text",
+      "text": "2026-11-30T10:00:00.123456789Z"
+    },
+    {
+      "yaml": "2026-02-30",
+      "kind": "text",
+      "text": "2026-02-30"
+    },
+    {
+      "yaml": "10:00:00",
+      "kind": "text",
+      "text": "10:00:00"
+    },
+    {
+      "yaml": "2026-11",
+      "kind": "text",
+      "text": "2026-11"
+    },
+    {
+      "yaml": "20261130",
+      "kind": "integer",
+      "text": "20261130"
+    },
+    {
+      "yaml": "'yes'",
+      "kind": "text",
+      "text": "yes"
+    },
+    {
+      "yaml": "\"yes\"",
+      "kind": "text",
+      "text": "yes"
+    },
+    {
+      "yaml": "'true'",
+      "kind": "text",
+      "text": "true"
+    },
+    {
+      "yaml": "\"16000\"",
+      "kind": "text",
+      "text": "16000"
+    },
+    {
+      "yaml": "'1e3'",
+      "kind": "text",
+      "text": "1e3"
+    },
+    {
+      "yaml": "\"\"",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": "''",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": "'it''s'",
+      "kind": "text",
+      "text": "it's"
+    },
+    {
+      "yaml": "\"tab\\t\"",
+      "kind": "text",
+      "text": "tab\t"
+    },
+    {
+      "yaml": "\"\\u00e9\"",
+      "kind": "text",
+      "text": "é"
+    },
+    {
+      "yaml": "' 5 '",
+      "kind": "text",
+      "text": " 5 "
+    },
+    {
+      "yaml": "\"010\"",
+      "kind": "text",
+      "text": "010"
+    },
+    {
+      "yaml": "'~'",
+      "kind": "text",
+      "text": "~"
+    },
+    {
+      "yaml": "'null'",
+      "kind": "text",
+      "text": "null"
+    },
+    {
+      "yaml": "'2026-11-30'",
+      "kind": "text",
+      "text": "2026-11-30"
+    },
+    {
+      "yaml": "hello",
+      "kind": "text",
+      "text": "hello"
+    },
+    {
+      "yaml": "hello world",
+      "kind": "text",
+      "text": "hello world"
+    },
+    {
+      "yaml": "12abc",
+      "kind": "text",
+      "text": "12abc"
+    },
+    {
+      "yaml": "1.5s",
+      "kind": "text",
+      "text": "1.5s"
+    },
+    {
+      "yaml": "30s",
+      "kind": "text",
+      "text": "30s"
+    },
+    {
+      "yaml": "1_0s",
+      "kind": "text",
+      "text": "1_0s"
+    },
+    {
+      "yaml": "é",
+      "kind": "text",
+      "text": "é"
+    },
+    {
+      "yaml": "a: b",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "a:b",
+      "kind": "text",
+      "text": "a:b"
+    },
+    {
+      "yaml": "http://x:80/y",
+      "kind": "text",
+      "text": "http://x:80/y"
+    },
+    {
+      "yaml": "x # y",
+      "kind": "text",
+      "text": "x"
+    },
+    {
+      "yaml": "x#y",
+      "kind": "text",
+      "text": "x#y"
+    },
+    {
+      "yaml": "- x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "-x",
+      "kind": "text",
+      "text": "-x"
+    },
+    {
+      "yaml": "?x",
+      "kind": "text",
+      "text": "?x"
+    },
+    {
+      "yaml": ":x",
+      "kind": "text",
+      "text": ":x"
+    },
+    {
+      "yaml": "=",
+      "kind": "text",
+      "text": "="
+    },
+    {
+      "yaml": "<<",
+      "kind": "text",
+      "text": "<<"
+    },
+    {
+      "yaml": "*",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "&a x",
+      "kind": "text",
+      "text": "x"
+    },
+    {
+      "yaml": "!x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "%x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "@x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "`x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "|",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": ">",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": "a,b",
+      "kind": "text",
+      "text": "a,b"
+    },
+    {
+      "yaml": "1,000",
+      "kind": "text",
+      "text": "1,000"
+    },
+    {
+      "yaml": "$5",
+      "kind": "text",
+      "text": "$5"
+    },
+    {
+      "yaml": "true ",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": " true",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "TRUE.",
+      "kind": "text",
+      "text": "TRUE."
+    },
+    {
+      "yaml": "0xZZ",
+      "kind": "text",
+      "text": "0xZZ"
+    },
+    {
+      "yaml": "1-2",
+      "kind": "text",
+      "text": "1-2"
+    },
+    {
+      "yaml": "+",
+      "kind": "text",
+      "text": "+"
+    },
+    {
+      "yaml": "-",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "--",
+      "kind": "text",
+      "text": "--"
+    },
+    {
+      "yaml": "0.5s",
+      "kind": "text",
+      "text": "0.5s"
+    },
+    {
+      "yaml": "5 m",
+      "kind": "text",
+      "text": "5 m"
+    },
+    {
+      "yaml": "!!str 123",
+      "kind": "text",
+      "text": "123"
+    },
+    {
+      "yaml": "!!str yes",
+      "kind": "text",
+      "text": "yes"
+    },
+    {
+      "yaml": "!!int \"123\"",
+      "kind": "integer",
+      "text": "123"
+    },
+    {
+      "yaml": "!!int 1_0",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!float 1",
+      "kind": "float",
+      "text": "1.0"
+    },
+    {
+      "yaml": "!!float '1e3'",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "!!bool yes",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!bool \"true\"",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "!!null ''",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "!!binary aGVsbG8=",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!timestamp 2026-11-30",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!set {a, b}",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!omap [a: 1]",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!python/tuple [1]",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!custom x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "! 5",
+      "kind": "text",
+      "text": "5"
+    },
+    {
+      "yaml": "0o17",
+      "kind": "integer",
+      "text": "15"
+    },
+    {
+      "yaml": "0o",
+      "kind": "text",
+      "text": "0o"
+    },
+    {
+      "yaml": "0o8",
+      "kind": "text",
+      "text": "0o8"
+    },
+    {
+      "yaml": "0o1_0",
+      "kind": "text",
+      "text": "0o1_0"
+    },
+    {
+      "yaml": "+0o10",
+      "kind": "text",
+      "text": "+0o10"
+    },
+    {
+      "yaml": "-0o10",
+      "kind": "text",
+      "text": "-0o10"
+    },
+    {
+      "yaml": "0x1f",
+      "kind": "integer",
+      "text": "31"
+    },
+    {
+      "yaml": "0x1F",
+      "kind": "integer",
+      "text": "31"
+    },
+    {
+      "yaml": "+0x10",
+      "kind": "text",
+      "text": "+0x10"
+    },
+    {
+      "yaml": "0xG",
+      "kind": "text",
+      "text": "0xG"
+    },
+    {
+      "yaml": "00x10",
+      "kind": "text",
+      "text": "00x10"
+    },
+    {
+      "yaml": "0010",
+      "kind": "integer",
+      "text": "10"
+    },
+    {
+      "yaml": "-007",
+      "kind": "integer",
+      "text": "-7"
+    },
+    {
+      "yaml": "1e+",
+      "kind": "text",
+      "text": "1e+"
+    },
+    {
+      "yaml": "e3",
+      "kind": "text",
+      "text": "e3"
+    },
+    {
+      "yaml": ".e3",
+      "kind": "text",
+      "text": ".e3"
+    },
+    {
+      "yaml": "1.e-2",
+      "kind": "float",
+      "text": "0.01"
+    },
+    {
+      "yaml": "-1.",
+      "kind": "float",
+      "text": "-1.0"
+    },
+    {
+      "yaml": "+1.",
+      "kind": "float",
+      "text": "1.0"
+    },
+    {
+      "yaml": "--1",
+      "kind": "text",
+      "text": "--1"
+    },
+    {
+      "yaml": "+-1",
+      "kind": "text",
+      "text": "+-1"
+    },
+    {
+      "yaml": "1+",
+      "kind": "text",
+      "text": "1+"
+    },
+    {
+      "yaml": "1..0",
+      "kind": "text",
+      "text": "1..0"
+    },
+    {
+      "yaml": "1e3.0",
+      "kind": "text",
+      "text": "1e3.0"
+    },
+    {
+      "yaml": ".5.",
+      "kind": "text",
+      "text": ".5."
+    },
+    {
+      "yaml": "+.Inf",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": "-.INF",
+      "kind": "float",
+      "text": "-inf"
+    },
+    {
+      "yaml": "-.nan",
+      "kind": "text",
+      "text": "-.nan"
+    },
+    {
+      "yaml": "+.nan",
+      "kind": "text",
+      "text": "+.nan"
+    },
+    {
+      "yaml": ".Nan",
+      "kind": "text",
+      "text": ".Nan"
+    },
+    {
+      "yaml": ".iNF",
+      "kind": "text",
+      "text": ".iNF"
+    },
+    {
+      "yaml": ".infinity",
+      "kind": "text",
+      "text": ".infinity"
+    },
+    {
+      "yaml": "~~",
+      "kind": "text",
+      "text": "~~"
+    },
+    {
+      "yaml": "Null ",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "nUll",
+      "kind": "text",
+      "text": "nUll"
+    },
+    {
+      "yaml": "tRUE",
+      "kind": "text",
+      "text": "tRUE"
+    },
+    {
+      "yaml": "False.",
+      "kind": "text",
+      "text": "False."
+    },
+    {
+      "yaml": "0b0",
+      "kind": "text",
+      "text": "0b0"
+    },
+    {
+      "yaml": "1__0.5",
+      "kind": "text",
+      "text": "1__0.5"
+    },
+    {
+      "yaml": "12:30:45",
+      "kind": "text",
+      "text": "12:30:45"
+    },
+    {
+      "yaml": "0:30",
+      "kind": "text",
+      "text": "0:30"
+    },
+    {
+      "yaml": "<<:",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "= ",
+      "kind": "text",
+      "text": "="
+    },
+    {
+      "yaml": "2026-11-30 ",
+      "kind": "text",
+      "text": "2026-11-30"
+    },
+    {
+      "yaml": "!!str 010",
+      "kind": "text",
+      "text": "010"
+    },
+    {
+      "yaml": "!!str",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": "!!int 010",
+      "kind": "integer",
+      "text": "10"
+    },
+    {
+      "yaml": "!!int 0o10",
+      "kind": "integer",
+      "text": "8"
+    },
+    {
+      "yaml": "!!int 0x10",
+      "kind": "integer",
+      "text": "16"
+    },
+    {
+      "yaml": "!!int '0x1F'",
+      "kind": "integer",
+      "text": "31"
+    },
+    {
+      "yaml": "!!int +7",
+      "kind": "integer",
+      "text": "7"
+    },
+    {
+      "yaml": "!!int 1.0",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!int 1:30",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!int 0b11",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!int",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!float 1e3",
+      "kind": "float",
+      "text": "1000.0"
+    },
+    {
+      "yaml": "!!float .inf",
+      "kind": "float",
+      "text": "inf"
+    },
+    {
+      "yaml": "!!float -.INF",
+      "kind": "float",
+      "text": "-inf"
+    },
+    {
+      "yaml": "!!float .NaN",
+      "kind": "float",
+      "text": "nan"
+    },
+    {
+      "yaml": "!!float 0x10",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!float 1_0",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!float",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!bool True",
+      "kind": "boolean",
+      "text": "true"
+    },
+    {
+      "yaml": "!!bool FALSE",
+      "kind": "boolean",
+      "text": "false"
+    },
+    {
+      "yaml": "!!bool on",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!bool 1",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!bool",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!null",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "!!null ~",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "!!null Null",
+      "kind": "null",
+      "text": null
+    },
+    {
+      "yaml": "!!null x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!null 0",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "! true",
+      "kind": "text",
+      "text": "true"
+    },
+    {
+      "yaml": "! 010",
+      "kind": "text",
+      "text": "010"
+    },
+    {
+      "yaml": "! ~",
+      "kind": "text",
+      "text": "~"
+    },
+    {
+      "yaml": "!",
+      "kind": "text",
+      "text": ""
+    },
+    {
+      "yaml": "! 'x'",
+      "kind": "text",
+      "text": "x"
+    },
+    {
+      "yaml": "!!merge <<",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!value =",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!pairs [a: 1]",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!seq x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!map x",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!str [1]",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!!int [1]",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!<tag:yaml.org,2002:int> 7",
+      "kind": "integer",
+      "text": "7"
+    },
+    {
+      "yaml": "!<tag:yaml.org,2002:str> 7",
+      "kind": "text",
+      "text": "7"
+    },
+    {
+      "yaml": "!<tag:yaml.org,2002:float> 7",
+      "kind": "float",
+      "text": "7.0"
+    },
+    {
+      "yaml": "!<tag:example.com,2026:x> 7",
+      "kind": "error",
+      "text": null
+    },
+    {
+      "yaml": "!e!x 7",
+      "kind": "error",
+      "text": null
+    }
+  ],
+  "key_cases": [
+    {
+      "name": "a key YAML read as a boolean, a number or null is the text of that value; a key written yes, no, on or off, with an underscore or in base 60 is that text",
+      "yaml": "True: a\n~: c\n8080: d\n1.0: e\n0x10: f\n010: o\n0o10: p\n1_0: q\n1:30: r\non: l\n\"quoted\": g\nplain.key: h\nFALSE:\n  true: b\noff:\n  yes: m\n  No: n\nnested:\n  1e3: i\n  2026-11-30: j\n  12345678901234567890: k\n  .inf: s\n",
+      "expect": {
+        "false.true": "b",
+        "off.yes": "m",
+        "off.No": "n",
+        "nested.1000.0": "i",
+        "nested.2026-11-30": "j",
+        "nested.12345678901234567890": "k",
+        "nested.inf": "s",
+        "true": "a",
+        "null": "c",
+        "8080": "d",
+        "1.0": "e",
+        "16": "f",
+        "10": "o",
+        "8": "p",
+        "1_0": "q",
+        "1:30": "r",
+        "on": "l",
+        "quoted": "g",
+        "plain.key": "h"
+      }
+    },
+    {
+      "name": "a document that is not a mapping has no keys - a list",
+      "yaml": "- a\n- b\n",
+      "expect": {}
+    },
+    {
+      "name": "a document that is not a mapping has no keys - a lone scalar",
+      "yaml": "hello\n",
+      "expect": {}
+    },
+    {
+      "name": "a document that is not a mapping has no keys - an empty file",
+      "yaml": "",
+      "expect": {}
+    },
+    {
+      "name": "a later key of a name replaces an earlier one",
+      "yaml": "a: 1\nb: 2\na: 3\n",
+      "expect": {
+        "a": "3",
+        "b": "2"
+      }
+    },
+    {
+      "name": "two spellings of one number are one key: the later one stands",
+      "yaml": "8: a\n0o10: b\n0x8: c\n",
+      "expect": {
+        "8": "c"
+      }
+    },
+    {
+      "name": "a tab is read as two spaces, as the Java engine reads a file: after a colon, as indentation",
+      "yaml": "a:\t1\nb:\n\tc: True\n\td:\n\t\te: 2.0\n",
+      "expect": {
+        "a": "1",
+        "b.c": "true",
+        "b.d.e": "2.0"
+      }
+    },
+    {
+      "name": "the core schema has no merge key: << is a key like any other, and an alias is read as YAML reads it",
+      "yaml": "base: &base\n  x: 1\n  y: 2.5\nderived:\n  <<: *base\n  y: 3\ncopy: *base\n",
+      "expect": {
+        "base.x": "1",
+        "base.y": "2.5",
+        "derived.<<.x": "1",
+        "derived.<<.y": "2.5",
+        "derived.x": null,
+        "derived.y": "3",
+        "copy.x": "1",
+        "copy.y": "2.5"
+      }
+    },
+    {
+      "name": "a %YAML 1.1 directive does not bring the older reading back",
+      "yaml": "%YAML 1.1\n---\na: yes\nb: 010\nc: 1_0\nd: 1:30\n",
+      "expect": {
+        "a": "yes",
+        "b": "10",
+        "c": "1_0",
+        "d": "1:30"
+      }
+    },
+    {
+      "name": "a key named as something every object carries is a key like any other",
+      "yaml": "__proto__:\n  x: 1\nconstructor: 2\ntoString: 3\n",
+      "expect": {
+        "__proto__.x": "1",
+        "constructor": "2",
+        "toString": "3"
+      }
+    }
+  ],
+  "reference_cases": [
+    {
+      "name": "a reference sees the override of the key it names",
+      "file": "flag: false\nuses: ${flag:off}\ninside: 'is ${flag}'\n",
+      "overrides": {
+        "flag": "true"
+      },
+      "expect": {
+        "flag": "true",
+        "uses": "true",
+        "inside": "is true"
+      },
+      "kinds": {
+        "uses": "text"
+      }
+    },
+    {
+      "name": "without an override, the file's value - as the value it is when the reference is the whole value",
+      "file": "flag: false\nuses: ${flag:off}\ninside: 'is ${flag}'\n",
+      "expect": {
+        "flag": "false",
+        "uses": "false",
+        "inside": "is false"
+      },
+      "kinds": {
+        "uses": "boolean"
+      }
+    },
+    {
+      "name": "an override names a key the file does not carry",
+      "file": "uses: ${only:none}\ninside: 'x-${only}'\n",
+      "overrides": {
+        "only": "o"
+      },
+      "expect": {
+        "uses": "o",
+        "inside": "x-o"
+      }
+    },
+    {
+      "name": "the environment variable wins over the override and the file",
+      "file": "MERCURY_VECTOR_NAME: file\nuses: ${MERCURY_VECTOR_NAME:none}\n",
+      "overrides": {
+        "MERCURY_VECTOR_NAME": "override"
+      },
+      "env": {
+        "MERCURY_VECTOR_NAME": "environment"
+      },
+      "expect": {
+        "uses": "environment",
+        "MERCURY_VECTOR_NAME": "override"
+      }
+    },
+    {
+      "name": "the default when nothing carries the name; no value without a default",
+      "file": "uses: ${MERCURY_VECTOR_ABSENT:fallback}\nbare: ${MERCURY_VECTOR_ABSENT}\ninside: 'x-${MERCURY_VECTOR_ABSENT}-y'\ncolon: ${MERCURY_VECTOR_ABSENT:a:b}\n",
+      "unset": [
+        "MERCURY_VECTOR_ABSENT"
+      ],
+      "expect": {
+        "uses": "fallback",
+        "bare": null,
+        "inside": "x--y",
+        "colon": "a:b"
+      }
+    },
+    {
+      "name": "an override's own references are resolved, through the override of another key too",
+      "file": "b: 5\nuses: ${a}\n",
+      "overrides": {
+        "a": "${b}-${c:none}",
+        "c": "see"
+      },
+      "expect": {
+        "a": "5-see",
+        "uses": "5-see"
+      }
+    },
+    {
+      "name": "a referenced value inside a longer text is the text it reads as: a boolean, a float, a large integer",
+      "file": "flag: TRUE\nrate: 1.0\nbig: 12345678901234567890\nsmall: 1e-05\ninside: '${flag}/${rate}/${big}/${small}'\nwhole: ${rate}\n",
+      "expect": {
+        "inside": "true/1.0/12345678901234567890/1e-05",
+        "whole": "1.0"
+      },
+      "kinds": {
+        "whole": "float"
+      }
+    },
+    {
+      "name": "two keys that refer to each other: each ends at the other's default",
+      "file": "a: ${b:1}\nb: ${a:2}\n",
+      "expect": {
+        "a": "2",
+        "b": "1"
+      }
+    },
+    {
+      "name": "a key that refers to itself has no value there: the default, or nothing",
+      "file": "a: ${a}\nb: ${b:d}\nc: 'x-${c}-y'\n",
+      "expect": {
+        "a": null,
+        "b": "d",
+        "c": "x--y"
+      }
+    },
+    {
+      "name": "an override that refers to its own key takes its default, not the file's value",
+      "file": "port: 9000\n",
+      "overrides": {
+        "port": "${port:8080}"
+      },
+      "expect": {
+        "port": "8080"
+      }
+    },
+    {
+      "name": "a name every object carries is no environment variable and no key",
+      "file": "a: ${constructor:none}\nb: ${toString}\nc: ${__proto__:d}\nd: ${hasOwnProperty:e}\ne: 'x-${valueOf}-y'\n",
+      "unset": [
+        "constructor",
+        "toString",
+        "__proto__",
+        "hasOwnProperty",
+        "valueOf"
+      ],
+      "expect": {
+        "a": "none",
+        "b": null,
+        "c": "d",
+        "d": "e",
+        "e": "x--y"
+      }
+    },
+    {
+      "name": "a value its references leave empty is no value - the idiom for an optional setting - and an empty text written as one stays one",
+      "file": "effort: '${MERCURY_VECTOR_ABSENT:}'\nbare: ${MERCURY_VECTOR_ABSENT:}\ntwo: '${MERCURY_VECTOR_ABSENT:}${MERCURY_VECTOR_ABSENT:}'\nliteral: ''\naround: 'x${MERCURY_VECTOR_ABSENT:}'\n",
+      "unset": [
+        "MERCURY_VECTOR_ABSENT"
+      ],
+      "expect": {
+        "effort": null,
+        "bare": null,
+        "two": null,
+        "literal": "",
+        "around": "x"
+      }
+    },
+    {
+      "name": "a key its references leave empty reads as its default; an empty text written as one does not",
+      "file": "effort: '${MERCURY_VECTOR_ABSENT:}'\ntwo: '${MERCURY_VECTOR_ABSENT:}${MERCURY_VECTOR_ABSENT:}'\nliteral: ''\n",
+      "unset": [
+        "MERCURY_VECTOR_ABSENT"
+      ],
+      "defaults": {
+        "effort": "medium",
+        "two": "dflt",
+        "literal": "dflt"
+      },
+      "expect": {
+        "effort": "medium",
+        "two": "dflt",
+        "literal": ""
+      }
+    },
+    {
+      "name": "a reference to a key its references leave empty takes its own default, else nothing",
+      "file": "inner: '${MERCURY_VECTOR_ABSENT:}'\nunset: ${MERCURY_VECTOR_ABSENT}\nuses: ${inner:fallback}\nbare: ${inner}\ninside: 'x-${inner}-y'\nthrough: ${unset:other}\n",
+      "unset": [
+        "MERCURY_VECTOR_ABSENT"
+      ],
+      "expect": {
+        "inner": null,
+        "uses": "fallback",
+        "bare": null,
+        "inside": "x--y",
+        "through": "other"
+      }
+    },
+    {
+      "name": "an environment variable that is set and empty leaves the value empty: no value, and the reference's own default is not taken",
+      "file": "uses: ${MERCURY_VECTOR_NAME:fallback}\ninside: 'x-${MERCURY_VECTOR_NAME:fallback}'\n",
+      "env": {
+        "MERCURY_VECTOR_NAME": ""
+      },
+      "defaults": {
+        "uses": "dflt",
+        "inside": "dflt"
+      },
+      "expect": {
+        "uses": "dflt",
+        "inside": "x-"
+      }
+    },
+    {
+      "name": "an override its references leave empty is no value either, and does not uncover the file's",
+      "file": "a: text\n",
+      "overrides": {
+        "a": "${MERCURY_VECTOR_ABSENT:}"
+      },
+      "unset": [
+        "MERCURY_VECTOR_ABSENT"
+      ],
+      "defaults": {
+        "a": "dflt"
+      },
+      "expect": {
+        "a": "dflt"
+      }
+    }
+  ],
+  "default_cases": [
+    {
+      "name": "a key written without a value reads as a key that is not there: its default",
+      "file": "a:\nb: ~\nc: null\nd: ''\ne: text\n",
+      "defaults": {
+        "a": "dflt",
+        "b": "dflt",
+        "c": "dflt",
+        "d": "dflt",
+        "e": "dflt",
+        "f": "dflt"
+      },
+      "expect": {
+        "a": "dflt",
+        "b": "dflt",
+        "c": "dflt",
+        "d": "",
+        "e": "text",
+        "f": "dflt"
+      }
+    },
+    {
+      "name": "a reference to a key without a value takes its own default, else the default of the key that holds it",
+      "file": "empty:\nuses: ${empty:fallback}\nbare: ${empty}\ninside: 'x-${empty}-y'\n",
+      "defaults": {
+        "uses": "dflt",
+        "bare": "dflt",
+        "inside": "dflt"
+      },
+      "expect": {
+        "uses": "fallback",
+        "bare": "dflt",
+        "inside": "x--y"
+      }
+    },
+    {
+      "name": "an override with an empty value is an empty text, not the default",
+      "file": "a: text\n",
+      "overrides": {
+        "a": ""
+      },
+      "defaults": {
+        "a": "dflt"
+      },
+      "expect": {
+        "a": ""
+      }
+    }
+  ],
+  "whole_number_cases": [
+    {
+      "value": 0,
+      "number": 0
+    },
+    {
+      "value": 1,
+      "number": 1
+    },
+    {
+      "value": 16000,
+      "number": 16000
+    },
+    {
+      "value": 16000.0,
+      "number": 16000
+    },
+    {
+      "value": 1000.0,
+      "number": 1000
+    },
+    {
+      "value": "16000",
+      "number": 16000
+    },
+    {
+      "value": " 16000 ",
+      "number": 16000
+    },
+    {
+      "value": "\t16000　",
+      "number": 16000
+    },
+    {
+      "value": "  7  ",
+      "number": 7
+    },
+    {
+      "value": "007",
+      "number": 7
+    },
+    {
+      "value": "0",
+      "number": 0
+    },
+    {
+      "value": 9007199254740991,
+      "number": 9007199254740991
+    },
+    {
+      "value": "9007199254740991",
+      "number": 9007199254740991
+    },
+    {
+      "value": "0000000000000000000000009007199254740991",
+      "number": 9007199254740991
+    },
+    {
+      "value": 9007199254740992,
+      "number": null
+    },
+    {
+      "value": "9007199254740992",
+      "number": null
+    },
+    {
+      "value": "1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "number": null
+    },
+    {
+      "value": 1.5,
+      "number": null
+    },
+    {
+      "value": -5,
+      "number": null
+    },
+    {
+      "value": -0.0,
+      "number": 0
+    },
+    {
+      "value": true,
+      "number": null
+    },
+    {
+      "value": false,
+      "number": null
+    },
+    {
+      "value": null,
+      "number": null
+    },
+    {
+      "value": "",
+      "number": null
+    },
+    {
+      "value": " ",
+      "number": null
+    },
+    {
+      "value": "12 000",
+      "number": null
+    },
+    {
+      "value": "16_000",
+      "number": null
+    },
+    {
+      "value": "+5",
+      "number": null
+    },
+    {
+      "value": "-5",
+      "number": null
+    },
+    {
+      "value": "1e3",
+      "number": null
+    },
+    {
+      "value": "16000.0",
+      "number": null
+    },
+    {
+      "value": "0x10",
+      "number": null
+    },
+    {
+      "value": "12abc",
+      "number": null
+    },
+    {
+      "value": "٣",
+      "number": null
+    },
+    {
+      "value": "１２",
+      "number": null
+    },
+    {
+      "value": "16000",
+      "number": null
+    },
+    {
+      "value": "﻿16000",
+      "number": null
+    },
+    {
+      "value": "16000\u001c",
+      "number": null
+    },
+    {
+      "value": [
+        1
+      ],
+      "number": null
+    },
+    {
+      "value": {
+        "a": 1
+      },
+      "number": null
+    }
+  ],
+  "duration_cases": [
+    {
+      "value": "30s",
+      "ms": 30000
+    },
+    {
+      "value": "2m",
+      "ms": 120000
+    },
+    {
+      "value": "1500ms",
+      "ms": 1500
+    },
+    {
+      "value": "1h",
+      "ms": 3600000
+    },
+    {
+      "value": "2d",
+      "ms": 172800000
+    },
+    {
+      "value": 30,
+      "ms": 30000
+    },
+    {
+      "value": 30.0,
+      "ms": 30000
+    },
+    {
+      "value": "30",
+      "ms": 30000
+    },
+    {
+      "value": "0",
+      "ms": 0
+    },
+    {
+      "value": "0ms",
+      "ms": 0
+    },
+    {
+      "value": 0,
+      "ms": 0
+    },
+    {
+      "value": " 5s ",
+      "ms": 5000
+    },
+    {
+      "value": "9007199254740991ms",
+      "ms": 9007199254740991
+    },
+    {
+      "value": "9007199254740s",
+      "ms": 9007199254740000
+    },
+    {
+      "value": "9007199254741s",
+      "ms": null
+    },
+    {
+      "value": "9007199254740991s",
+      "ms": null
+    },
+    {
+      "value": "5 s",
+      "ms": null
+    },
+    {
+      "value": "5S",
+      "ms": null
+    },
+    {
+      "value": "5sec",
+      "ms": null
+    },
+    {
+      "value": "5 ms",
+      "ms": null
+    },
+    {
+      "value": "1_0s",
+      "ms": null
+    },
+    {
+      "value": "٣s",
+      "ms": null
+    },
+    {
+      "value": "1.5s",
+      "ms": null
+    },
+    {
+      "value": "0.5s",
+      "ms": null
+    },
+    {
+      "value": 1.5,
+      "ms": null
+    },
+    {
+      "value": "1e3",
+      "ms": null
+    },
+    {
+      "value": "1e3ms",
+      "ms": null
+    },
+    {
+      "value": "-5s",
+      "ms": null
+    },
+    {
+      "value": "+5s",
+      "ms": null
+    },
+    {
+      "value": -1,
+      "ms": null
+    },
+    {
+      "value": "s",
+      "ms": null
+    },
+    {
+      "value": "ms",
+      "ms": null
+    },
+    {
+      "value": "",
+      "ms": null
+    },
+    {
+      "value": true,
+      "ms": null
+    },
+    {
+      "value": null,
+      "ms": null
+    },
+    {
+      "value": "12abc",
+      "ms": null
+    }
+  ],
+  "switch_cases": [
+    {
+      "value": true,
+      "default": false,
+      "switch": true
+    },
+    {
+      "value": false,
+      "default": true,
+      "switch": false
+    },
+    {
+      "value": "true",
+      "default": false,
+      "switch": true
+    },
+    {
+      "value": "TRUE",
+      "default": false,
+      "switch": true
+    },
+    {
+      "value": "tRuE",
+      "default": false,
+      "switch": true
+    },
+    {
+      "value": "false",
+      "default": true,
+      "switch": false
+    },
+    {
+      "value": "False",
+      "default": true,
+      "switch": false
+    },
+    {
+      "value": null,
+      "default": false,
+      "switch": false
+    },
+    {
+      "value": null,
+      "default": true,
+      "switch": true
+    },
+    {
+      "value": "",
+      "default": false,
+      "switch": false
+    },
+    {
+      "value": "",
+      "default": true,
+      "switch": true
+    },
+    {
+      "value": "yes",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": "on",
+      "default": true,
+      "switch": null
+    },
+    {
+      "value": "no",
+      "default": true,
+      "switch": null
+    },
+    {
+      "value": "off",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": "1",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": 1,
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": 0,
+      "default": true,
+      "switch": null
+    },
+    {
+      "value": " true ",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": "true\n",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": "maybe",
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": [
+        true
+      ],
+      "default": false,
+      "switch": null
+    },
+    {
+      "value": {
+        "on": true
+      },
+      "default": false,
+      "switch": null
+    }
+  ]
+}

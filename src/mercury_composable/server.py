@@ -46,10 +46,10 @@ from typing import Any, NamedTuple
 
 from aiohttp import web
 
-from . import otel
+from . import log_context, otel
 from .actuator import Actuator, app_origin
 from .bus import DeliveryTimeout, EventBus, round_trip_record
-from .config import app_config
+from .config import AppConfig, app_config, whole_number
 from .envelope import EventEnvelope, iso_utc
 from .event_stream import (
     DATA,
@@ -61,9 +61,16 @@ from .event_stream import (
     keep_alive_ms,
     stream_signal,
 )
+from .exceptions import AppException
 from .log import get_logger
 from .registry import FunctionRegistry, ServiceDef, default_registry
-from .rest_automation import MAX_BODY_BYTES, RestAutomation, body_too_large
+from .rest_automation import (
+    MAX_BODY_BYTES,
+    SERIALIZER_ERRORS,
+    RestAutomation,
+    body_too_large,
+    unrendered,
+)
 from .static_content import StaticContent, resolve_folder
 from .trace import MY_CID_TAG, MY_CORRELATION_ID
 
@@ -73,6 +80,8 @@ X_ASYNC = "x-async"
 X_EVENT_API = "x-event-api"
 # the engines' reserved route name for the Event-over-HTTP ingress
 EVENT_API_SERVICE = "event.api.service"
+SERVER_PORT = "rest.server.port"
+DEFAULT_PORT = 8085
 # the edge's own service name and path in its round-trip record (the engines' REST edge)
 HTTP_REQUEST = "http.request"
 EDGE_PATH = "POST /api/event"
@@ -88,13 +97,34 @@ def _transport_error(status: int, message: str) -> web.Response:
     return web.Response(status=status, body=reply.to_bytes(), content_type=OCTET_STREAM)
 
 
-def _ttl(request: web.Request) -> int:
-    """The ``x-ttl`` header in milliseconds, floor 1000 - the bound on the handler's execution."""
+def _relay(route: str | None, reply: EventEnvelope) -> tuple[web.Response, int, str | None]:
+    """A single-shot reply as the HTTP 200 that carries its envelope, with the status and the
+    error for the edge's record. A reply the wire codec refuses - a type MsgPack does not hold - is
+    answered as any other reply that cannot be rendered: a 500, here an envelope as every
+    transport failure of this endpoint is."""
     try:
-        ttl = int(request.headers.get(X_TTL, "0") or 0)
-    except ValueError:
-        ttl = 0
-    return max(1000, ttl)
+        body = reply.to_bytes()
+    except SERIALIZER_ERRORS as e:
+        failure = unrendered(route, e)
+        return _transport_error(failure.status, failure.message), failure.status, failure.message
+    return web.Response(status=200, body=body, content_type=OCTET_STREAM), 200, None
+
+
+def _ttl(request: web.Request) -> int:
+    """The ``x-ttl`` header in milliseconds, floor 1000 - the bound on the handler's execution;
+    a value that is no whole number counts as none."""
+    return max(1000, whole_number(request.headers.get(X_TTL)) or 0)
+
+
+def server_port(config: AppConfig) -> int:
+    """The port ``rest.server.port`` names (8085 without one): a whole number up to 65535, 0 for
+    one the system picks. The Java engine starts no server for a value it cannot read, without a
+    word; here such a value stops the start, by name."""
+    value = config.get(SERVER_PORT)
+    port = whole_number(DEFAULT_PORT if value is None else value)
+    if port is None or port > 65535:
+        raise AppException(400, f"{SERVER_PORT} must be a port number from 0 to 65535")
+    return port
 
 
 def _caller_span(request: web.Request, event: EventEnvelope) -> str | None:
@@ -236,6 +266,10 @@ class EventApiServer:
         # REST automation (rest.automation=true): the routing table of rest.yaml, loaded at
         # construction so a misconfigured entry fails the start, never a request
         self.rest: RestAutomation | None = RestAutomation.load(app_config(), self)
+        # read here for the same reason: a keep-alive that is no duration stops the start, and so
+        # does a log context switch that is neither true nor false
+        keep_alive_ms()
+        log_context.enabled(app_config())
 
     async def handle_event(self, request: web.Request) -> web.StreamResponse:
         try:
@@ -302,10 +336,12 @@ class EventApiServer:
             return _transport_error(408, f"Timeout for {ttl} ms")
         log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
                  event.to, reply.get_status(), reply.exec_time, event.trace_id)
+        response, status, error = _relay(event.to, reply)
         if edge:
+            # the function answered - its own record stands whatever becomes of the reply
             edge.record_function(event.sender, reply, dispatched, started)
-            edge.record_edge(200)
-        return web.Response(status=200, body=reply.to_bytes(), content_type=OCTET_STREAM)
+            edge.record_edge(status, error)
+        return response
 
     @staticmethod
     def _refuse(edge: _Edge | None, status: int, message: str) -> web.Response:
@@ -342,16 +378,24 @@ class EventApiServer:
                 # error contract for an uncaught interceptor exception)
                 log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
                          event.to, first.get_status(), first.exec_time, event.trace_id)
+                response, status, error = _relay(event.to, first)
                 if edge:
-                    edge.record_edge(200)
-                return web.Response(status=200, body=first.to_bytes(),
-                                    content_type=OCTET_STREAM)
+                    edge.record_edge(status, error)
+                return response
             if not capable:
                 # a streaming reply cannot ride a single-shot response
                 if edge:
                     edge.record_edge(406, STREAM_CALLER_REQUIRED)
                 return _transport_error(406, STREAM_CALLER_REQUIRED)
-            response, status = await self._stream_response(request, queue, first, marker, ttl)
+            try:
+                head = envelope_frame(first)
+            except SERIALIZER_ERRORS as e:
+                # a head the wire codec refuses, before anything is sent: the single-shot answer
+                failure = unrendered(event.to, e)
+                if edge:
+                    edge.record_edge(failure.status, failure.message)
+                return _transport_error(failure.status, failure.message)
+            response, status = await self._stream_response(request, queue, first, head, marker, ttl)
             if edge:
                 # the engines' edge: a stream failing in-band after its head reports
                 # the failure's own status
@@ -362,28 +406,28 @@ class EventApiServer:
 
     async def _stream_response(self, request: web.Request,
                                queue: asyncio.Queue[EventEnvelope],
-                               first: EventEnvelope, first_marker: str,
+                               first: EventEnvelope, head: bytes, first_marker: str,
                                ttl: int) -> tuple[web.StreamResponse, int]:
-        """Render the envelope-mode SSE dialect: envelope frames for the head,
-        the terminals and non-text segments; raw frames for plain text. The
-        x-ttl allowance (overridable by the producer's head control, in
-        seconds) is the per-segment idle; expiry fails the stream in-band with
-        the standard 408 error body. Keep-alive comments ride while the
-        producer is quiet (event.stream.keep.alive, the engines' key)."""
+        """Render the envelope-mode SSE dialect: envelope frames for the head
+        (``head``, the first envelope's frame), the terminals and non-text
+        segments; raw frames for plain text. The x-ttl allowance (overridable
+        by the producer's head control, a whole number of seconds) is the
+        per-segment idle; expiry fails the stream in-band with the standard
+        408 error body. Keep-alive comments ride while the producer is quiet
+        (event.stream.keep.alive, the engines' key)."""
         idle_ms = ttl
         for key, value in first.headers.items():
             if key.lower() == X_TTL:
-                with contextlib.suppress(ValueError):
-                    seconds = int(str(value).strip())
-                    if seconds > 0:
-                        idle_ms = seconds * 1000
+                seconds = whole_number(value)
+                if seconds:
+                    idle_ms = seconds * 1000
         response = web.StreamResponse(status=first.get_status())
         response.headers["content-type"] = TEXT_EVENT_STREAM
         response.headers.setdefault("cache-control", "no-cache")
         await response.prepare(request)
         status = first.get_status()
         try:
-            await response.write(envelope_frame(first))
+            await response.write(head)
             if first_marker == DATA:
                 status = await self._stream_segments(response, queue, idle_ms)
         except ConnectionError:
@@ -406,7 +450,14 @@ class EventApiServer:
                 frame = envelope_frame(exception_envelope(408, f"Timeout for {seconds} seconds"))
                 await response.write(frame)
                 return 408
-            segment = _classify_segment(event)
+            try:
+                segment = _classify_segment(event)
+            except SERIALIZER_ERRORS as e:
+                # a segment the wire codec refuses fails the stream in band, as an exception does
+                failure = unrendered(event.sender, e)
+                frame = envelope_frame(exception_envelope(failure.status, failure.message))
+                await response.write(frame)
+                return failure.status
             if segment.warn:
                 log.warning("Dropping event - invalid %s signal", "x-event-stream")
             data, status = segment.frame, segment.status
@@ -550,7 +601,7 @@ class Platform:
     def run(self, port: int | None = None, host: str = "127.0.0.1") -> None:
         config = app_config()
         app_name = config.get_property("application.name", "application")
-        actual_port = int(port if port is not None else config.get("rest.server.port", 8085))
+        actual_port = port if port is not None else server_port(config)
         app = self.create_app()
         for route, service in sorted(self.registry.routes().items()):
             visibility = "PRIVATE" if service.private else "PUBLIC"

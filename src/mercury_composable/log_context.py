@@ -14,7 +14,11 @@ The context template mirrors the engines' contract exactly:
   in the resources folder (next to application.yml), mapping each output key
   to a reserved ``$token`` - resolved live per log line - or a constant
   (a literal, or ``${ENV:default}`` resolved once at load).
-- ``app.log.context=false`` opts out.
+- ``app.log.context=false`` opts out; the switch is ``true`` or ``false``, and any
+  other value stops the start by name.
+- The template is read as every YAML file of the pack is (YAML 1.2.2's core
+  schema), and a constant that is not text is the text a setting reads: a
+  boolean ``true`` or ``false``, a float with its point.
 - The ``cid`` token is the BUSINESS correlation-id only (the engine-managed
   my_cid tag); an internal routing id under the ``cid`` label would mislead
   log aggregation.
@@ -29,10 +33,9 @@ import os
 import threading
 from typing import Any
 
-import yaml
-
-from .config import app_config
+from .config import AppConfig, app_config, load_yaml, property_text, switch_value
 from .envelope import iso_utc
+from .exceptions import AppException
 from .log import get_logger
 from .trace import RESERVED_CONTEXT_TOKENS, TraceInfo
 
@@ -57,7 +60,7 @@ def default_template() -> dict[str, Any] | None:
     """The built-in default template from the packaged default-log-context.yaml."""
     try:
         resource = importlib.resources.files("mercury_composable").joinpath(DEFAULT_FILE)
-        data = yaml.safe_load(resource.read_text(encoding="utf-8")) or {}
+        data = load_yaml(resource.read_text(encoding="utf-8")) or {}
     except OSError:
         return None
     return _context_section(data)
@@ -84,7 +87,10 @@ class LogContextConfig:
         self.tokens: dict[str, str] = {}
         self.constants: dict[str, Any] = {}
         for output_key, raw in (template or {}).items():
-            self._parse_entry(output_key, raw if isinstance(raw, str) else str(raw))
+            # an entry without a value is dropped, as the engines drop it; one that is not text
+            # is the text a setting reads, the same in both packs
+            if raw is not None:
+                self._parse_entry(output_key, raw if isinstance(raw, str) else property_text(raw))
         self.enabled = bool(self.tokens or self.constants)
 
     def _parse_entry(self, output_key: str, value: str) -> None:
@@ -124,12 +130,23 @@ _lock = threading.Lock()
 _instance: LogContextConfig | None = None
 
 
+def enabled(config: AppConfig) -> bool:
+    """``app.log.context`` is on unless it says ``false``: the boolean, or the text ``true`` or
+    ``false`` in any letter case; no value and an empty one are on, the engines' default. The Java
+    engine reads any other value as on without a word; here it stops the start, by name - the
+    host reads the switch when it is built."""
+    switch = switch_value(config.get(FEATURE_FLAG), True)
+    if switch is None:
+        raise AppException(400, f"{FEATURE_FLAG} must be true or false")
+    return switch
+
+
 def _load() -> tuple[LogContextConfig, str | None]:
     """Resolve the active template; returns (config, warning-or-None). Never
     logs itself - the caller emits the warning AFTER installing the config, so
     the log line (which renders through this feature) cannot re-enter."""
     config = app_config()
-    if (config.get_property(FEATURE_FLAG, "true") or "true").lower() == "false":
+    if not enabled(config):
         return LogContextConfig(None), None
     # an application override replaces the default entirely - it sits in the same
     # resources folder as application.yml (next to the application file, or beside
@@ -138,7 +155,7 @@ def _load() -> tuple[LogContextConfig, str | None]:
     candidate = os.path.join(folder, CONFIG_FILE) if folder else None
     if candidate and os.path.isfile(candidate):
         with open(candidate, "r", encoding="utf-8") as f:
-            section = _context_section(yaml.safe_load(f.read()) or {})
+            section = _context_section(load_yaml(f.read()) or {})
         if section is None:
             # the engines log a warning and disable; mirror the outcome
             return LogContextConfig(None), \

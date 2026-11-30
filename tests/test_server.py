@@ -1,23 +1,33 @@
 """Event API host tests: engine-mirrored semantics over real HTTP."""
 
 import asyncio
+import base64
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
+from typing import Any
 
 import aiohttp
 import msgpack
+import pytest
 import pytest_asyncio
+from aiohttp.test_utils import make_mocked_request
 
 from mercury_composable import (
+    AppConfig,
     AppException,
     Body,
     EventEnvelope,
+    EventStreamWriter,
     FunctionRegistry,
+    PostOffice,
     annotate_trace,
     get_trace,
 )
+from mercury_composable.event_stream import SseParser
+from mercury_composable.server import _ttl, server_port
 
 OCTET = "application/octet-stream"
+Serve = Callable[[FunctionRegistry], AbstractAsyncContextManager[str]]
 
 
 def build_registry() -> FunctionRegistry:
@@ -204,3 +214,163 @@ async def test_a_body_over_the_hosts_limit_is_a_transport_failure_413(server_url
         reply = EventEnvelope.from_bytes(await response.read())
     assert reply.get_status() == 413
     assert reply.body == "Request body exceeds 16777216 bytes"
+
+
+# ---- a reply the wire codec refuses ----
+
+UNRENDERABLE = "Reply cannot be rendered"
+TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+
+def unencodable_registry(datasets: list[dict[str, Any]]) -> FunctionRegistry:
+    """Functions whose reply holds a set - a type MsgPack does not hold - and the forwarder that
+    collects the trace records."""
+    registry = FunctionRegistry()
+
+    async def reply(_headers: dict[str, str], _body: Body):
+        return {"when": {1, 2}}
+
+    async def manual(_headers: dict[str, str], event: EventEnvelope):
+        registry.send_event(EventEnvelope(to=event.reply_to, body={"when": {1, 2}}))
+
+    async def head(_headers: dict[str, str], event: EventEnvelope):
+        out = EventStreamWriter.from_request(event, registry=registry)
+        out.first(200, "text/event-stream")
+        # the head carries the first segment's body: one the codec refuses, before anything is sent
+        out.write({"when": {1, 2}})
+
+    async def segment(_headers: dict[str, str], event: EventEnvelope):
+        out = EventStreamWriter.from_request(event, registry=registry)
+        out.first(200, "text/event-stream")
+        out.write("one")
+        out.write("two")
+        out.write({"when": {1, 2}})
+        out.write("four")
+        out.close()
+
+    async def forwarder(_headers: dict[str, str], body: Body):
+        trace = body.get("trace") if isinstance(body, dict) else None
+        if isinstance(trace, dict):
+            datasets.append(trace)
+
+    registry.register("unit.unencodable", reply)
+    registry.register("unit.unencodable.manual", manual, interceptor=True)
+    registry.register("unit.unencodable.head", head, interceptor=True)
+    registry.register("unit.unencodable.segment", segment, interceptor=True)
+    registry.register("distributed.trace.forwarder", forwarder, private=True)
+    return registry
+
+
+async def _records(datasets: list[dict[str, Any]], service: str) -> list[dict[str, Any]]:
+    """The trace records of a service, once the edge's own record - the last one written - is in."""
+    for _ in range(100):
+        if any(d["service"] == "http.request" for d in datasets):
+            return [d for d in datasets if d["service"] == service]
+        await asyncio.sleep(0.02)
+    raise AssertionError("the edge's record was not seen")
+
+
+def traced(route: str) -> EventEnvelope:
+    return EventEnvelope(to=route, body={}).set_trace(TRACE_ID, "TEST /unencodable")
+
+
+@pytest.mark.parametrize("route", ["unit.unencodable", "unit.unencodable.manual", "unit.unencodable.head"])
+async def test_a_reply_the_wire_codec_refuses_is_a_500_envelope_and_is_recorded(serve: Serve, route: str):
+    """An RPC reply, an interceptor's single-shot answer and a stream's head: a reply that cannot
+    travel is answered with one message, in an envelope as every transport failure is, and the
+    edge's record carries the status sent - never 200 over the web framework's own page."""
+    datasets: list[dict[str, Any]] = []
+    async with serve(unencodable_registry(datasets)) as base:
+        status, reply = await post_event(base, traced(route), extra={"accept": "text/event-stream"})
+        assert status == 500
+        assert reply.get_status() == 500
+        assert reply.body == UNRENDERABLE
+        edge = await _records(datasets, "http.request")
+        assert [d["status"] for d in edge] == [500]
+        assert edge[0]["success"] is False
+        assert edge[0]["exception"] == UNRENDERABLE
+        assert edge[0]["id"] == TRACE_ID
+
+
+async def test_the_function_of_an_unencodable_reply_keeps_its_own_record(serve: Serve):
+    datasets: list[dict[str, Any]] = []
+    async with serve(unencodable_registry(datasets)) as base:
+        status, _ = await post_event(base, traced("unit.unencodable"))
+        assert status == 500
+        await _records(datasets, "http.request")
+        # the function answered: its round trip is the record of a success
+        function = [d for d in datasets if d["service"] == "unit.unencodable"]
+        assert [d["status"] for d in function] == [200]
+        assert function[0]["success"] is True
+        assert "round_trip" in function[0]
+
+
+async def test_a_segment_the_wire_codec_refuses_fails_the_stream_in_band(serve: Serve):
+    datasets: list[dict[str, Any]] = []
+    async with serve(unencodable_registry(datasets)) as base:
+        headers = {"content-type": OCTET, "x-ttl": "10000", "accept": "text/event-stream"}
+        async with (
+            aiohttp.ClientSession() as session,
+            session.post(f"{base}/api/event", data=traced("unit.unencodable.segment").to_bytes(),
+                         headers=headers) as response,
+        ):
+            assert response.status == 200
+            frames = list(SseParser().feed(await response.read()))
+        # the head with the first segment, the segment before the fault, then the failure -
+        # nothing after it
+        assert [name for name, _ in frames] == ["envelope", None, "envelope"]
+        assert EventEnvelope.from_bytes(base64.b64decode(frames[0][1])).body == "one"
+        assert frames[1][1] == "two"
+        failure = EventEnvelope.from_bytes(base64.b64decode(frames[2][1]))
+        assert failure.get_status() == 500
+        assert failure.body == {"type": "error", "status": 500, "message": UNRENDERABLE}
+        edge = await _records(datasets, "http.request")
+        assert [d["status"] for d in edge] == [500]
+
+
+# ---- settings and headers read by the one rule for a number ----
+
+def test_the_port_is_a_whole_number_up_to_65535():
+    def port(value: Any) -> int:
+        config = AppConfig(argv=[], app_dir=None)
+        if value is not None:
+            config.set("rest.server.port", value)
+        return server_port(config)
+    assert port(None) == 8085
+    assert port(9000) == 9000
+    assert port("9000") == 9000
+    assert port(" 9000 ") == 9000
+    assert port(9000.0) == 9000
+    assert port(0) == 0
+    assert port(65535) == 65535
+    for value in ("80_85", "8085.0", "+8085", "0x1F95", "\u0668\u0660\u0668\u0665", "http", "", 8085.5,
+                  -1, 65536, True):
+        with pytest.raises(AppException) as raised:
+            port(value)
+        assert raised.value.message == "rest.server.port must be a port number from 0 to 65535", repr(value)
+
+
+async def test_a_time_to_live_longer_than_a_timer_of_the_twin_holds_waits_for_the_reply(server_url: str):
+    """3,000,000,000 ms is more than the 2,147,483,647 a timer of the Node.js twin holds: there
+    the wait is capped at that, here it is as long as asked - the reply arrives either way, and a
+    caller's header is never refused for its length."""
+    for ttl in ("2147483648", "3000000000", "9007199254740991"):
+        status, reply = await post_event(server_url, EventEnvelope(to="unit.echo", body={"a": 1}), ttl=ttl)
+        assert status == 200, ttl
+        assert reply.body["body"] == {"a": 1}, ttl
+    # and so does a remote call with a timeout of that length
+    async with PostOffice(endpoint=f"{server_url}/api/event") as po:
+        for timeout_ms in (3000000000, 5000000000):
+            reply = await po.request("unit.echo", body={"a": 2}, timeout_ms=timeout_ms)
+            assert reply.get_status() == 200, timeout_ms
+
+
+def test_the_x_ttl_of_an_event_is_a_whole_number_of_milliseconds():
+    def ttl(value: str | None) -> int:
+        headers = {} if value is None else {"x-ttl": value}
+        return _ttl(make_mocked_request("POST", "/api/event", headers=headers))
+    assert ttl("5000") == 5000
+    assert ttl(" 5000 ") == 5000
+    assert ttl("500") == 1000
+    for value in (None, "", "5_000", "+5000", "-5000", "5000.0", "5e3", "\u0665\u0660\u0660\u0660", "5000ms"):
+        assert ttl(value) == 1000, repr(value)

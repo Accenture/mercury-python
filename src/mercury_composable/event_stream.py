@@ -31,7 +31,7 @@ import asyncio
 import base64
 from typing import TYPE_CHECKING, Any
 
-from .config import app_config
+from .config import MAX_TIMER_MS, app_config, duration_ms
 from .envelope import EventEnvelope
 from .exceptions import AppException
 from .log import get_logger
@@ -53,6 +53,8 @@ EXCEPTION = "exception"
 ENVELOPE = "envelope"
 
 X_TTL = "x-ttl"
+# the engines' key of the keep-alive comment interval of a Server-Sent Events reply
+KEEP_ALIVE = "event.stream.keep.alive"
 TEXT_EVENT_STREAM = "text/event-stream"
 STREAM_CALLER_REQUIRED = "Streaming function requires a caller that accepts text/event-stream"
 
@@ -144,21 +146,18 @@ def data_frame(event: EventEnvelope, first_frame: bool) -> bytes:
 
 def keep_alive_ms() -> int:
     """SSE keep-alive comment interval in ms (``event.stream.keep.alive``,
-    default 30s; 0 disables - the engines' config key)."""
-    raw = str(app_config().get_property("event.stream.keep.alive", "30s") or "30s")
-    raw = raw.strip().lower()
-    if raw in ("0", "0s", "0ms", "0m"):
-        return 0
-    try:
-        if raw.endswith("ms"):
-            return int(raw[:-2])
-        if raw.endswith("s"):
-            return int(raw[:-1]) * 1000
-        if raw.endswith("m"):
-            return int(raw[:-1]) * 60_000
-        return int(raw) * 1000
-    except ValueError:
-        return 30_000
+    default 30s; 0 disables - the engines' config key): a whole number of
+    seconds, or such a number and, right after it, one of ``ms``, ``s``,
+    ``m``, ``h``, ``d``, up to the longest delay a timer of the Node.js twin
+    holds (2147483647 ms). The Java engine reads any other value as no
+    keep-alive at all, without a word; here it is refused by name - and the
+    host reads the setting when it starts, so a wrong one stops the start."""
+    value = app_config().get(KEEP_ALIVE)
+    ms = duration_ms("30s" if value is None else value)
+    if ms is None or ms > MAX_TIMER_MS:
+        raise AppException(400, f"{KEEP_ALIVE} must be a duration such as 30s, 2m or 500ms"
+                                " (seconds, ms, s, m, h, d), or 0 for none")
+    return ms
 
 
 class SseParser:

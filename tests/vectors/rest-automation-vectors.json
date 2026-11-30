@@ -1,11 +1,12 @@
 {
   "contract": "rest-automation",
-  "version": 3,
-  "description": "REST automation's shared vectors (RFC-0018 in mercury-composable): the pure half of the HTTP edge, run by mercury-python and mercury-nodejs against the same file. load_cases pin the rest.yaml parser - the entries, cors, headers and static-content blocks it accepts and the exact message of every refusal, the engines' messages plus the pack's own refusals of a flow binding, the HTTP relay and the A/B dual service; an upload entry is accepted and its files ride the request map (the engines' keys plus the bytes in contents, the pack's bounded form). A flag of an entry (tracing, stream, upload) is true or false as the Java engine reads it - the boolean, or the text in any letter case, which is what a ${NAME:default} reference resolves to; no value and an empty one are off; any other value is refused by name. timeout_cases pin the duration grammar and its clamp. match_cases pin the URL matching and its precedence over the 'basic' table (404 when no entry matches, 405 when the path matches under another method). header_transform_cases pin keep, drop and add. body_cases pin the request-body dispatch by content type, query_cases and cookie_cases the request parsing, negotiation_cases and stream_negotiation_cases the Accept rules, request_model_cases the AsyncHttpRequest map an edge builds and request_read_cases and upload_read_cases its accessors (file bytes travel as contents_base64 in this file), response_cases the mapping of a reply envelope to the status, header lines and body of the HTTP response, render_cases and stream_text_cases the payload rendering, error_body_cases the error shape. Header names are compared case-insensitively and header lines as a sorted list. No server is started by these cases; the edge is tested by each pack over HTTP.",
+  "version": 5,
+  "description": "REST automation's shared vectors (RFC-0018 in mercury-composable): the pure half of the HTTP edge, run by mercury-python and mercury-nodejs against the same file. load_cases pin the rest.yaml parser - the entries, cors, headers and static-content blocks it accepts and the exact message of every refusal, the engines' messages plus the pack's own refusals of a flow binding, the HTTP relay and the A/B dual service; an upload entry is accepted and its files ride the request map (the engines' keys plus the bytes in contents, the pack's bounded form). A flag of an entry (tracing, stream, upload) is true or false as the Java engine reads it - the boolean, or the text in any letter case, which is what a ${NAME:default} reference resolves to; no value and an empty one are off; any other value is refused by name. A rest.yaml is read as application.yml is, by the core schema of YAML 1.2.2: a boolean is true or false, also capitalized or in upper case - yes, no, on and off are text, so a flag written that way is refused - 1e3, 0x1E and 0o17 are numbers and 010 is ten, 1_0, 1:30 and 0b1010 are text, and a date is the text as written. timeout_cases pin an entry's timeout - a whole number of seconds or such a number and, right after it, one of ms, s, m, h, d, clamped to 1 s - 5 min - with ms null for a value that is no duration, which fails the load by name. match_cases pin the URL matching and its precedence over the 'basic' table (404 when no entry matches, 405 when the path matches under another method). header_transform_cases pin keep, drop and add. body_cases pin the request-body dispatch by content type, query_cases and cookie_cases the request parsing, negotiation_cases and stream_negotiation_cases the Accept rules, request_model_cases the AsyncHttpRequest map an edge builds and request_read_cases and upload_read_cases its accessors (file bytes travel as contents_base64 in this file), a name every object of the Node.js twin carries (__proto__, constructor, toString) being a name like any other in every map of a request and of a reply, upload_cases the pack's own reader of a multipart/form-data body - the files and the text fields it takes of a body (body as text, or body_base64 where it is not UTF-8) within a bound (16777216 when a case names none), a name or a filename in the extended form of RFC 5987 (name*, filename*) included, or the status and the message of its refusal - response_cases the mapping of a reply envelope to the status, header lines and body of the HTTP response, render_cases and stream_text_cases the payload rendering, error_body_cases the error shape. Header names are compared case-insensitively and header lines as a sorted list. No server is started by these cases; the edge is tested by each pack over HTTP.",
   "tables": {
     "basic": "rest:\n  - service: \"greeting.api\"\n    methods: ['GET']\n    url: \"/api/greeting/{user}\"\n    timeout: 10s\n    cors: cors_1\n    headers: header_1\n    tracing: true\n  - service: \"catch.all\"\n    methods: ['GET', 'POST']\n    url: \"/api/files/*\"\n  - service: \"exact.match\"\n    methods: ['GET']\n    url: \"/api/greeting/system\"\n  - service: \"version.ping\"\n    methods: ['GET']\n    url: \"/api/v*/ping\"\n  - service: \"mid.any\"\n    methods: ['GET']\n    url: \"/api/mid/*/end\"\n  - service: \"secure.api\"\n    methods: ['POST']\n    url: \"/api/secure\"\n    authentication: \"api.key.check\"\n    stream: true\n    trace.id.header: 'X-Legacy-Trace'\n    correlation.id.header: 'X-Legacy-Cid'\n    traceparent.header: 'X-Trace-Context'\ncors:\n  - id: cors_1\n    options:\n      - \"Access-Control-Allow-Origin: *\"\n      - \"Access-Control-Allow-Methods: GET, POST, OPTIONS\"\n    headers:\n      - \"Access-Control-Allow-Origin: *\"\nheaders:\n  - id: header_1\n    request:\n      drop: ['x-secret']\n    response:\n      add: [\"x-served-by: mercury\"]\nstatic-content:\n  no-cache-pages: [\"/\", \"/index.html\", \"/app/*\"]\n  filter:\n    path: [\"/\", \"/assets/*\", \"*.html\"]\n    exclusion: [\"*.css\"]\n    service: \"http.request.filter\"\n",
     "defaults": "rest:\n  - service: \"event.api.service\"\n    methods: ['POST']\n    url: \"/api/event\"\n    timeout: 60s\n    tracing: true\n  - service: \"info.actuator.service\"\n    methods: ['GET']\n    url: \"/info\"\n    timeout: 10s\n  - service: \"routes.actuator.service\"\n    methods: ['GET']\n    url: \"/info/routes\"\n    timeout: 10s\n  - service: \"env.actuator.service\"\n    methods: ['GET']\n    url: \"/env\"\n    timeout: 10s\n  - service: \"health.actuator.service\"\n    methods: ['GET']\n    url: \"/health\"\n    timeout: 30s\n  - service: \"liveness.actuator.service\"\n    methods: ['GET']\n    url: \"/livenessprobe\"\n    timeout: 10s\n",
-    "minimal": "rest:\n  - service: x.y\n    methods: ['get', 'Post']\n    url: /a\n"
+    "minimal": "rest:\n  - service: x.y\n    methods: ['get', 'Post']\n    url: /a\n",
+    "names": "rest:\n  - service: \"names.api\"\n    methods: ['GET']\n    url: \"/names/{__proto__}/{constructor}/{toString}\"\n"
   },
   "load_cases": [
     {
@@ -514,8 +515,8 @@
       }
     },
     {
-      "name": "the YAML 1.1 booleans turn a flag on and off: yes and on, no and off",
-      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: yes\n    stream: on\n    upload: Yes\n  - service: x.z\n    methods: ['POST']\n    url: /b\n    tracing: no\n    stream: off\n    upload: OFF\n",
+      "name": "a boolean is true or false, also capitalized or in upper case",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: True\n    stream: TRUE\n    upload: true\n  - service: x.z\n    methods: ['POST']\n    url: /b\n    tracing: False\n    stream: FALSE\n    upload: false\n",
       "routes": [
         {
           "service": "x.y",
@@ -559,6 +560,26 @@
         ],
         "filter": null
       }
+    },
+    {
+      "name": "yes is text, never a boolean - so a flag written that way is refused by name",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: yes\n",
+      "error": "rest[0] 'tracing' must be true or false"
+    },
+    {
+      "name": "on is text, never a boolean - so a flag written that way is refused by name",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    stream: on\n",
+      "error": "rest[0] 'stream' must be true or false"
+    },
+    {
+      "name": "no is text, in any letter case, never a boolean - so a flag written that way is refused by name",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    upload: No\n",
+      "error": "rest[0] 'upload' must be true or false"
+    },
+    {
+      "name": "off is text, in any letter case, never a boolean - so a flag written that way is refused by name",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: OFF\n",
+      "error": "rest[0] 'tracing' must be true or false"
     },
     {
       "name": "a flag with no value, or an empty one, is off",
@@ -621,12 +642,12 @@
       "error": "rest[0] 'tracing' must be true or false"
     },
     {
-      "name": "the letter y is text, as PyYAML and SnakeYAML read it, never a boolean - so it is refused",
+      "name": "the letter y is text, never a boolean - so it is refused",
       "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: y\n",
       "error": "rest[0] 'tracing' must be true or false"
     },
     {
-      "name": "the letter n is text, as PyYAML and SnakeYAML read it, never a boolean - so it is refused",
+      "name": "the letter n is text, never a boolean - so it is refused",
       "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    upload: n\n",
       "error": "rest[0] 'upload' must be true or false"
     },
@@ -644,6 +665,219 @@
       "name": "an unknown cors id is found before a flag at fault",
       "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: maybe\n    cors: nope\n",
       "error": "rest[0] unknown cors id 'nope'"
+    },
+    {
+      "name": "a timeout that is no duration is refused by name",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: soon\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a timeout that is no duration is refused by name - a reference that did not resolve",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: ${TIMEOUT}\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a timeout that is no duration is refused by name - text with an underscore between its digits",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: '1_0s'\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a timeout that is no duration is refused by name - a fraction",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: 1.5\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a timeout that is no duration is refused by name - a boolean",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: true\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "the index tells which entry's timeout is at fault",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: 10s\n  - service: x.z\n    methods: ['GET']\n    url: /b\n    timeout: 10 s\n",
+      "error": "rest[1] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "an unknown headers id is found before a timeout at fault",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: soon\n    headers: nope\n",
+      "error": "rest[0] unknown headers id 'nope'"
+    },
+    {
+      "name": "a timeout at fault is found before a flag at fault",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    tracing: maybe\n    timeout: soon\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a timeout with no value is the default; one with a unit the engines take is clamped as they clamp it",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout:\n  - service: x.z\n    methods: ['GET']\n    url: /b\n    timeout: 2h\n",
+      "routes": [
+        {
+          "service": "x.y",
+          "methods": [
+            "POST"
+          ],
+          "url": "/a",
+          "timeout_ms": 30000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        },
+        {
+          "service": "x.z",
+          "methods": [
+            "GET"
+          ],
+          "url": "/b",
+          "timeout_ms": 300000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        }
+      ],
+      "static": {
+        "no_cache_pages": [
+          "/",
+          "/index.html"
+        ],
+        "filter": null
+      }
+    },
+    {
+      "name": "the file is read by the core schema of YAML 1.2.2: 1e3 is a number, 0x1E is thirty, 0o17 is fifteen and 010 is ten",
+      "yaml": "rest:\n  - service: x.s0\n    methods: ['GET']\n    url: /n0\n    timeout: 1e3\n  - service: x.s1\n    methods: ['GET']\n    url: /n1\n    timeout: 0x1E\n  - service: x.s2\n    methods: ['GET']\n    url: /n2\n    timeout: 0o17\n  - service: x.s3\n    methods: ['GET']\n    url: /n3\n    timeout: 010\n",
+      "routes": [
+        {
+          "service": "x.s0",
+          "methods": [
+            "GET"
+          ],
+          "url": "/n0",
+          "timeout_ms": 300000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        },
+        {
+          "service": "x.s1",
+          "methods": [
+            "GET"
+          ],
+          "url": "/n1",
+          "timeout_ms": 30000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        },
+        {
+          "service": "x.s2",
+          "methods": [
+            "GET"
+          ],
+          "url": "/n2",
+          "timeout_ms": 15000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        },
+        {
+          "service": "x.s3",
+          "methods": [
+            "GET"
+          ],
+          "url": "/n3",
+          "timeout_ms": 10000,
+          "cors": null,
+          "headers": null,
+          "authentication": null,
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        }
+      ],
+      "static": {
+        "no_cache_pages": [
+          "/",
+          "/index.html"
+        ],
+        "filter": null
+      }
+    },
+    {
+      "name": "a number with an underscore between its digits is text in YAML 1.2.2, and no duration",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: 1_0\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a number in base 60 is text in YAML 1.2.2, and no duration",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: 1:30\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a number in base 2 is text in YAML 1.2.2, and no duration",
+      "yaml": "rest:\n  - service: x.y\n    methods: ['POST']\n    url: /a\n    timeout: 0b1010\n",
+      "error": "rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)"
+    },
+    {
+      "name": "a date is the text as written",
+      "yaml": "rest:\n  - service: 2026-11-30\n    methods: ['GET']\n    url: /a\n    authentication: 2026-11-30T10:00:00Z\n",
+      "routes": [
+        {
+          "service": "2026-11-30",
+          "methods": [
+            "GET"
+          ],
+          "url": "/a",
+          "timeout_ms": 30000,
+          "cors": null,
+          "headers": null,
+          "authentication": "2026-11-30T10:00:00Z",
+          "tracing": false,
+          "stream": false,
+          "upload": false,
+          "trace_id_header": null,
+          "correlation_id_header": null,
+          "traceparent_header": null
+        }
+      ],
+      "static": {
+        "no_cache_pages": [
+          "/",
+          "/index.html"
+        ],
+        "filter": null
+      }
     }
   ],
   "timeout_cases": [
@@ -668,12 +902,20 @@
       "ms": 1000
     },
     {
+      "value": "0",
+      "ms": 1000
+    },
+    {
       "value": "30m",
       "ms": 300000
     },
     {
-      "value": "garbage",
-      "ms": 30000
+      "value": "1h",
+      "ms": 300000
+    },
+    {
+      "value": "1d",
+      "ms": 300000
     },
     {
       "value": null,
@@ -684,16 +926,124 @@
       "ms": 10000
     },
     {
-      "value": " 5 s ",
+      "value": "30",
+      "ms": 30000
+    },
+    {
+      "value": 30.0,
+      "ms": 30000
+    },
+    {
+      "value": 1000.0,
+      "ms": 300000
+    },
+    {
+      "value": " 5s ",
       "ms": 5000
     },
     {
+      "value": "\t5s　",
+      "ms": 5000
+    },
+    {
+      "value": "9007199254740991ms",
+      "ms": 300000
+    },
+    {
+      "value": "garbage",
+      "ms": null
+    },
+    {
+      "value": "",
+      "ms": null
+    },
+    {
+      "value": " 5 s ",
+      "ms": null
+    },
+    {
+      "value": "5 s",
+      "ms": null
+    },
+    {
+      "value": "5S",
+      "ms": null
+    },
+    {
+      "value": "5sec",
+      "ms": null
+    },
+    {
       "value": "-5s",
-      "ms": 30000
+      "ms": null
+    },
+    {
+      "value": "+5s",
+      "ms": null
+    },
+    {
+      "value": -5,
+      "ms": null
+    },
+    {
+      "value": "1_0s",
+      "ms": null
+    },
+    {
+      "value": "٣s",
+      "ms": null
+    },
+    {
+      "value": "１０s",
+      "ms": null
+    },
+    {
+      "value": "1e3",
+      "ms": null
+    },
+    {
+      "value": "1.5s",
+      "ms": null
+    },
+    {
+      "value": 10.5,
+      "ms": null
+    },
+    {
+      "value": "5s",
+      "ms": null
+    },
+    {
+      "value": "﻿5s",
+      "ms": null
     },
     {
       "value": true,
-      "ms": 30000
+      "ms": null
+    },
+    {
+      "value": false,
+      "ms": null
+    },
+    {
+      "value": [
+        30
+      ],
+      "ms": null
+    },
+    {
+      "value": {
+        "seconds": 30
+      },
+      "ms": null
+    },
+    {
+      "value": 9007199254740992,
+      "ms": null
+    },
+    {
+      "value": "9007199254740991s",
+      "ms": null
     }
   ],
   "match_cases": [
@@ -801,6 +1151,18 @@
       "path": "/api/secure",
       "service": "secure.api",
       "params": {}
+    },
+    {
+      "table": "names",
+      "name": "a path parameter named as something every object of the Node.js twin carries is a parameter like any other",
+      "method": "GET",
+      "path": "/names/one/two/three",
+      "service": "names.api",
+      "params": {
+        "__proto__": "one",
+        "constructor": "two",
+        "toString": "three"
+      }
     }
   ],
   "header_transform_cases": [
@@ -886,6 +1248,53 @@
       },
       "expect": {
         "accept": "*/*"
+      }
+    },
+    {
+      "name": "a header named as something every object of the Node.js twin carries is dropped and added like any other",
+      "transform": {
+        "drop": [
+          "toString"
+        ],
+        "add": [
+          [
+            "valueOf",
+            "v"
+          ],
+          [
+            "__proto__",
+            "added"
+          ]
+        ]
+      },
+      "headers": {
+        "__proto__": "p",
+        "constructor": "c",
+        "tostring": "t"
+      },
+      "expect": {
+        "constructor": "c",
+        "valueOf": "v",
+        "__proto__": "added"
+      }
+    },
+    {
+      "name": "a header named as something every object of the Node.js twin carries is kept like any other",
+      "transform": {
+        "keep": [
+          "__PROTO__",
+          "Constructor"
+        ]
+      },
+      "headers": {
+        "__proto__": "p",
+        "constructor": "c",
+        "tostring": "t",
+        "x-noise": "1"
+      },
+      "expect": {
+        "__proto__": "p",
+        "constructor": "c"
       }
     }
   ],
@@ -989,6 +1398,33 @@
       "body": "{\"a\":1}",
       "kind": "bytes",
       "value": "{\"a\":1}"
+    },
+    {
+      "name": "a form field named as something every object of the Node.js twin carries is a field like any other",
+      "content_type": "application/x-www-form-urlencoded",
+      "body": "__proto__=p&constructor=c&toString=t&hasOwnProperty=h&valueOf=v&a=1",
+      "kind": "form",
+      "value": {
+        "__proto__": "p",
+        "constructor": "c",
+        "toString": "t",
+        "hasOwnProperty": "h",
+        "valueOf": "v",
+        "a": "1"
+      }
+    },
+    {
+      "name": "a JSON key named as something every object of the Node.js twin carries is a key like any other",
+      "content_type": "application/json",
+      "body": "{\"__proto__\": {\"x\": 1}, \"constructor\": \"c\", \"toString\": null}",
+      "kind": "value",
+      "value": {
+        "__proto__": {
+          "x": 1
+        },
+        "constructor": "c",
+        "toString": null
+      }
     }
   ],
   "query_cases": [
@@ -1041,6 +1477,31 @@
           "c"
         ]
       }
+    },
+    {
+      "query": "__proto__=p&constructor=c&toString=t&hasOwnProperty=h&valueOf=v&a=1",
+      "expect": {
+        "__proto__": "p",
+        "constructor": "c",
+        "toString": "t",
+        "hasOwnProperty": "h",
+        "valueOf": "v",
+        "a": "1"
+      }
+    },
+    {
+      "query": "constructor=c1&constructor=c2&__proto__=p1&__proto__=p2&__proto__=p3",
+      "expect": {
+        "constructor": [
+          "c1",
+          "c2"
+        ],
+        "__proto__": [
+          "p1",
+          "p2",
+          "p3"
+        ]
+      }
     }
   ],
   "cookie_cases": [
@@ -1067,6 +1528,17 @@
       "header": "a=b=c",
       "expect": {
         "a": "b=c"
+      }
+    },
+    {
+      "header": "__proto__=p; constructor=c; toString=t; hasOwnProperty=h; valueOf=v; a=1",
+      "expect": {
+        "__proto__": "p",
+        "constructor": "c",
+        "toString": "t",
+        "hasOwnProperty": "h",
+        "valueOf": "v",
+        "a": "1"
       }
     }
   ],
@@ -1290,6 +1762,95 @@
           "path": {}
         }
       }
+    },
+    {
+      "name": "a header, a path and a query parameter, a cookie and a session key named as something every object of the Node.js twin carries",
+      "build": {
+        "method": "GET",
+        "url": "/x",
+        "headers": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "path": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "query": {
+          "__proto__": "p",
+          "constructor": [
+            "c1",
+            "c2"
+          ],
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "cookies": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "session": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        }
+      },
+      "map": {
+        "method": "GET",
+        "url": "/x",
+        "headers": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "cookies": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "session": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "parameters": {
+          "query": {
+            "__proto__": "p",
+            "constructor": [
+              "c1",
+              "c2"
+            ],
+            "toString": "t",
+            "hasOwnProperty": "h",
+            "valueOf": "v"
+          },
+          "path": {
+            "__proto__": "p",
+            "constructor": "c",
+            "toString": "t",
+            "hasOwnProperty": "h",
+            "valueOf": "v"
+          }
+        }
+      }
     }
   ],
   "request_read_cases": [
@@ -1374,6 +1935,158 @@
         "query_string": null,
         "body": null
       }
+    },
+    {
+      "name": "an x-ttl that is no whole number leaves the entry's timeout - an underscore between digits",
+      "map": {
+        "headers": {
+          "x-ttl": "1_500"
+        },
+        "timeout": 10,
+        "parameters": {
+          "query": {},
+          "path": {}
+        }
+      },
+      "expect": {
+        "timeout_seconds": 10
+      }
+    },
+    {
+      "name": "an x-ttl that is no whole number leaves the entry's timeout - a sign",
+      "map": {
+        "headers": {
+          "x-ttl": "+1500"
+        },
+        "timeout": 10,
+        "parameters": {
+          "query": {},
+          "path": {}
+        }
+      },
+      "expect": {
+        "timeout_seconds": 10
+      }
+    },
+    {
+      "name": "an x-ttl that is no whole number leaves the entry's timeout - a digit of another script",
+      "map": {
+        "headers": {
+          "x-ttl": "١٥٠٠"
+        },
+        "timeout": 10,
+        "parameters": {
+          "query": {},
+          "path": {}
+        }
+      },
+      "expect": {
+        "timeout_seconds": 10
+      }
+    },
+    {
+      "name": "an x-ttl with white space around its digits is that number",
+      "map": {
+        "headers": {
+          "x-ttl": " 2500 "
+        },
+        "timeout": 10,
+        "parameters": {
+          "query": {},
+          "path": {}
+        }
+      },
+      "expect": {
+        "timeout_seconds": 2
+      }
+    },
+    {
+      "name": "the accessors read a name that is something every object of the Node.js twin carries as any other name",
+      "map": {
+        "headers": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "cookies": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "session": {
+          "__proto__": "p",
+          "constructor": "c",
+          "toString": "t",
+          "hasOwnProperty": "h",
+          "valueOf": "v"
+        },
+        "parameters": {
+          "query": {
+            "__proto__": "p",
+            "constructor": [
+              "c1",
+              "c2"
+            ],
+            "toString": "t",
+            "hasOwnProperty": "h",
+            "valueOf": "v"
+          },
+          "path": {
+            "__proto__": "p",
+            "constructor": "c",
+            "toString": "t",
+            "hasOwnProperty": "h",
+            "valueOf": "v"
+          }
+        }
+      },
+      "expect": {
+        "header.__proto__": "p",
+        "header.constructor": "c",
+        "header.TOSTRING": "t",
+        "cookie.__proto__": "p",
+        "cookie.constructor": "c",
+        "session_info.__proto__": "p",
+        "session_info.valueOf": "v",
+        "query_parameter.__proto__": "p",
+        "query_parameter.constructor": "c1",
+        "query_parameters.constructor": [
+          "c1",
+          "c2"
+        ],
+        "query_parameters.__proto__": [
+          "p"
+        ],
+        "path_parameter.__proto__": "p",
+        "path_parameter.hasOwnProperty": "h"
+      }
+    },
+    {
+      "name": "a name every object of the Node.js twin carries, which a request does not hold, reads as any name it does not hold",
+      "map": {
+        "parameters": {
+          "query": {},
+          "path": {}
+        }
+      },
+      "expect": {
+        "header.constructor": null,
+        "header.__proto__": null,
+        "cookie.constructor": null,
+        "cookie.__proto__": null,
+        "session_info.valueOf": null,
+        "session_info.__proto__": null,
+        "query_parameter.constructor": null,
+        "query_parameter.__proto__": null,
+        "query_parameters.toString": [],
+        "query_parameters.__proto__": [],
+        "path_parameter.hasOwnProperty": null,
+        "path_parameter.__proto__": null
+      }
     }
   ],
   "upload_read_cases": [
@@ -1448,6 +2161,777 @@
         "content_length": null,
         "upload_tags": [],
         "files": []
+      }
+    }
+  ],
+  "upload_cases": [
+    {
+      "name": "a browser's form: text fields and a file with its type",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nQuarterly report\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ncafé ☕\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"report.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4 data\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "report.pdf",
+          "content_type": "application/pdf",
+          "size": 13,
+          "tag": "doc",
+          "content_base64": "JVBERi0xLjQgZGF0YQ=="
+        }
+      ],
+      "fields": {
+        "title": "Quarterly report",
+        "note": "café ☕"
+      }
+    },
+    {
+      "name": "a file's bytes are the bytes that arrived, line ends and all",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImltYWdlIjsgZmlsZW5hbWU9ImEucG5nIg0KQ29udGVudC1UeXBlOiBpbWFnZS9wbmcNCg0KiVBORw0KGgoA/w0KLS1YYk91TmRBcll4LS0NCg==",
+      "files": [
+        {
+          "name": "a.png",
+          "content_type": "image/png",
+          "size": 10,
+          "tag": "image",
+          "content_base64": "iVBORw0KGgoA/w=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a file without a content type is application/octet-stream",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"notes.txt\"\r\n\r\nplain words\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "notes.txt",
+          "content_type": "application/octet-stream",
+          "size": 11,
+          "tag": "doc",
+          "content_base64": "cGxhaW4gd29yZHM="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a file input left empty is a file with an empty name and no bytes",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nnone attached\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "",
+          "content_type": "application/octet-stream",
+          "size": 0,
+          "tag": "doc",
+          "content_base64": ""
+        }
+      ],
+      "fields": {
+        "title": "none attached"
+      }
+    },
+    {
+      "name": "a field named _charset_ is a field like any other, also when it comes first",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"_charset_\"\r\n\r\nutf-8\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ncafé\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "_charset_": "utf-8",
+        "note": "café"
+      }
+    },
+    {
+      "name": "a quote and the line ends in a field name and a filename arrive as %22, %0A and %0D",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a%22b%0D%0Ac\"\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"say %22hi%22.txt\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "say \"hi\".txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {
+        "a\"b\r\nc": "x"
+      }
+    },
+    {
+      "name": "no other percent sequence is unescaped, and a backslash is a backslash",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a%20b\"\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"C:\\dir\\my%2Ffile.txt\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "C:\\dir\\my%2Ffile.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {
+        "a%20b": "x"
+      }
+    },
+    {
+      "name": "a parameter value may be bare, up to the next semicolon",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=note\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=doc; filename=a.txt\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "blanks around the parameters, a trailing semicolon, parameters in any order and of any case",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\ncontent-disposition:   FORM-DATA ;  FileName=\"a.txt\" ;NAME=\"doc\" ; \r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a parameter the reader does not know is passed over, and the first of a name stands",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; size=3; name=\"one\"; name=\"two\"\r\n\r\nabc\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "one": "abc"
+      }
+    },
+    {
+      "name": "a header the reader does not know is passed over, and the first of a name stands",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nX-Custom: 1\r\nContent-Disposition: form-data; name=\"one\"\r\nContent-Disposition: form-data; name=\"two\"\r\n\r\nabc\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "one": "abc"
+      }
+    },
+    {
+      "name": "a later field of a name replaces an earlier one",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"tag\"\r\n\r\nfirst\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"tag\"\r\n\r\nsecond\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "tag": "second"
+      }
+    },
+    {
+      "name": "a field and a file named as something every object of the Node.js twin carries are a field and a file like any other",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"__proto__\"\r\n\r\np\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"constructor\"\r\n\r\nc\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"toString\"\r\n\r\nt\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"__proto__\"; filename=\"valueOf\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "valueOf",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "__proto__",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {
+        "__proto__": "p",
+        "constructor": "c",
+        "toString": "t"
+      }
+    },
+    {
+      "name": "an empty name is taken: the field is named with the empty text, the file's tag is 'file'",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"\"\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"\"; filename=\"a.txt\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "file",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {
+        "": "x"
+      }
+    },
+    {
+      "name": "a file's type is its Content-Type as written",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.bin\"\r\nContent-Type:  Image/PNG; q=1 \r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a.bin",
+          "content_type": "Image/PNG; q=1",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a preamble before the first delimiter and an epilogue after the closing one are passed over",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "This is a preamble.\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--XbOuNdArYx--\r\nThis is an epilogue.\r\n--XbOuNdArYx\r\n",
+      "files": [],
+      "fields": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "blanks after a delimiter are passed over",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx \t\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--XbOuNdArYx--",
+      "files": [],
+      "fields": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "an upload without a part: the closing delimiter alone",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {}
+    },
+    {
+      "name": "a field's content may hold line ends, dashes and another boundary",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\none\r\n--other\r\n\r\ntwo--\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "note": "one\r\n--other\r\n\r\ntwo--"
+      }
+    },
+    {
+      "name": "a boundary in quotes, with the punctuation a boundary may hold",
+      "content_type": "multipart/form-data; boundary=\"a'()+_,-./:=? b\"",
+      "body": "--a'()+_,-./:=? b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--a'()+_,-./:=? b--\r\n",
+      "files": [],
+      "fields": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "a boundary of seventy characters, after another parameter",
+      "content_type": "Multipart/Form-Data; charset=utf-8; BOUNDARY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "body": "--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb--\r\n",
+      "files": [],
+      "fields": {
+        "note": "x"
+      }
+    },
+    {
+      "name": "a field in UTF-8 keeps a byte order mark as the character it is",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n﻿x\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "note": "﻿x"
+      }
+    },
+    {
+      "name": "a field may declare UTF-8, in any letter case, in quotes or bare",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\ncafé\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"b\"\r\nContent-Type: text/plain; charset=\"utf8\"\r\n\r\ncafé\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "a": "café",
+        "b": "café"
+      }
+    },
+    {
+      "name": "a field may declare ISO-8859-1 or US-ASCII",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImEiDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9SVNPLTg4NTktMQ0KDQpjYWbpDQotLVhiT3VOZEFyWXgNCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iYiINCkNvbnRlbnQtVHlwZTogdGV4dC9wbGFpbjsgY2hhcnNldD11cy1hc2NpaQ0KDQpwbGFpbg0KLS1YYk91TmRBcll4LS0NCg==",
+      "files": [],
+      "fields": {
+        "a": "café",
+        "b": "plain"
+      }
+    },
+    {
+      "name": "a field in another charset is refused by the charset's name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\nContent-Type: text/plain; charset=Windows-1252\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes a text field in UTF-8, ISO-8859-1 or US-ASCII, not in 'Windows-1252'"
+    },
+    {
+      "name": "a field that is not the UTF-8 it is taken for is refused by the field's name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Im5vdGUiDQoNCmNhZukNCi0tWGJPdU5kQXJZeC0tDQo=",
+      "status": 400,
+      "error": "Upload text field 'note' is not UTF-8"
+    },
+    {
+      "name": "a field that is not the US-ASCII it declares is refused by the field's name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Im5vdGUiDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9VVMtQVNDSUkNCg0KY2Fm6Q0KLS1YYk91TmRBcll4LS0NCg==",
+      "status": 400,
+      "error": "Upload text field 'note' is not US-ASCII"
+    },
+    {
+      "name": "a file is never read as text: bytes that are no UTF-8 pass",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImRvYyI7IGZpbGVuYW1lPSJhLnR4dCINCg0KY2Fm6Q0KLS1YYk91TmRBcll4LS0NCg==",
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 4,
+          "tag": "doc",
+          "content_base64": "Y2Fm6Q=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a transfer encoding that leaves the bytes as they are is taken: 7bit, 8bit, binary",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a\"\r\nContent-Transfer-Encoding: 8bit\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"b\"\r\ncontent-transfer-encoding: BINARY\r\n\r\ny\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\nContent-Transfer-Encoding: 7bit\r\n\r\nz\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"c\"\r\nContent-Encoding: identity\r\n\r\nw\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eg=="
+        }
+      ],
+      "fields": {
+        "a": "x",
+        "b": "y",
+        "c": "w"
+      }
+    },
+    {
+      "name": "a transfer encoding that changes the bytes is refused by name - base64",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\nContent-Transfer-Encoding: base64\r\n\r\naGVsbG8=\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes the bytes of a part as they are, not a Content-Transfer-Encoding of 'base64'"
+    },
+    {
+      "name": "a transfer encoding that changes the bytes is refused by name - quoted-printable, on a file",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\nContent-Transfer-Encoding: Quoted-Printable\r\n\r\ncaf=E9\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes the bytes of a part as they are, not a Content-Transfer-Encoding of 'Quoted-Printable'"
+    },
+    {
+      "name": "a content encoding is refused by name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.gz\"\r\nContent-Encoding: gzip\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes the bytes of a part as they are, not a Content-Encoding of 'gzip'"
+    },
+    {
+      "name": "a part that is multipart itself is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"files\"\r\nContent-Type: multipart/mixed; boundary=inner\r\n\r\n--inner\r\n\r\nx\r\n--inner--\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes text fields and files, not a nested multipart part"
+    },
+    {
+      "name": "a part that is multipart itself is refused, with no boundary of its own and ahead of a faulty disposition",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Type: Multipart/Mixed\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes text fields and files, not a nested multipart part"
+    },
+    {
+      "name": "a part without a Content-Disposition is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Type: text/plain\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+    },
+    {
+      "name": "a part without a name is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; filename=\"a.txt\"\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+    },
+    {
+      "name": "a part that is not form-data is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: attachment; name=\"doc\"; filename=\"a.txt\"\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+    },
+    {
+      "name": "a filename in the extended form is taken: UTF-8, its bytes percent-encoded",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=UTF-8''caf%C3%A9%20%E4%B8%AD.txt\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "café 中.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "doc",
+          "content_base64": "eA=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "the extended form wins over the plain parameter of its name, whichever comes first",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a\"; filename=\"plain.txt\"; filename*=UTF-8''star.txt\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"b\"; filename*=UTF-8''star.txt; filename=\"plain.txt\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "star.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "a",
+          "content_base64": "eA=="
+        },
+        {
+          "name": "star.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "b",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "a field's name in the extended form is taken too, alone or beside a plain one",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name*=UTF-8''caf%C3%A9\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"plain\"; name*=utf-8'en'd%C3%A9j%C3%A0\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [],
+      "fields": {
+        "café": "x",
+        "déjà": "y"
+      }
+    },
+    {
+      "name": "the extended form in ISO-8859-1, with a language, in any letter case and in quotes",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a\"; filename*=iso-8859-1'fr'caf%E9.txt\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"b\"; FileName*=\"Utf-8''in%20quotes.txt\"\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "café.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "a",
+          "content_base64": "eA=="
+        },
+        {
+          "name": "in quotes.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "b",
+          "content_base64": "eQ=="
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "in the extended form a character that is not percent-encoded stands for itself, a plus sign and an apostrophe too, and nothing is unescaped twice",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"a\"; filename*=UTF-8''a+b'c%25d.txt\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name*=UTF-8''q%2522r\r\n\r\ny\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "a+b'c%d.txt",
+          "content_type": "application/octet-stream",
+          "size": 1,
+          "tag": "a",
+          "content_base64": "eA=="
+        }
+      ],
+      "fields": {
+        "q%22r": "y"
+      }
+    },
+    {
+      "name": "an empty filename in the extended form is a file with an empty name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=UTF-8''\r\n\r\n\r\n--XbOuNdArYx--\r\n",
+      "files": [
+        {
+          "name": "",
+          "content_type": "application/octet-stream",
+          "size": 0,
+          "tag": "doc",
+          "content_base64": ""
+        }
+      ],
+      "fields": {}
+    },
+    {
+      "name": "an extended parameter that is not charset'language'value is refused - no apostrophe",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=x.txt\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's filename* is not charset'language'value"
+    },
+    {
+      "name": "an extended parameter that is not charset'language'value is refused - one apostrophe",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name*=UTF-8'x\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's name* is not charset'language'value"
+    },
+    {
+      "name": "an extended parameter in another charset is refused by the charset's name",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=Windows-1252''caf%E9.txt\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes a part's filename* in UTF-8 or ISO-8859-1, not in 'Windows-1252'"
+    },
+    {
+      "name": "an extended parameter without a charset is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name*=''x\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload takes a part's name* in UTF-8 or ISO-8859-1, not in ''"
+    },
+    {
+      "name": "a percent sign that two hexadecimal digits do not follow is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=UTF-8''bad%ZZ.txt\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's filename* holds a % that two hexadecimal digits do not follow"
+    },
+    {
+      "name": "a percent sign that two hexadecimal digits do not follow is refused - at the end",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name*=UTF-8''cut%4\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's name* holds a % that two hexadecimal digits do not follow"
+    },
+    {
+      "name": "an extended parameter whose bytes are not the charset it declares is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename*=UTF-8''caf%E9.txt\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload parameter filename* of a part is not UTF-8"
+    },
+    {
+      "name": "an extended parameter whose bytes are not the charset it declares is refused - a sequence cut short",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name*=UTF-8''trunc%C3\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload parameter name* of a part is not UTF-8"
+    },
+    {
+      "name": "a name at fault is told ahead of a filename at fault and of a part that is not form-data",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: attachment; name*=UTF-8''%FF; filename*=nope\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Upload parameter name* of a part is not UTF-8"
+    },
+    {
+      "name": "a part that is not form-data is told ahead of a filename at fault",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: attachment; name=\"doc\"; filename*=nope\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+    },
+    {
+      "name": "a quote left open in a parameter is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's header parameters are malformed"
+    },
+    {
+      "name": "a parameter without a value is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"; draft\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's header parameters are malformed"
+    },
+    {
+      "name": "a malformed parameter of a field's content type is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\nContent-Type: text/plain; charset=\"utf-8\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's header parameters are malformed"
+    },
+    {
+      "name": "a header line without a colon is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\nnot a header\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a part's header line is not 'name: value'"
+    },
+    {
+      "name": "a header that is not UTF-8 is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body_base64": "LS1YYk91TmRBcll4DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImNhZukiDQoNCngNCi0tWGJPdU5kQXJZeC0tDQo=",
+      "status": 400,
+      "error": "Invalid multipart body - a part's headers are not UTF-8"
+    },
+    {
+      "name": "a content type without a boundary is refused",
+      "content_type": "multipart/form-data",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the content type declares no boundary"
+    },
+    {
+      "name": "a boundary of more than seventy characters is refused",
+      "content_type": "multipart/form-data; boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "body": "--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the content type declares no boundary"
+    },
+    {
+      "name": "a boundary that ends with a space is refused",
+      "content_type": "multipart/form-data; boundary=\"a b \"",
+      "body": "--a b \r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--a b --\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the content type declares no boundary"
+    },
+    {
+      "name": "a boundary with a character a boundary may not hold is refused",
+      "content_type": "multipart/form-data; boundary=\"a;b\"",
+      "body": "--a;b\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--a;b--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the content type declares no boundary"
+    },
+    {
+      "name": "a body with no delimiter is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "just text\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - no part is delimited by the boundary the content type declares"
+    },
+    {
+      "name": "an empty body is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "",
+      "status": 400,
+      "error": "Invalid multipart body - no part is delimited by the boundary the content type declares"
+    },
+    {
+      "name": "a body delimited by another boundary than the one declared is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--other\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--other--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - no part is delimited by the boundary the content type declares"
+    },
+    {
+      "name": "line ends that are not carriage return and line feed are refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\nContent-Disposition: form-data; name=\"note\"\n\nx\n--XbOuNdArYx--\n",
+      "status": 400,
+      "error": "Invalid multipart body - a delimiter is followed by neither a line end nor the closing dashes"
+    },
+    {
+      "name": "a delimiter followed by other text is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYxxyz\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - a delimiter is followed by neither a line end nor the closing dashes"
+    },
+    {
+      "name": "a body that ends inside a part's headers is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"",
+      "status": 400,
+      "error": "Invalid multipart body - the closing delimiter is missing"
+    },
+    {
+      "name": "a body that ends inside a part's content is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the closing delimiter is missing"
+    },
+    {
+      "name": "a part whose content has no line end before the next delimiter is refused",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n--XbOuNdArYx--\r\n",
+      "status": 400,
+      "error": "Invalid multipart body - the closing delimiter is missing"
+    },
+    {
+      "name": "the parts' contents together may reach the bound: files and fields, counted in bytes",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ncafé\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n12345\r\n--XbOuNdArYx--\r\n",
+      "bound": 10,
+      "files": [
+        {
+          "name": "a.txt",
+          "content_type": "application/octet-stream",
+          "size": 5,
+          "tag": "doc",
+          "content_base64": "MTIzNDU="
+        }
+      ],
+      "fields": {
+        "note": "café"
+      }
+    },
+    {
+      "name": "one byte more than the bound is a 413 - a field's bytes count, not its characters",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\ncafé\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n123456\r\n--XbOuNdArYx--\r\n",
+      "bound": 10,
+      "status": 413,
+      "error": "Upload exceeds 10 bytes"
+    },
+    {
+      "name": "the bound is told where it is passed, ahead of a later part at fault",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n12345678901\r\n--XbOuNdArYx\r\nContent-Type: text/plain\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "bound": 10,
+      "status": 413,
+      "error": "Upload exceeds 10 bytes"
+    },
+    {
+      "name": "a part at fault is told ahead of the bound a later part passes",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Type: text/plain\r\n\r\nx\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a.txt\"\r\n\r\n12345678901\r\n--XbOuNdArYx--\r\n",
+      "bound": 10,
+      "status": 400,
+      "error": "Invalid multipart body - a part is not 'Content-Disposition: form-data' with a name"
+    },
+    {
+      "name": "a bound of nothing takes no content at all",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nx\r\n--XbOuNdArYx--\r\n",
+      "bound": 0,
+      "status": 413,
+      "error": "Upload exceeds 0 bytes"
+    },
+    {
+      "name": "a bound of nothing takes parts without content",
+      "content_type": "multipart/form-data; boundary=XbOuNdArYx",
+      "body": "--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n\r\n--XbOuNdArYx\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"\"\r\n\r\n\r\n--XbOuNdArYx--\r\n",
+      "bound": 0,
+      "files": [
+        {
+          "name": "",
+          "content_type": "application/octet-stream",
+          "size": 0,
+          "tag": "doc",
+          "content_base64": ""
+        }
+      ],
+      "fields": {
+        "note": ""
       }
     }
   ],
@@ -1806,6 +3290,50 @@
           ]
         ],
         "body": "too many"
+      }
+    },
+    {
+      "name": "a reply's key and a reply's header named as something every object of the Node.js twin carries are a key and a header like any other",
+      "status": 200,
+      "reply_headers": {
+        "__proto__": "p",
+        "constructor": "c"
+      },
+      "body": {
+        "__proto__": {
+          "x": 1,
+          "y": null
+        },
+        "constructor": "c",
+        "toString": null
+      },
+      "accept": "application/json",
+      "head": false,
+      "transform": null,
+      "cors": null,
+      "cid": "cid-1",
+      "cid_header": "x-correlation-id",
+      "expect": {
+        "status": 200,
+        "headers": [
+          [
+            "__proto__",
+            "p"
+          ],
+          [
+            "constructor",
+            "c"
+          ],
+          [
+            "content-type",
+            "application/json"
+          ],
+          [
+            "x-correlation-id",
+            "cid-1"
+          ]
+        ],
+        "body": "{\n  \"__proto__\": {\n    \"x\": 1\n  },\n  \"constructor\": \"c\"\n}"
       }
     }
   ],
