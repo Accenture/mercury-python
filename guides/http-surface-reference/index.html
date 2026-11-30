@@ -1634,7 +1634,7 @@
 </tr>
 <tr>
 <td>Transport failures</td>
-<td>set the HTTP status too: 400 undecodable / missing route field, 403 private target, 404 unknown route (<code>Route X not found</code>), 408 timeout (<code>Timeout for N ms</code>)</td>
+<td>set the HTTP status too: 400 undecodable / missing route field, 403 private target, 404 unknown route (<code>Route X not found</code>), 408 timeout (<code>Timeout for N ms</code>), 413 a body over the 16 MiB the host reads into memory (<code>Request body exceeds 16777216 bytes</code>)</td>
 </tr>
 <tr>
 <td>Header hygiene</td>
@@ -1723,7 +1723,7 @@ first, in the engines' grammar; <code>POST /api/event</code> and the actuators a
 </tr>
 <tr>
 <td>Errors</td>
-<td>the engines' body below with <code>content-type: application/json</code>: an <code>AppException</code> from the function or the authentication function (anything but <code>true</code> from the latter → 401 <code>Unauthorized</code>); 408 <code>Timeout for N ms</code> at the entry's timeout (1 s–5 min, 30 s default; an inbound <code>x-ttl</code> wins); 503 <code>Service X not reachable</code> for an unregistered function; 413 <code>Upload exceeds N bytes</code></td>
+<td>the engines' body below with <code>content-type: application/json</code>: an <code>AppException</code> from the function or the authentication function (anything but <code>true</code> from the latter → 401 <code>Unauthorized</code>); 408 <code>Timeout for N ms</code> at the entry's timeout (1 s–5 min, 30 s default; an inbound <code>x-ttl</code> wins); 503 <code>Service X not reachable</code> for an unregistered function; 413 <code>Upload exceeds N bytes</code>; 413 <code>Request body exceeds 16777216 bytes</code> for a body over the 16 MiB the host reads into memory; 500 <code>Reply cannot be rendered</code> for a reply the serializer refuses</td>
 </tr>
 <tr>
 <td>Correlation and tracing</td>
@@ -1731,11 +1731,11 @@ first, in the engines' grammar; <code>POST /api/event</code> and the actuators a
 </tr>
 <tr>
 <td><code>stream: true</code></td>
-<td>an interceptor's segments rendered progressively: Server-Sent Events (<code>event:</code>/<code>data:</code> frames, <code>event: done</code> at the end, <code>event: error</code> in band, <code>: ping</code> keep-alives every <code>event.stream.keep.alive</code>) for a <code>text/event-stream</code> head or <code>Accept</code>, chunked text or JSON lines otherwise; the entry's timeout is the idle allowance, the head's <code>x-ttl</code> overrides it; a keep-alive that cannot be written ends the stream</td>
+<td>an interceptor's segments rendered progressively: Server-Sent Events (<code>event:</code>/<code>data:</code> frames, <code>event: done</code> at the end, <code>event: error</code> in band, <code>: ping</code> keep-alives every <code>event.stream.keep.alive</code>) for a <code>text/event-stream</code> head or <code>Accept</code>, chunked text or JSON lines otherwise; the entry's timeout is the idle allowance, the head's <code>x-ttl</code> overrides it; a keep-alive that cannot be written ends the stream; a segment the serializer refuses fails it in band with 500 <code>Reply cannot be rendered</code></td>
 </tr>
 <tr>
 <td><code>upload: true</code></td>
-<td>a <code>POST</code> entry's <code>multipart/form-data</code> files in the request map (<code>filename</code>, <code>file_type</code>, <code>file_length</code>, <code>upload</code>, <code>size</code>, bytes in <code>contents</code>), the form's text fields as query parameters, no body; all files together within <code>rest.upload.max.bytes</code> (16 MiB)</td>
+<td>a <code>POST</code> entry's <code>multipart/form-data</code> files in the request map (<code>filename</code>, <code>file_type</code>, <code>file_length</code>, <code>upload</code>, <code>size</code>, bytes in <code>contents</code>), the form's text fields as query parameters, no body; the files and the text fields together, counted in bytes, within <code>rest.upload.max.bytes</code> (16 MiB); a part that is multipart itself → 400 <code>Upload takes text fields and files, not a nested multipart part</code></td>
 </tr>
 <tr>
 <td>Precedence</td>

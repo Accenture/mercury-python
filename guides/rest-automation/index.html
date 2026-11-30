@@ -1834,7 +1834,11 @@ fails the start with the engines' message (<code>rest[0] missing 'service'</code
 <a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">      </span><span class="nt">add</span><span class="p">:</span>
 <a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"Cache-Control:</span><span class="nv"> </span><span class="s">no-cache,</span><span class="nv"> </span><span class="s">no-store"</span>
 </code></pre></div>
-<p><code>${key:default}</code> in any value resolves against the configuration, as in the engines. At the end
+<p><code>${key:default}</code> in any value resolves against the configuration, as in the engines. A flag —
+<code>tracing</code>, <code>stream</code>, <code>upload</code> — is <code>true</code> or <code>false</code>, read as the Java engine reads it: the
+boolean, or the text in any letter case, which is what a reference such as <code>${TRACING:true}</code>
+resolves to. Left out or empty it is off; any other value fails the start by name
+(<code>rest[0] 'tracing' must be true or false</code>) rather than leave the flag off without a word. At the end
 of the boot the host announces every live entry — <code>REST [GET] /api/hello/{name} -&gt; hello.rest</code> —
 and skips, with a warning, an entry whose function is not registered: never a live URL without a
 function behind it.</p>
@@ -1935,8 +1939,10 @@ unchanged — a flow binding apart — and behaves the same:</p>
 <li><strong>Headers</strong> — the entry's <code>headers</code> block drops, keeps or adds request and response headers
   (<code>keep</code> takes precedence over <code>drop</code>, the Java rule); its <code>cors</code> block's <code>headers</code> lines ride
   every response.</li>
-<li><strong>Errors</strong> — 404 <code>Resource not found</code>, 405 <code>Method not allowed</code>, 401 <code>Unauthorized</code>, 408 and
-  503 <code>Service X not reachable</code>, all in the engines' body and <code>content-type: application/json</code>.</li>
+<li><strong>Errors</strong> — 404 <code>Resource not found</code>, 405 <code>Method not allowed</code>, 401 <code>Unauthorized</code>, 408,
+  503 <code>Service X not reachable</code>, 413 <code>Request body exceeds 16777216 bytes</code> for a body over the
+  16 MiB the host reads into memory, and 500 <code>Reply cannot be rendered</code> for a reply the serializer
+  refuses (the log names the reason), all in the engines' body and <code>content-type: application/json</code>.</li>
 </ul>
 <h2 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">rest</span><span class="p">:</span>
@@ -1990,9 +1996,12 @@ caller's <code>Accept</code> says <code>text/event-stream</code> (<code>event:</
 <a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="n">out</span><span class="o">.</span><span class="n">close</span><span class="p">({</span><span class="s2">"lines"</span><span class="p">:</span> <span class="mi">3</span><span class="p">})</span>
 </code></pre></div>
 <p>The entry's <code>timeout</code> is the <strong>idle allowance</strong> between segments, not a total bound; the head may
-override it with <code>first(status, content_type, ttl_seconds)</code>. While the producer is quiet the edge
-writes a keep-alive comment every <code>event.stream.keep.alive</code> (30 s), and a keep-alive that cannot be
-written ends the stream and closes its reply sink. A long-lived producer — a device's feed that is
+override it with <code>first(status, content_type, ttl_seconds)</code>. While the producer of a Server-Sent
+Events stream is quiet the edge writes a keep-alive comment every <code>event.stream.keep.alive</code> (30 s)
+— a chunked stream has no comment line and gets none — and a keep-alive that cannot be written
+ends the stream and closes its reply sink. A segment the serializer refuses fails the stream in
+band, as the producer's own failure does: 500 <code>Reply cannot be rendered</code>, in the <code>error</code> frame under
+Server-Sent Events. A long-lived producer — a device's feed that is
 quiet for as long as nothing changes — opens the stream at once with a bare first segment
 (<code>out.write(None)</code> commits the head and writes no frame), follows its source from a task of its
 own so the function's workers are never held, and stops when <code>out.connected</code> turns false. The
@@ -2009,9 +2018,11 @@ agent-question app's <code>question.events</code> is the shipped example.</p>
 files of a <code>multipart/form-data</code> body arrive in the request map under the engines' keys
 (<code>filename</code>, <code>file_type</code>, <code>file_length</code>, the <code>upload</code> tags, <code>size</code>) with their bytes in <code>contents</code>,
 read with <code>request.files()</code> as <code>UploadedFile(name, content_type, size, tag, content)</code>; the form's
-text fields become query parameters and the body stays absent, as in the Java engine. All the files
-of one upload together may not exceed <code>rest.upload.max.bytes</code> (16 MiB by default) — 413
-<code>Upload exceeds N bytes</code> the moment they do, before anything is delivered; a malformed body is 400.
+text fields become query parameters and the body stays absent, as in the Java engine. The files and
+the text fields of one upload together, counted in bytes, may not exceed <code>rest.upload.max.bytes</code>
+(16 MiB by default) — 413 <code>Upload exceeds N bytes</code> the moment they do, before anything is
+delivered. A malformed body is 400, and so is a part that is multipart itself:
+<code>Upload takes text fields and files, not a nested multipart part</code>.
 A non-multipart body on such an entry, and a multipart body on an entry without the flag, dispatch
 as any other body. The LLM helper's <code>llm.upload</code> — documents saved into the attachments root for a
 model to read — is the shipped example.</p>
