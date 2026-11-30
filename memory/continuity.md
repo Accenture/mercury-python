@@ -424,6 +424,34 @@
   Eric's (design P5/D6).
   <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-11-25 | uses: 1 | tier: working | origin: 2026-11-25-002254 -->
 
+- **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
+  (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding
+  left unannotated comes back in the next scan beside what is new. A kept finding ends its line with
+  `# NOSONAR - <reason>`: a method that is `async` because its interface is
+  (`# NOSONAR - async by contract: the sweep awaits it`), a `list()` copy the loop needs
+  (`# NOSONAR - copy: the loop changes the collection`), a false positive with what makes it one. **How to apply:**
+  - Fix what can be fixed with the same behaviour first: a function over the complexity limit is split along its
+    seams, every check in its order with its message; a `list()` copy goes when the loop only replaces values and
+    stays, with its reason, when the loop changes the size; `\w` for a spelled-out `[A-Za-z0-9_]` needs `re.ASCII`,
+    without which it matches about 143,000 characters where the class had 63; a pattern over the regex limit is
+    built from named parts, its `.pattern` and `.flags` compared with the old one's.
+  - A marker goes on the line the analyzer reports - for a function its `def` line, so a long signature is wrapped
+    to keep the marker on it - and only where the analyzer does report. PyCharm's own inspections (type narrowing,
+    "Use logging.exception()") do not read the marker: there the reason is a plain comment, or a local beside the
+    existing guard settles the finding.
+  - A `# noqa` carries the code alone (`# noqa: BLE001`), its reason on the line above.
+  - Re-scan with the analyzer bundled in SonarQube for IDE, run headless (the `sonar-python` jar of the PyCharm
+    plugin, the checks of its default profile). A clean result counts once the same run has reproduced the round's
+    findings on the files as they were (432 rows in that round). The harness treats every file as main code, so on
+    a test file it also prints rules the IDE applies to main code only: compare with the same file at the last
+    commit.
+  - An extracted helper is checked for a name that was a local where the code stood and is the module's where it
+    stands now (`symtable`, the old file against the new, with a planted control).
+  - `agent_tools.py`, `tests/test_agent_tools.py` and `tests/test_mcp_recipes.py` are `ruff format` clean and stay
+    so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
+  The Node pack holds the twin of this rule.
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-031840 -->
+
 ## Open Threads
 
 > Open Threads live **one per file** in `memory/open-threads/` (`thread-<id>.md`;
