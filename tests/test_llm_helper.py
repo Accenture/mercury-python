@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -30,13 +31,13 @@ import pytest
 from anthropic.lib.bedrock import AsyncAnthropicBedrock, AsyncAnthropicBedrockMantle
 from anthropic.types import RedactedThinkingBlock, TextBlock, ThinkingBlock, ToolUseBlock
 
-from mercury_composable import AppException
+from mercury_composable import AppException, FunctionRegistry
 
 _TESTS = Path(__file__).resolve().parent
 _HELPER = _TESTS.parent / "extensions" / "llm-helper" / "llm_helper.py"
 _VECTORS = _TESTS / "vectors" / "llm-helper-vectors.json"
 # the Node.js twin pins the same digest: change the file in both packs or in neither
-_VECTORS_SHA256 = "eff1bfef426d6ac815f9a14ffc8de962eeac1894cbef0015b517b61c42b20b78"
+_VECTORS_SHA256 = "cda5392eb56599b3ad8f5a5942af3e12a87c5c29972ab4d963050ddc0fe330ca"
 
 _spec = importlib.util.spec_from_file_location("llm_helper_under_test", _HELPER)
 assert _spec is not None
@@ -563,6 +564,126 @@ def test_pages_are_read_as_the_node_twin_reads_them(
     assert _exactly(answer) == _exactly(refused if wanted is None else wanted)
 
 
+# --- the shared contract: how a switch of the configuration is read --------------------------
+#
+# "switches" in llm-helper-vectors.json is one list of values and what each reads as: true,
+# false, the switch's default, or nothing - a value that is refused by name instead of being
+# read as off.
+
+SWITCHES: dict[str, Any] = VECTORS["switches"]
+SWITCH_PROBES: list[dict[str, Any]] = SWITCHES["probes"]
+_BOTH_STORES = {"llm.transcript.store": "redis", "llm.transcript.audit": "postgres"}
+
+
+def _postgres_tls() -> bool:
+    """Whether the audit store's pool is built to connect with TLS."""
+    return helper.get_audit_store()._pool.kwargs["sslmode"] == "require"
+
+
+def _redis_tls() -> bool:
+    """Whether the transcript store's client is built to connect with TLS."""
+    pool = helper.get_store()._client.connection_pool
+    return pool.connection_class.__name__ == "SSLConnection"
+
+
+@pytest.mark.parametrize("probe", SWITCH_PROBES, ids=[probe["name"] for probe in SWITCH_PROBES])
+@pytest.mark.parametrize(
+    ("key", "default", "tls"),
+    [
+        ("llm.transcript.audit.postgres.ssl", True, _postgres_tls),
+        ("llm.transcript.redis.ssl", False, _redis_tls),
+    ],
+    ids=["postgres", "redis"],
+)
+def test_a_switch_is_read_as_the_node_twin_reads_it(
+    key: str, default: bool, tls: Callable[[], bool], probe: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The TLS switch of each store, as the store it builds: TLS, none, or the refusal by name."""
+    config: dict[str, Any] = dict(_BOTH_STORES)
+    if probe["value"] is not None:
+        config[key] = probe["value"]
+    monkeypatch.setattr(helper, "_prop", lambda name, fallback=None: config.get(name, fallback))
+    monkeypatch.setattr(helper, "_store", None)
+    monkeypatch.setattr(helper, "_audit", None)
+    try:
+        answer: Any = tls()
+    except AppException as exc:
+        answer = [exc.status, exc.message]
+    wanted = default if probe["on"] == "default" else probe["on"]
+    refused = [500, SWITCHES["refusal"].format(name=key)]
+    assert _exactly(answer) == _exactly(refused if wanted is None else wanted)
+
+
+async def test_a_switch_that_is_wrong_is_refused_before_the_model_is_called(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The start refuses a switch that is wrong. A call that still meets one - a setting changed
+    at run time - is a 500 by name on both routes, before any token is spent."""
+    client = _FakeClient(_REPLY)
+    audited = {**_LOOP_CONFIG, "llm.transcript.audit": "postgres"}
+    _install_backend(monkeypatch, client, {**audited, "llm.transcript.audit.single": "yes"})
+    with pytest.raises(AppException) as raised:
+        await helper.llm_chat({}, {"prompt": "x"})
+    assert raised.value.status == 500
+    assert raised.value.message == "llm.transcript.audit.single must be true or false"
+    out = _install_writer(monkeypatch)
+    await helper.llm_stream({}, _event({"prompt": "x"}))
+    assert out.error is not None
+    assert out.error.message == "llm.transcript.audit.single must be true or false"
+    _install_backend(monkeypatch, client, {"llm.log.batches": "on"})
+    out = _install_writer(monkeypatch)
+    await helper.llm_stream({}, _event({"prompt": "x"}))
+    assert out.error is not None
+    assert out.error.status == 500
+    assert out.error.message == "llm.log.batches must be true or false"
+    assert client.ledger.calls == [], "a wrong switch costs no model call"
+
+
+# --- the shared contract: what stops the application when it starts ---------------------------
+#
+# "start" in llm-helper-vectors.json names, for each of the three start-up steps, settings that
+# are wrong and settings that are not: a wrong one stops the application by name, in the step's
+# own voice, where it used to be refused on the first request that needed it.
+
+START: dict[str, Any] = VECTORS["start"]
+START_CASES: list[dict[str, Any]] = START["cases"]
+
+
+async def _no_database(_store: Any, *_args: Any) -> None:
+    """The audit store's open and close without a database: a start that passes opens nothing."""
+
+
+@pytest.mark.parametrize("case", START_CASES, ids=[case["name"] for case in START_CASES])
+async def test_a_setting_that_is_wrong_stops_the_start_by_name(
+    case: dict[str, Any], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A start-up step with the case's settings: it passes without a word, or it logs the
+    refusal in its own voice and stops the application."""
+    config: dict[str, str] = case["config"]
+    monkeypatch.setattr(helper, "_prop", lambda key, fallback=None: config.get(key, fallback))
+    for built in ("_store", "_audit", "_sweep_task", "_attachments_root"):
+        monkeypatch.setattr(helper, built, None)
+    # a registry of the test's own: a start that passes registers the audit function in it
+    monkeypatch.setattr(helper, "default_registry", FunctionRegistry())
+    monkeypatch.setattr(helper.PostgresAuditStore, "open", _no_database)
+    monkeypatch.setattr(helper.PostgresAuditStore, "close", _no_database)
+    boot = getattr(helper, f"{case['boot']}_boot")
+    refused = case["refused"]
+    caplog.set_level(logging.ERROR)
+    try:
+        if refused is None:
+            await boot()
+        else:
+            with pytest.raises(SystemExit):
+                await boot()
+    finally:
+        await helper.audit_shutdown()
+    errors = [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
+    voiced = START["voices"][case["boot"]].format(message=refused)
+    assert errors == ([] if refused is None else [voiced])
+
+
 # --- the loop turn: what a vector cannot pin -----------------------------------------------
 
 
@@ -793,6 +914,25 @@ def test_the_redis_store_without_redis_is_a_503_that_names_the_extra(
         helper.get_store()
     assert raised.value.status == 503
     assert "mercury-composable[redis]" in raised.value.message
+
+
+async def test_the_redis_store_without_redis_stops_the_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The store is built when the helper starts, so a client that is not installed is found
+    then, as the audit store's driver is, and not on the first loop turn."""
+    monkeypatch.setattr(helper, "_store", None)
+    monkeypatch.setattr(
+        helper,
+        "_prop",
+        lambda key, default=None: "redis" if key == "llm.transcript.store" else default,
+    )
+    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(SystemExit):
+        await helper.settings_boot()
+    errors = [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
+    assert errors == [f"llm.helper cannot start - {helper.MISSING_REDIS_SDK}"]
 
 
 @pytest.mark.skipif(

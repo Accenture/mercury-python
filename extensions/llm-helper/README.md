@@ -99,7 +99,7 @@ token batches as they are produced.
 | `attachments` | `llm.chat` only, and never a loop turn. Files for the model to look at, named by reference: a non-empty list whose entries are a path inside `llm.attachments.root`, or `{path, pages}` for pages of a PDF, such as `13` or `1-3,7`. See Attachments. |
 | `params.model` | The model. Default `claude-opus-5-5` (`llm.model`). On Bedrock's default surface a bare id is sent with the `anthropic.` prefix and an id already spelled for Bedrock as written; on the classic runtime surface every id is sent as written, an inference profile id as the account lists it. |
 | `params.max_tokens` | Output cap. Default 16000 (`llm.max.tokens`). |
-| `params.timeout_ms` | `llm.chat`: a deadline for the whole call, SDK retries included. `llm.stream`: the idle allowance between events. Default 60000 (`llm.timeout.ms`). |
+| `params.timeout_ms` | `llm.chat`: a deadline for the whole call, SDK retries included. `llm.stream`: the idle allowance between events. Default 60000 (`llm.timeout.ms`), at most 2147483647. |
 | `params.effort` | `low`, `medium`, `high`, `xhigh` or `max`. Sent only when set; otherwise the model's own default applies. A model that takes no effort parameter answers 400. |
 | `params.stop_sequences` | A list of strings. |
 | `params.provider` | Accepted for compatibility: only `anthropic`. |
@@ -112,9 +112,19 @@ sampling parameters (`temperature`, `top_p`, `top_k`), so none is forwarded.
 value (`16000`, or `16000.0`, which one runtime cannot tell from it) or a string of the ASCII digits
 0 to 9 (`"16000"`), up to 9007199254740991, the largest whole number both runtimes hold exactly; a
 whole-number key of the configuration is read as such a string. A duration is such a number of
-seconds, or ASCII digits and one unit (`30m`, `12h`, `2d`). White space around it is ignored.
-Anything else - a fraction, a sign, an underscore, the digits of another script - is a 400 that
-names the field or the key.
+seconds, or ASCII digits and one unit (`30m`, `12h`, `2d`). White space - the 24 characters both
+runtimes' own trim takes: tab to carriage return, the space, the no-break space and the other
+space separators, the line and the paragraph separator - is ignored around a number and never
+inside one: in `pages` around each page number, so `1 - 3 , 7` is `1-3,7`, and `1 3` is not page
+13 but a 400. Anything else - a fraction, a sign, an underscore, the digits of another script -
+is refused by the name of the field or the key: a field of a request with a 400, a key of the
+configuration when the helper starts (see Configuration).
+
+**A time in milliseconds has a maximum.** `params.timeout_ms`, `llm.timeout.ms`,
+`llm.transcript.audit.sweep.ms` and the two stores' `timeout.ms` take at most 2147483647, about
+24.8 days: the longest wait the timers of both runtimes hold (Node.js fires a longer one at
+once) and the longest `statement_timeout` PostgreSQL takes. A longer one is refused like a value
+that is no number.
 
 **`llm.chat` reply** (a map): `text`, or `data` for a `schema` request; `model` (the model that
 answered); `stop_reason`; `usage {input_tokens, output_tokens}`; `request_id` when the API sent one;
@@ -221,7 +231,7 @@ still answers: guard the node with a decision on the reference when the page is 
 | Case | Status |
 |---|---|
 | `attachments` on `llm.stream`, or on a loop turn; a last turn that is not the user's | 400 |
-| Not a non-empty list; an entry that is neither a path nor `{path, pages}`; `pages` that are malformed, run backward or name a page twice | 400 |
+| Not a non-empty list; an entry that is neither a path nor `{path, pages}`; a path that is empty or only white space, by the white space of the number rule; `pages` that are malformed, run backward or name a page twice | 400 |
 | More files than `llm.attachments.max.count`, or more bytes of files than `llm.attachments.max.bytes` (taken from each file's size before it is read) | 400 |
 | An absolute path, a path or a link that leads out of the folder, a hidden entry, a missing file, a folder | 400 |
 | A file that is not PNG, JPEG, GIF, WebP or PDF; `pages` on an image; a page the document does not have; an encrypted or unreadable PDF | 400 |
@@ -229,6 +239,7 @@ still answers: guard the node with a decision on the reference when the page is 
 | No `llm.attachments.root` configured | 503 |
 | `pages` without the `documents` extra | 503, naming the extra |
 | A configured `llm.attachments.root` that is not a folder | the application stops at start (a request that meets it later is a 500) |
+| `llm.attachments.max.count` or `llm.attachments.max.bytes` that is not a whole number of 1 or more | the application stops at start (a request that meets it later is a 400) |
 
 **Limits that are the provider's.** The helper sends no more than 20 files by default because a request with more
 than 20 image and document blocks is held to a tighter limit on each image's dimensions. A request takes at most 600
@@ -350,7 +361,9 @@ output_tokens, cache_creation_input_tokens, cache_read_input_tokens}` and `reque
 ### The transcript store
 
 `llm.transcript.store` names it, and a loop turn without one is a `503 transcript store not configured`. A request
-without `tools` never touches it, unless single calls are audited (see The audit of a single call).
+without `tools` never touches it, unless single calls are audited (see The audit of a single call). A name that is
+neither of the two below stops the application at start, by name, and so does `redis` whose client is not installed
+or whose connection keys are wrong.
 
 | `llm.transcript.store` | For |
 |---|---|
@@ -360,9 +373,9 @@ without `tools` never touches it, unless single calls are audited (see The audit
 Redis keeps one hash per conversation under `transcript:{conversation}`, holding the turn count and the record. A
 Lua script makes the compare-and-set atomic on that one key. A deployment may share one Redis with the graph's
 suspend store (`minigraph-state-redis`, keys `graph:{graph_id}:{cid}`): give this app a Redis ACL user confined to
-`~transcript:*`, so the two share a server but neither a namespace nor a credential. The client connects on the
-first turn, to a standalone server (a cluster's configuration endpoint needs the cluster client, not built yet); a
-store that cannot be reached is a `503 transcript store unreachable - …`.
+`~transcript:*`, so the two share a server but neither a namespace nor a credential. The client is built at start
+and connects on the first turn, to a standalone server (a cluster's configuration endpoint needs the cluster
+client, not built yet); a store that cannot be reached is a `503 transcript store unreachable - …`.
 
 Every write sets the record's time to live to `ttl`, so a run that waits for a person keeps its transcript: make
 `ttl` at least as long as the longest approval wait. When the model ends the run (done, a refusal, the context
@@ -430,10 +443,10 @@ for the save; a working store that fails is logged by type, and that call is not
   prompt and reply, kept for `llm.transcript.audit.retention`.
 
 **Retention and purge are the installation's.** `expires_at` is written as the first turn's start plus
-`llm.transcript.audit.retention` (default `365d`); the helper runs no purge. `schema/purge.sql` holds the two
-statements a purge is, `dev/audit-purge.sh` runs them against the development container by hand (`--dry-run` counts,
-`--before <date>` also removes the conversations started before it), and operations automate the same statements on
-the enterprise's own schedule and policy.
+`llm.transcript.audit.retention` (default `365d`, at most `1000000d`); the helper runs no purge. `schema/purge.sql`
+holds the two statements a purge is, `dev/audit-purge.sh` runs them against the development container by hand
+(`--dry-run` counts, `--before <date>` also removes the conversations started before it), and operations automate
+the same statements on the enterprise's own schedule and policy.
 
 **Development.** `dev/postgres-up.sh` runs PostgreSQL 17 with the schema applied at first start and pgweb as the SQL
 browser at `http://127.0.0.1:8081`, on Colima or Docker, `POSTGRES_PASSWORD` from the environment;
@@ -455,6 +468,21 @@ installation's, applied on read.
 
 `resources/application.yml`, or `-Dkey=value` at run time. A call's `params` win over these keys.
 
+**A setting that is wrong stops the application when it starts.** Every key below that can be wrong is read at
+start, before a request finds it: a number or a duration that is not one or is out of its range, a name that is not
+one of those listed, a switch that is neither `true` nor `false`, a transcript or an audit store whose client is not
+installed. One ERROR line says what is wrong - `llm.helper cannot start - llm.max.tokens must be a whole
+number >= 1`, or `attachments cannot start - ...` and `transcript audit store cannot start - ...` for those two
+features - and the application stops. The keys of a feature that is not configured are not read: the
+`llm.transcript.redis.*` keys without `llm.transcript.store: redis`, the `llm.transcript.audit.*` keys without
+`llm.transcript.audit`, `llm.aws.api` without `llm.backend: bedrock`. A call's own `params` are not settings and keep
+their 400 on the call; a credential, a region and a store that does not answer are found when a call is made.
+
+**A switch is `true` or `false`.** `llm.log.batches`, `llm.transcript.audit.single`, `llm.transcript.redis.ssl` and
+`llm.transcript.audit.postgres.ssl` take the boolean, or the text `true` or `false` in any letter case; a key that
+is unset or empty is its default. Any other value the helper is given - `-Dllm.log.batches=1`, a quoted `'maybe'` -
+stops the application at start, by name: it is never read as off.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `llm.backend` | `anthropic` | The route to the models: `anthropic` (the Claude API) or `bedrock` (AWS Bedrock); see Backends. |
@@ -462,25 +490,25 @@ installation's, applied on read.
 | `llm.aws.api` | `mantle` | The Bedrock surface: `mantle`, the Anthropic-shaped endpoint, or `runtime`, the classic one; see Backends. |
 | `llm.model` | `claude-opus-5-5` | The default model. |
 | `llm.max.tokens` | `16000` | The default output cap. |
-| `llm.timeout.ms` | `60000` | The default deadline (chat) or idle allowance (stream). |
+| `llm.timeout.ms` | `60000` | The default deadline (chat) or idle allowance (stream). At most 2147483647. |
 | `llm.max.retries` | `2` | SDK retries for connection errors, 408, 409, 429 and 5xx. |
 | `llm.fallbacks` | `default` | `default` or `off`. Server-side refusal fallbacks (`fallbacks: "default"`) on the models that support them (the Opus 5, Fable 5 and Sonnet 5.5 families). The reply's `model` names the model that answered. The Claude API only: Bedrock offers none, so the switch has no effect there. |
 | `llm.effort` | unset | The default effort. |
 | `llm.log.batches` | `false` | Log each streamed batch's number, size and arrival time (never its text). |
-| `llm.provider` | `anthropic` | Only `anthropic`; any other value is a 400. |
+| `llm.provider` | `anthropic` | Only `anthropic`; any other value stops the application at start, and a call's `params.provider` that names another is a 400. |
 | `llm.attachments.root` | unset | The one folder whose files a request may name in `attachments` (see Attachments). Unset, every attachment is a 503. |
-| `llm.attachments.max.count` | `20` | Files per call. |
-| `llm.attachments.max.bytes` | `20971520` | Bytes of files per call (20 MB), counted from the files' sizes before they are read. |
+| `llm.attachments.max.count` | `20` | Files per call, 1 or more. |
+| `llm.attachments.max.bytes` | `20971520` | Bytes of files per call (20 MB), counted from the files' sizes before they are read; 1 or more. |
 | `llm.transcript.store` | unset | `memory` or `redis`; a loop turn needs one (see The transcript store). |
 | `llm.transcript.ttl` | `7d` | A loop turn's `ttl` when the request carries none. |
 | `llm.transcript.retention` | `0` | A loop turn's `retention` when the request carries none. |
-| `llm.transcript.redis.host`, `.port`, `.username`, `.password`, `.ssl`, `.database`, `.timeout.ms` | `127.0.0.1`, `6379`, none, none, `false`, `0`, `5000` | The Redis connection: the engines' `redis.*` set under this store's own prefix. The password comes from the environment (`${REDIS_PASSWORD}`). |
+| `llm.transcript.redis.host`, `.port`, `.username`, `.password`, `.ssl`, `.database`, `.timeout.ms` | `127.0.0.1`, `6379`, none, none, `false`, `0`, `5000` | The Redis connection: the engines' `redis.*` set under this store's own prefix. The password comes from the environment (`${REDIS_PASSWORD}`). `port` is at most 65535 and `timeout.ms` at most 2147483647. |
 | `llm.transcript.audit` | unset | `postgres`: record every model turn in the audit store (see The audit store). Unset, no audit. |
-| `llm.transcript.audit.retention` | `365d` | Written as a conversation's `expires_at`; the purge is the installation's. A value that is not a duration stops the application at start, by name. |
+| `llm.transcript.audit.retention` | `365d` | Written as a conversation's `expires_at`; the purge is the installation's. At most `1000000d`: with it the date keeps a four-digit year, which both packs and the database write the same way. A value that is not a duration, or a longer one, stops the application at start, by name. |
 | `llm.transcript.audit.grace` | `1d` | How long a closed working record waits for its integrity check before it expires unreleased. A value that is not a duration of a second or more stops the application at start, by name. |
-| `llm.transcript.audit.sweep.ms` | `60000` | The sweep that repairs lost events and stopped runs; `0` disables it. |
+| `llm.transcript.audit.sweep.ms` | `60000` | The sweep that repairs lost events and stopped runs; `0` disables it. At most 2147483647. |
 | `llm.transcript.audit.single` | `false` | `true`: record a call without `tools` as a conversation of one turn (see The audit of a single call). Needs `llm.transcript.store`. |
-| `llm.transcript.audit.postgres.host`, `.port`, `.database`, `.username`, `.password`, `.ssl`, `.timeout.ms` | `127.0.0.1`, `5432`, `mercury`, none, none, `true`, `5000` | The PostgreSQL connection, the engines' convention under this store's prefix. The shipped `application.yml` sets the user and the password from the environment (`${POSTGRES_USER:mercury}`, `${POSTGRES_PASSWORD}`); `ssl` `true` is `sslmode=require`, `false` `sslmode=disable`; `timeout.ms` bounds a connection attempt, a wait for the pool and, on the server, a statement (`statement_timeout`). |
+| `llm.transcript.audit.postgres.host`, `.port`, `.database`, `.username`, `.password`, `.ssl`, `.timeout.ms` | `127.0.0.1`, `5432`, `mercury`, none, none, `true`, `5000` | The PostgreSQL connection, the engines' convention under this store's prefix. The shipped `application.yml` sets the user and the password from the environment (`${POSTGRES_USER:mercury}`, `${POSTGRES_PASSWORD}`); `ssl` `true` is `sslmode=require`, `false` `sslmode=disable`; `timeout.ms` bounds a connection attempt, a wait for the pool and, on the server, a statement (`statement_timeout`). `port` is at most 65535 and `timeout.ms` at most 2147483647. |
 
 The credential is never configured here. `ANTHROPIC_API_KEY` (or whatever the SDK resolves: an
 auth token, or a profile) comes from the environment for the Claude API; the AWS credential chain,
@@ -560,9 +588,11 @@ by reference; it still decides nothing about control flow.
 ## Tests
 
 `tests/test_llm_helper.py` runs the shared `tests/vectors/llm-helper-vectors.json` against a fake of
-the SDK (68 cases: request validation, the exact SDK call, replies, the error contract, streaming,
-the shape of a Bedrock call on either surface; and 98 values under `numbers`, each read as a whole
-number, as a duration and as the pages of a PDF, with the one answer both packs give) and the shared
+the SDK (70 cases: request validation, the exact SDK call, replies, the error contract, streaming,
+the shape of a Bedrock call on either surface; 101 values under `numbers`, each read as a whole
+number, as a duration and as the pages of a PDF; 22 values under `switches`, each read as a switch
+of the configuration; and 47 cases under `start`, each a configuration that a start-up step
+passes or stops by name - all with the one answer both packs give) and the shared
 `tests/vectors/llm-loop-vectors.json` (66 cases of
 one or more turns: the loop fields, the exact SDK call of each turn with the transcript sent back, the reply, and the
 stored record after each step), the loop cases once on the memory store and again on a Redis fake that runs the
@@ -582,7 +612,7 @@ beside it pin that the reply does not wait for the save, that a failed write is 
 loop turn is untouched by the switch.
 
 `tests/test_llm_attachments.py` pins the attachments with a third shared file,
-`tests/vectors/llm-attachments-vectors.json` (48 cases: the shape of the field, where it does not belong, the folder
+`tests/vectors/llm-attachments-vectors.json` (52 cases: the shape of the field, where it does not belong, the folder
 a request stays inside, the files refused before any model call, the blocks the model gets, the reference the audit
 keeps), over the fixture files of `tests/fixtures/attachments`, which both packs hold byte for byte. A cut PDF is
 checked page by page and never byte for byte, since two PDF libraries do not write the same bytes. The tests beside it
