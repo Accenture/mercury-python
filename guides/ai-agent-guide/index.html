@@ -1702,6 +1702,11 @@ authored on the engine — use the
 <li>Function is stateless. State belongs to the calling flow/graph.</li>
 <li>Orchestration-shaped logic (sequencing, retries, branching) → STOP; author an
    Event Script flow or MiniGraph graph on the engine instead.</li>
+<li>Every YAML file (<code>application.yml</code>, <code>rest.yaml</code>) is YAML 1.2.2: write <code>true</code>/<code>false</code>, plain
+   decimal numbers, <code>0x</code> for hex, and quotes around any text that looks like a boolean, a number,
+   a date or null. Never <code>yes</code>/<code>no</code>/<code>on</code>/<code>off</code>, <code>010</code>, <code>0o10</code>, <code>0b101</code>, <code>1:30</code>, <code>16_000</code>, an
+   unquoted date or the merge key <code>&lt;&lt;</code> — the Java engine reads those another way
+   (<a href="../configuration-reference/#how-a-yaml-file-is-read">the rule</a>).</li>
 </ol>
 <h2 id="the-contract">The contract<a class="headerlink" href="#the-contract" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mercury_composable</span><span class="w"> </span><span class="kn">import</span> <span class="n">AppException</span><span class="p">,</span> <span class="n">Body</span><span class="p">,</span> <span class="n">PostOffice</span><span class="p">,</span> <span class="n">annotate_trace</span><span class="p">,</span> \

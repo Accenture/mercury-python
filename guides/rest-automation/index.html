@@ -1834,11 +1834,19 @@ fails the start with the engines' message (<code>rest[0] missing 'service'</code
 <a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="w">      </span><span class="nt">add</span><span class="p">:</span>
 <a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"Cache-Control:</span><span class="nv"> </span><span class="s">no-cache,</span><span class="nv"> </span><span class="s">no-store"</span>
 </code></pre></div>
-<p><code>${key:default}</code> in any value resolves against the configuration, as in the engines. A flag —
-<code>tracing</code>, <code>stream</code>, <code>upload</code> — is <code>true</code> or <code>false</code>, read as the Java engine reads it: the
+<p><code>${key:default}</code> in any value resolves against the configuration, as in the engines: the
+environment variable of that name, then the configuration key — a <code>-Dkey=value</code> override of it
+before the file's value — then the default. The file itself is read as <code>application.yml</code> is, by
+YAML 1.2.2 (<a href="../configuration-reference/#how-a-yaml-file-is-read">the rule</a>): a boolean is <code>true</code>
+or <code>false</code>, <code>yes</code> and <code>on</code> are text, <code>1e3</code> is a number, <code>1_0</code> and <code>1:30</code> are text, a date is the
+text as written. A flag — <code>tracing</code>, <code>stream</code>, <code>upload</code> — is <code>true</code> or <code>false</code>: the
 boolean, or the text in any letter case, which is what a reference such as <code>${TRACING:true}</code>
-resolves to. Left out or empty it is off; any other value fails the start by name
-(<code>rest[0] 'tracing' must be true or false</code>) rather than leave the flag off without a word. At the end
+resolves to and what the Java engine takes too. Left out or empty it is off; any other value fails the start by name
+(<code>rest[0] 'tracing' must be true or false</code>) rather than leave the flag off without a word. A
+<code>timeout</code> is a whole number of seconds, or such a number and, right after it, one of <code>ms</code>, <code>s</code>,
+<code>m</code>, <code>h</code>, <code>d</code> (<code>30s</code>, <code>2m</code>, <code>1500ms</code>); a value that is neither fails the start by name too
+(<code>rest[0] 'timeout' must be a duration such as 30s, 2m or 1500ms (seconds, ms, s, m, h, d)</code>), where
+the Java engine reads it as one second without a word. At the end
 of the boot the host announces every live entry — <code>REST [GET] /api/hello/{name} -&gt; hello.rest</code> —
 and skips, with a warning, an entry whose function is not registered: never a live URL without a
 function behind it.</p>
@@ -1930,12 +1938,15 @@ unchanged — a flow binding apart — and behaves the same:</p>
   the trace-id header (<code>http.trace.id.header</code>, <code>X-Trace-Id</code>), else a fresh id, and leaves the
   <code>http.request</code> record and the function's round-trip record the engines leave, so the
   <a href="../config-logging-actuators/#distributed-tracing-the-opentelemetry-forwarder-opt-in">OpenTelemetry forwarder</a>
-  exports the request as a SERVER span with the function beneath it. An entry may rename its
+  exports the request as a SERVER span with the function beneath it. A request the edge refuses
+  while it reads the body — a malformed upload, a body over a limit — leaves the <code>http.request</code>
+  record too, with the status and the message, as the engines record a traced request once its
+  trace is resolved. An entry may rename its
   headers for a legacy caller with <code>trace.id.header</code>, <code>correlation.id.header</code> and
   <code>traceparent.header</code>.</li>
 <li><strong>Timeout</strong> — the entry's <code>timeout</code> (1 s to 5 min, 30 s by default; the <code>/api/event</code> default
   entry keeps the engines' 60 s) rides the request as <code>x-ttl</code> in milliseconds and answers 408
-  <code>Timeout for N ms</code> when it expires; an inbound <code>x-ttl</code> wins.</li>
+  <code>Timeout for N ms</code> when it expires; an inbound <code>x-ttl</code> that is a whole number wins.</li>
 <li><strong>Headers</strong> — the entry's <code>headers</code> block drops, keeps or adds request and response headers
   (<code>keep</code> takes precedence over <code>drop</code>, the Java rule); its <code>cors</code> block's <code>headers</code> lines ride
   every response.</li>
@@ -2021,8 +2032,25 @@ read with <code>request.files()</code> as <code>UploadedFile(name, content_type,
 text fields become query parameters and the body stays absent, as in the Java engine. The files and
 the text fields of one upload together, counted in bytes, may not exceed <code>rest.upload.max.bytes</code>
 (16 MiB by default) — 413 <code>Upload exceeds N bytes</code> the moment they do, before anything is
-delivered. A malformed body is 400, and so is a part that is multipart itself:
-<code>Upload takes text fields and files, not a nested multipart part</code>.
+delivered.</p>
+<p>The body is read by the pack's own reader, the same in the Python and the Node.js pack, as a
+browser's form sends one: parts delimited by the boundary the content type declares, each
+<code>Content-Disposition: form-data</code> with a <code>name</code> and, for a file, a <code>filename</code> — a file input left
+empty arrives as a file with an empty name and no bytes. A name or a filename may also come in the
+extended form a client writes for one that is not ASCII (<code>filename*=UTF-8''caf%C3%A9.txt</code>, RFC
+5987: UTF-8 or ISO-8859-1, the bytes percent-encoded), which wins over the plain parameter of its
+name. A file's type is its <code>Content-Type</code> as
+written, <code>application/octet-stream</code> without one, and its bytes are the bytes that arrived. A text
+field is UTF-8, or the ISO-8859-1 or US-ASCII its part declares, and a field named <code>_charset_</code> is
+a field like any other. What a form does not send is a 400 that names it: a part that is multipart
+itself (<code>Upload takes text fields and files, not a nested multipart part</code>), a part without a name,
+an extended parameter that is malformed, in another charset or not the text it declares
+(<code>Upload takes a part's filename* in UTF-8 or ISO-8859-1, not in 'Windows-1252'</code>), a
+<code>Content-Transfer-Encoding</code> other than <code>7bit</code>, <code>8bit</code> or
+<code>binary</code> and any <code>Content-Encoding</code> (<code>Upload takes the bytes of a part as they are, not a
+Content-Encoding of 'gzip'</code>), a field in another charset or one that is not the text it declares
+(<code>Upload text field 'note' is not UTF-8</code>), and a body that is not delimited as declared
+(<code>Invalid multipart body - the closing delimiter is missing</code>).
 A non-multipart body on such an entry, and a multipart body on an entry without the flag, dispatch
 as any other body. The LLM helper's <code>llm.upload</code> — documents saved into the attachments root for a
 model to read — is the shipped example.</p>
@@ -2032,7 +2060,8 @@ model to read — is the shipped example.</p>
 <code>static-content</code> block of <code>rest.yaml</code>: the <code>no-cache-pages</code> (default <code>/</code> and <code>/index.html</code>) are
 served <code>Cache-Control: no-cache, no-store</code>, and the <code>filter</code> function sees every matching static
 request first — its reply headers ride the response, a status other than 200 (a 302 to a sign-in
-page) passes through, and a filter that fails lets the file be served.</p>
+page) passes through, and a filter that fails lets the file be served. A reply of its own that
+cannot be rendered is answered as any other: 500 <code>Reply cannot be rendered</code>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">static-content</span><span class="p">:</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="nt">no-cache-pages</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">'/'</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">'/index.html'</span><span class="p p-Indicator">]</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="nt">filter</span><span class="p">:</span>

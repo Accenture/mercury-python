@@ -1618,7 +1618,7 @@
 </tr>
 <tr>
 <td><code>x-ttl</code> header</td>
-<td>execution bound in ms (floor 1000)</td>
+<td>execution bound in ms (floor 1000); a value that is no whole number counts as none</td>
 </tr>
 <tr>
 <td><code>x-async: true</code></td>
@@ -1634,7 +1634,7 @@
 </tr>
 <tr>
 <td>Transport failures</td>
-<td>set the HTTP status too: 400 undecodable / missing route field, 403 private target, 404 unknown route (<code>Route X not found</code>), 408 timeout (<code>Timeout for N ms</code>), 413 a body over the 16 MiB the host reads into memory (<code>Request body exceeds 16777216 bytes</code>)</td>
+<td>set the HTTP status too: 400 undecodable / missing route field, 403 private target, 404 unknown route (<code>Route X not found</code>), 408 timeout (<code>Timeout for N ms</code>), 413 a body over the 16 MiB the host reads into memory (<code>Request body exceeds 16777216 bytes</code>), 500 a reply the wire codec refuses (<code>Reply cannot be rendered</code>; in band, as the terminal frame, once a stream has started). Behind a <code>rest.yaml</code> entry the edge's own refusals (401, 413) are the engines' JSON error body, which the pack's client and the engines' read as the failure it carries</td>
 </tr>
 <tr>
 <td>Header hygiene</td>
@@ -1723,19 +1723,19 @@ first, in the engines' grammar; <code>POST /api/event</code> and the actuators a
 </tr>
 <tr>
 <td>Errors</td>
-<td>the engines' body below with <code>content-type: application/json</code>: an <code>AppException</code> from the function or the authentication function (anything but <code>true</code> from the latter → 401 <code>Unauthorized</code>); 408 <code>Timeout for N ms</code> at the entry's timeout (1 s–5 min, 30 s default; an inbound <code>x-ttl</code> wins); 503 <code>Service X not reachable</code> for an unregistered function; 413 <code>Upload exceeds N bytes</code>; 413 <code>Request body exceeds 16777216 bytes</code> for a body over the 16 MiB the host reads into memory; 500 <code>Reply cannot be rendered</code> for a reply the serializer refuses</td>
+<td>the engines' body below with <code>content-type: application/json</code>: an <code>AppException</code> from the function or the authentication function (anything but <code>true</code> from the latter → 401 <code>Unauthorized</code>); 408 <code>Timeout for N ms</code> at the entry's timeout (1 s–5 min, 30 s default; an inbound <code>x-ttl</code> that is a whole number wins); 503 <code>Service X not reachable</code> for an unregistered function; 413 <code>Upload exceeds N bytes</code> and the 400s of an upload a form does not send; 413 <code>Request body exceeds 16777216 bytes</code> for a body over the 16 MiB the host reads into memory; 500 <code>Reply cannot be rendered</code> for a reply the serializer refuses</td>
 </tr>
 <tr>
 <td>Correlation and tracing</td>
-<td><code>X-Correlation-Id</code> (or <code>http.correlation.id.header</code>) always ensured and echoed, delivered as <code>my_correlation_id</code>; with <code>tracing: true</code> a W3C <code>traceparent</code>, else <code>X-Trace-Id</code> (<code>http.trace.id.header</code>), else a fresh id, and the <code>http.request</code> record plus the function's round-trip record</td>
+<td><code>X-Correlation-Id</code> (or <code>http.correlation.id.header</code>) always ensured and echoed, delivered as <code>my_correlation_id</code>; with <code>tracing: true</code> a W3C <code>traceparent</code>, else <code>X-Trace-Id</code> (<code>http.trace.id.header</code>), else a fresh id, and the <code>http.request</code> record plus the function's round-trip record; a refusal while the body is read (400, 413) leaves the <code>http.request</code> record too</td>
 </tr>
 <tr>
 <td><code>stream: true</code></td>
-<td>an interceptor's segments rendered progressively: Server-Sent Events (<code>event:</code>/<code>data:</code> frames, <code>event: done</code> at the end, <code>event: error</code> in band, <code>: ping</code> keep-alives every <code>event.stream.keep.alive</code>) for a <code>text/event-stream</code> head or <code>Accept</code>, chunked text or JSON lines otherwise; the entry's timeout is the idle allowance, the head's <code>x-ttl</code> overrides it; a keep-alive that cannot be written ends the stream; a segment the serializer refuses fails it in band with 500 <code>Reply cannot be rendered</code></td>
+<td>an interceptor's segments rendered progressively: Server-Sent Events (<code>event:</code>/<code>data:</code> frames, <code>event: done</code> at the end, <code>event: error</code> in band, <code>: ping</code> keep-alives every <code>event.stream.keep.alive</code>) for a <code>text/event-stream</code> head or <code>Accept</code>, chunked text or JSON lines otherwise; the entry's timeout is the idle allowance, the head's <code>x-ttl</code> (a whole number of seconds) overrides it; a keep-alive that cannot be written ends the stream; a segment the serializer refuses fails it in band with 500 <code>Reply cannot be rendered</code></td>
 </tr>
 <tr>
 <td><code>upload: true</code></td>
-<td>a <code>POST</code> entry's <code>multipart/form-data</code> files in the request map (<code>filename</code>, <code>file_type</code>, <code>file_length</code>, <code>upload</code>, <code>size</code>, bytes in <code>contents</code>), the form's text fields as query parameters, no body; the files and the text fields together, counted in bytes, within <code>rest.upload.max.bytes</code> (16 MiB); a part that is multipart itself → 400 <code>Upload takes text fields and files, not a nested multipart part</code></td>
+<td>a <code>POST</code> entry's <code>multipart/form-data</code> files in the request map (<code>filename</code>, <code>file_type</code>, <code>file_length</code>, <code>upload</code>, <code>size</code>, bytes in <code>contents</code>), the form's text fields as query parameters, no body; the files and the text fields together, counted in bytes, within <code>rest.upload.max.bytes</code> (16 MiB). Read as a browser's form sends it, the same in both packs: a part is <code>form-data</code> with a <code>name</code> and, for a file, a <code>filename</code> (an empty one included), either also in the extended form <code>name*</code> / <code>filename*</code> (RFC 5987: UTF-8 or ISO-8859-1, percent-encoded), which wins; a file's type is its <code>Content-Type</code> as written or <code>application/octet-stream</code>, its bytes as they arrived; a text field is UTF-8, or the ISO-8859-1 or US-ASCII its part declares. Anything else → 400 by name: a part that is multipart itself (<code>Upload takes text fields and files, not a nested multipart part</code>), a part without a name, a <code>name*</code> or <code>filename*</code> that is malformed, in another charset or not the text it declares, a <code>Content-Transfer-Encoding</code> other than <code>7bit</code>, <code>8bit</code>, <code>binary</code>, a <code>Content-Encoding</code>, another charset, a field that is not the text it declares, a body not delimited as declared (<code>Invalid multipart body - ...</code>)</td>
 </tr>
 <tr>
 <td>Precedence</td>

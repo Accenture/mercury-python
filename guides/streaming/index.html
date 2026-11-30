@@ -1658,7 +1658,8 @@ byte-identical to a normal RPC reply; idle expiry fails the stream in-band with 
 standard 408 error body. The <code>x-ttl</code> request header (ms) is the idle allowance
 between segments — your <code>first(..., ttl_seconds=...)</code> can extend it for the whole
 stream. While the producer is quiet, the host emits <code>: ping</code> keep-alive comments
-(<code>event.stream.keep.alive</code>, the engines' config key — default 30s, <code>0</code> disables).</p>
+(<code>event.stream.keep.alive</code>, the engines' config key — default 30s, <code>0</code> disables; a whole number
+of seconds or a duration such as <code>500ms</code> or <code>2m</code>, and a value that is neither stops the start).</p>
 <h2 id="consume-a-stream">Consume a stream<a class="headerlink" href="#consume-a-stream" title="Permanent link">&para;</a></h2>
 <p><code>PostOffice.stream()</code> is the consumer surface — an async iterator yielding the same
 decoded envelopes an engine reply route receives: <code>data</code> segments, then the terminal.

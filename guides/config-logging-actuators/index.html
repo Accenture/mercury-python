@@ -1718,7 +1718,8 @@ an OpenTelemetry Collector.</p>
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nt">otel.service.name</span><span class="p">:</span><span class="w"> </span><span class="s">'my-python-functions'</span>
 </code></pre></div>
 <p>With <code>otel.forwarding=true</code> (the switch is the only thing that turns it on — <code>false</code> by
-default, and <code>-Dotel.forwarding=true</code> at run time is enough), the host also hands each
+default, <code>-Dotel.forwarding=true</code> at run time is enough, and a value that is neither <code>true</code>
+nor <code>false</code> stops the start by name), the host also hands each
 dataset to the engines' extension route <code>distributed.trace.forwarder</code>, where the built-in
 forwarder registers itself at start-up (private, two workers; an application that registers
 its own function on that route wins). Each dataset becomes <strong>one OpenTelemetry span carrying

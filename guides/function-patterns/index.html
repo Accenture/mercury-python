@@ -1730,8 +1730,9 @@ engines' app-log-context feature, on by default) - the standard trace context
 <code>parentSpanId</code>, <code>service</code>, <code>timestamp</code>) - so application logs and the
 distributed-trace records correlate in one aggregation. Customize with your
 own <code>resources/app-log-context.yaml</code> (<code>context:</code> section mapping output keys
-to reserved <code>$tokens</code> or constants, <code>${ENV:default}</code> supported), opt out with
-<code>app.log.context=false</code>, and add per-request key-values from a handler with
+to reserved <code>$tokens</code> or constants, <code>${ENV:default}</code> supported; read as every YAML
+file of the pack is), opt out with <code>app.log.context=false</code> (a switch: any value but
+<code>true</code> or <code>false</code> stops the start), and add per-request key-values from a handler with
 <code>update_context("tenant", "acme")</code> (a logging-only sink; reserved keys are
 guarded; <code>None</code> removes).</p>
 <p>Outside a hosted function (batch jobs, tests), establish context explicitly -

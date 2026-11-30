@@ -29,6 +29,6 @@
 - [Join a Knowledge Graph](https://accenture.github.io/mercury-python/guides/join-knowledge-graph/): graph.task to a declarative target (engines >= v4.11.11), deadlines, the error.* contract.
 
 ## Reference
-- [Configuration Reference](https://accenture.github.io/mercury-python/guides/configuration-reference/): every well-known key, resolution order, substitution syntax.
+- [Configuration Reference](https://accenture.github.io/mercury-python/guides/configuration-reference/): every well-known key, resolution order, substitution syntax, and how a YAML file is read: YAML 1.2.2 — write `true`/`false`, plain decimal numbers and quoted text; never the additional syntax of YAML 1.1 (`yes`/`no`/`on`/`off`, `010`, `0b101`, `1:30`, `16_000`, an unquoted date, the merge key `<<`), which the Java engine reads another way.
 - [HTTP Surface Reference](https://accenture.github.io/mercury-python/guides/http-surface-reference/): /api/event protocol, actuator shapes, the REST automation entries' behaviour (matching, errors, streaming, upload, precedence), error signature, content types.
 - [Release Notes](https://github.com/Accenture/mercury-python/blob/main/CHANGELOG.md)

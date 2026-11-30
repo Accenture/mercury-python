@@ -1272,6 +1272,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#how-a-yaml-file-is-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a YAML file is read
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How a YAML file is read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#write-yaml-122-and-none-of-the-additional-syntax-of-yaml-11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Write YAML 1.2.2, and none of the additional syntax of YAML 1.1
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-text-of-a-value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The text of a value
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-number-a-duration-and-a-switch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A number, a duration and a switch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#well-known-keys-shared-with-the-engines" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1515,6 +1565,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#how-a-yaml-file-is-read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How a YAML file is read
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="How a YAML file is read">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#write-yaml-122-and-none-of-the-additional-syntax-of-yaml-11" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Write YAML 1.2.2, and none of the additional syntax of YAML 1.1
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-text-of-a-value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The text of a value
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-number-a-duration-and-a-switch" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A number, a duration and a switch
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#well-known-keys-shared-with-the-engines" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1565,9 +1665,179 @@
 <li>The configuration file: <code>resources/application.yml</code> | <code>.yaml</code> | <code>.properties</code> next to
    the application file (the file <code>mercury-serve</code> is given, or the script <code>python app.py</code>
    ran), never in the working directory; or <code>--config &lt;path&gt;</code>.</li>
-<li><code>${ENV_VAR:default}</code> substitution inside values: environment first, then a base
-   configuration key of that name, then the default.</li>
+<li><code>${ENV_VAR:default}</code> substitution inside values: the environment variable first, then the
+   configuration key of that name — a <code>-D</code> override of it before the file's value, as a key is
+   read — then the default. A reference that leads back to a key being resolved is logged
+   (<code>Config loop for 'key' detected</code>, as the engines log it) and has no value, so its default
+   stands. A value its references leave empty is no value either, as in the Java engine: with
+   <code>llm.effort: '${LLM_EFFORT:}'</code> and the variable unset, the key reads as its default — the
+   idiom for an optional setting — while an empty text written as one (<code>key: ''</code>) stays one.</li>
 </ol>
+<h2 id="how-a-yaml-file-is-read">How a YAML file is read<a class="headerlink" href="#how-a-yaml-file-is-read" title="Permanent link">&para;</a></h2>
+<p>Every YAML file of the pack — <code>application.yml</code>, <code>rest.yaml</code>, <code>app-log-context.yaml</code>, an
+extension's own file — is read by <strong>YAML 1.2.2</strong>, the same way by the Python pack and the Node.js
+pack. A scalar written without quotes is resolved by the core schema of the
+specification (section 10.3.2), its rows tried in this order:</p>
+<table>
+<thead>
+<tr>
+<th>Written</th>
+<th>Read as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nothing, <code>~</code>, <code>null</code>, <code>Null</code>, <code>NULL</code></td>
+<td>no value: the key reads as a key that is not there, so its default applies</td>
+</tr>
+<tr>
+<td><code>true</code>, <code>True</code>, <code>TRUE</code>, <code>false</code>, <code>False</code>, <code>FALSE</code></td>
+<td>a boolean</td>
+</tr>
+<tr>
+<td><code>[-+]?[0-9]+</code> — <code>16000</code>, <code>-5</code>, <code>010</code></td>
+<td>an integer in base 10, exact at any size: <code>010</code> is 10</td>
+</tr>
+<tr>
+<td><code>0o[0-7]+</code> — <code>0o17</code></td>
+<td>an integer in base 8</td>
+</tr>
+<tr>
+<td><code>0x[0-9a-fA-F]+</code> — <code>0x1F</code></td>
+<td>an integer in base 16</td>
+</tr>
+<tr>
+<td><code>[-+]?[0-9]+(\.[0-9]*)?([eE][-+]?[0-9]+)?</code> with a point or an exponent, or <code>[-+]?\.[0-9]+([eE][-+]?[0-9]+)?</code> — <code>1.5</code>, <code>16000.0</code>, <code>1e3</code>, <code>.5</code></td>
+<td>a float</td>
+</tr>
+<tr>
+<td><code>.inf</code>, <code>.Inf</code>, <code>.INF</code>, also with a sign; <code>.nan</code>, <code>.NaN</code>, <code>.NAN</code></td>
+<td>a float</td>
+</tr>
+<tr>
+<td>anything else, and anything in quotes</td>
+<td>text</td>
+</tr>
+</tbody>
+</table>
+<p>So <code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code>, <code>y</code> and <code>n</code>, a number with an underscore (<code>16_000</code>), in base 2
+(<code>0b101</code>) or in base 60 (<code>1:30</code>), <code>-0x10</code>, a date (<code>2026-11-30</code>), <code>=</code> and <code>&lt;&lt;</code> are text, and <code>&lt;&lt;</code>
+as a key is a key like any other, not the merge key. A switch or a flag written <code>yes</code> is refused by
+name (<code>rest.automation must be true or false</code>), never read as on and never as off. Under an
+explicit tag a scalar is valid when the tag is one of the core schema's (<code>!!str</code>, <code>!!int</code>,
+<code>!!float</code>, <code>!!bool</code>, <code>!!null</code>) and its content one of that tag's rows; a file with any other tag
+(<code>!!binary</code>, <code>!!timestamp</code>, <code>!!set</code>) does not load.</p>
+<h3 id="write-yaml-122-and-none-of-the-additional-syntax-of-yaml-11">Write YAML 1.2.2, and none of the additional syntax of YAML 1.1<a class="headerlink" href="#write-yaml-122-and-none-of-the-additional-syntax-of-yaml-11" title="Permanent link">&para;</a></h3>
+<p>This is the recommendation for whoever writes a file, a developer or an AI assistant. The Java
+engine's reader (SnakeYAML) reads YAML 1.1 and still accepts the older syntax, so a file that uses
+it reads one way in the Java engine and another way in the packs. The Rust engine reads YAML 1.2 as
+well; its library departs from the core schema in three spellings, which the table shows:</p>
+<table>
+<thead>
+<tr>
+<th>Do not write</th>
+<th>The Java engine reads</th>
+<th>The Rust engine reads</th>
+<th>The packs read</th>
+<th>Write</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yes</code>, <code>no</code>, <code>on</code>, <code>off</code></td>
+<td>a boolean</td>
+<td>text</td>
+<td>text</td>
+<td><code>true</code>, <code>false</code></td>
+</tr>
+<tr>
+<td><code>010</code>, <code>08</code></td>
+<td>8 (base 8), text</td>
+<td>text</td>
+<td>10, 8</td>
+<td><code>10</code>, <code>8</code> — or <code>'010'</code> when it is text</td>
+</tr>
+<tr>
+<td><code>0o10</code></td>
+<td>text</td>
+<td>8</td>
+<td>8</td>
+<td><code>8</code></td>
+</tr>
+<tr>
+<td><code>0b101</code></td>
+<td>5</td>
+<td>5</td>
+<td>text</td>
+<td><code>5</code></td>
+</tr>
+<tr>
+<td><code>-0x10</code></td>
+<td>-16</td>
+<td>-16</td>
+<td>text</td>
+<td><code>-16</code></td>
+</tr>
+<tr>
+<td><code>1:30</code></td>
+<td>90 (base 60)</td>
+<td>text</td>
+<td>text</td>
+<td><code>90</code> — or <code>'1:30'</code> when it is text</td>
+</tr>
+<tr>
+<td><code>16_000</code></td>
+<td>16000</td>
+<td>text</td>
+<td>text</td>
+<td><code>16000</code></td>
+</tr>
+<tr>
+<td><code>2026-11-30</code></td>
+<td>a date, written in the time zone of its JVM</td>
+<td>text</td>
+<td>text</td>
+<td><code>'2026-11-30'</code></td>
+</tr>
+<tr>
+<td><code>&lt;&lt;: *base</code></td>
+<td>the merge key</td>
+<td>a key named <code>&lt;&lt;</code></td>
+<td>a key named <code>&lt;&lt;</code></td>
+<td>the keys themselves</td>
+</tr>
+</tbody>
+</table>
+<p><code>yes</code>/<code>no</code>/<code>on</code>/<code>off</code>, <code>0b101</code>, <code>1:30</code>, <code>16_000</code> and the merge key are syntax of YAML 1.1 only. A
+number with a leading zero (<code>010</code>, <code>08</code>), <code>0o10</code> and an unquoted date are valid YAML 1.2.2 and are
+to be avoided all the same, because the Java engine reads them another way and the Rust engine keeps a
+number with a leading zero as text. <code>y</code> and <code>n</code>, booleans
+in YAML 1.1 itself, are text in every runtime. The forms every runtime reads alike: <code>true</code> and <code>false</code>; a plain decimal number without a leading zero, an underscore or a
+colon (<code>16000</code>, <code>-5</code>, <code>1.5</code>, <code>1e3</code>); <code>0x</code> for base 16 (<code>0x1F</code>); and quotes around any text that
+could be read as a boolean, a number, a date or no value (<code>'true'</code>, <code>'010'</code>, <code>'1e3'</code>,
+<code>'2026-11-30'</code>, <code>'null'</code>).</p>
+<h3 id="the-text-of-a-value">The text of a value<a class="headerlink" href="#the-text-of-a-value" title="Permanent link">&para;</a></h3>
+<p>As text — what <code>get_property</code> returns, and what a reference inside a longer text is replaced by — a
+boolean is <code>true</code> or <code>false</code> and a float keeps its point (<code>1.0</code>, never <code>1</code>), so
+<code>info.app.version: 1.0</code> reads <code>1.0</code> in both packs; a float is written as Python writes one, which
+is the Java engine's text too between 0.001 and 10,000,000. A mapping key YAML read as something
+other than text (<code>True:</code>, <code>8080:</code>) is the text of that value (<code>true</code>, <code>8080</code>). A tab is read as two
+spaces, as the Java engine reads a file, so one indented with tabs loads. A file whose document is
+not a mapping has no keys, and the last of two equal keys stands.</p>
+<h2 id="a-number-a-duration-and-a-switch">A number, a duration and a switch<a class="headerlink" href="#a-number-a-duration-and-a-switch" title="Permanent link">&para;</a></h2>
+<p>The settings of the host read these by one rule, the same in both packs; a value that is none of
+them stops the start by name instead of being read as off or as a default:</p>
+<ul>
+<li><strong>a whole number</strong> — a number with a whole value (<code>16000</code>, <code>16000.0</code>), or text of the digits
+  <code>0</code>-<code>9</code> with white space around them at most, up to 9007199254740991. A sign, an underscore, a
+  point or an exponent in text and a digit of another script are refused
+  (<code>rest.upload.max.bytes must be a whole number &gt;= 0</code>);</li>
+<li><strong>a duration</strong> — such a number, in seconds, or the number and, right after it, one of <code>ms</code>, <code>s</code>,
+  <code>m</code>, <code>h</code>, <code>d</code>: <code>30</code>, <code>30s</code>, <code>500ms</code>, <code>2m</code>
+  (<code>event.stream.keep.alive must be a duration such as 30s, 2m or 500ms (seconds, ms, s, m, h, d), or 0 for none</code>);</li>
+<li><strong>a switch</strong> — the boolean <code>true</code> or <code>false</code>, or that text in any letter case; no value and an
+  empty one are the default (<code>rest.automation must be true or false</code>).</li>
+</ul>
 <h2 id="well-known-keys-shared-with-the-engines">Well-known keys (shared with the engines)<a class="headerlink" href="#well-known-keys-shared-with-the-engines" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1585,7 +1855,7 @@
 </tr>
 <tr>
 <td><code>rest.server.port</code></td>
-<td>Event API + actuator port</td>
+<td>Event API + actuator port: a whole number up to 65535, <code>0</code> for one the system picks</td>
 <td><code>8085</code></td>
 </tr>
 <tr>
@@ -1597,6 +1867,11 @@
 <td><code>log.level</code></td>
 <td>log level; the <code>LOG_LEVEL</code> environment variable wins</td>
 <td><code>INFO</code></td>
+</tr>
+<tr>
+<td><code>app.log.context</code></td>
+<td>the application log context: a <code>context</code> block on every structured log line inside a traced request (<a href="../function-patterns/#trace-context-and-span-lineage">guide</a>); a switch — <code>false</code> opts out, any value but <code>true</code> or <code>false</code> stops the start</td>
+<td><code>true</code></td>
 </tr>
 <tr>
 <td><code>info.app.version</code></td>
@@ -1630,7 +1905,7 @@
 </tr>
 <tr>
 <td><code>rest.automation</code></td>
-<td>REST automation on: the entries of <code>rest.yaml</code> served in front of the functions (<a href="../rest-automation/">guide</a>)</td>
+<td>REST automation on: the entries of <code>rest.yaml</code> served in front of the functions (<a href="../rest-automation/">guide</a>); a switch — any value but <code>true</code> or <code>false</code> stops the start</td>
 <td><code>false</code></td>
 </tr>
 <tr>
@@ -1640,7 +1915,7 @@
 </tr>
 <tr>
 <td><code>rest.upload.max.bytes</code></td>
-<td>the bound on one upload: its files and its text fields together, counted in bytes (413 beyond it)</td>
+<td>the bound on one upload: its files and its text fields together, counted in bytes (413 beyond it); a whole number</td>
 <td><code>16777216</code></td>
 </tr>
 <tr>
@@ -1660,7 +1935,7 @@
 </tr>
 <tr>
 <td><code>event.stream.keep.alive</code></td>
-<td>the keep-alive comment interval of a Server-Sent Events reply (<code>/api/event</code> and streaming entries); <code>0</code> disables</td>
+<td>the keep-alive comment interval of a Server-Sent Events reply (<code>/api/event</code> and streaming entries): a duration up to 2147483647 ms (about 24.8 days, the longest a timer of the Node.js pack holds); <code>0</code> disables</td>
 <td><code>30s</code></td>
 </tr>
 <tr>
@@ -1670,7 +1945,7 @@
 </tr>
 <tr>
 <td><code>otel.forwarding</code></td>
-<td>the OpenTelemetry forwarder's master switch (<a href="../config-logging-actuators/#distributed-tracing-the-opentelemetry-forwarder-opt-in">guide</a>)</td>
+<td>the OpenTelemetry forwarder's master switch (<a href="../config-logging-actuators/#distributed-tracing-the-opentelemetry-forwarder-opt-in">guide</a>); a switch — any value but <code>true</code> or <code>false</code> stops the start</td>
 <td><code>false</code></td>
 </tr>
 <tr>
