@@ -13,6 +13,7 @@ module publishes, byte for byte, since the Node.js twin carries the same files.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib.util
 import io
 import json
@@ -20,11 +21,13 @@ import logging
 import os
 import re
 import sys
+import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
@@ -120,6 +123,11 @@ async def _astatus(coroutine: Any) -> tuple[int, str]:
     except AppException as exc:
         return exc.status, exc.message
     raise AssertionError("expected a refusal")
+
+
+def _probes(block: str) -> list[list[str]]:
+    """The rows of a block of probes: the words of every line that is not a comment."""
+    return [line.split() for line in block.splitlines() if line and not line.startswith("#")]
 
 
 # --- the workspace -------------------------------------------------------------------------------
@@ -307,6 +315,26 @@ def test_write_respects_the_extension_list_and_the_size_limit(
     assert "over the workspace's limit of 1024" in message
 
 
+def test_write_refuses_a_path_that_runs_through_a_file(files: Any, workspace: Path) -> None:
+    for path in ("notes/plan.md/x.txt", "notes/plan.md/deep/x.txt"):
+        for mode in ("create", "overwrite", "append"):
+            body = {"path": path, "content": "a", "mode": mode}
+            assert _status(lambda body=body: files.write({}, body)) == (
+                400,
+                "notes/plan.md is not a directory",
+            )
+    assert (workspace / "notes" / "plan.md").read_text(encoding="utf-8") == (
+        "# Plan\n\nWrite the tools.\n"
+    )
+
+
+def test_list_skips_a_link_whose_target_is_gone(files: Any, workspace: Path) -> None:
+    os.symlink(workspace / "nowhere", workspace / "notes" / "gone")
+    assert [e["path"] for e in files.list({}, {"path": "notes"})["entries"]] == ["notes/plan.md"]
+    assert [e["path"] for e in files.list({}, {"glob": "notes/*"})["entries"]] == ["notes/plan.md"]
+    assert files.search({}, {"pattern": "Plan", "path": "notes"})["files_searched"] == 1
+
+
 def test_list_the_root_and_a_folder(files: Any) -> None:
     reply = files.list({}, {})
     assert reply["truncated"] is False
@@ -348,6 +376,232 @@ def test_list_with_a_glob_and_a_cap(files: Any) -> None:
     )
     assert files.list({}, {"max_entries": 5000})["truncated"] is False, (
         "over the cap is capped, not refused"
+    )
+
+
+# The tree and the probes of the glob grammar. The Node.js twin's test file carries the same two
+# texts, line for line: the walk is each pack's own, so a pattern returns the same entries in both.
+GLOB_TREE = r"""
+# the tree: a file, a folder, or a link and where it points (outside is a folder beside the workspace)
+file README.md
+file a.py
+file Upper.PY
+file src/app.py
+file src/util.py
+file src/README.md
+file src/pkg/mod.py
+file src/pkg/deep/leaf.py
+file src/pkg/deep/leaf.txt
+file docs/guide.md
+file docs/api/index.md
+file docs/api/v1/ref.md
+folder empty
+file .env
+file .hidden/secret.md
+file src/.cache/x.py
+file odd/[x].txt
+file odd/x.txt
+file odd/y.txt
+file odd/-.txt
+file odd/!.txt
+file odd/^.txt
+file odd/].txt
+file odd/a]b.txt
+file odd/star*.txt
+file odd/q?.txt
+file odd/x.tx
+file odd/x.txtt
+file odd/noext
+file odd/café.txt
+file odd/😀.txt
+link link-file.py src/app.py
+link link-dir docs
+link docs/link-pkg src/pkg
+link link-out ../outside
+link link-dangling nowhere
+"""
+
+GLOB_PROBES = r"""
+# a path, a glob and the entries file.list returns for them, a folder with a slash at its end
+. ** => README.md Upper.PY a.py docs/ docs/api/ docs/api/index.md docs/api/v1/ docs/api/v1/ref.md docs/guide.md docs/link-pkg/ empty/ link-dir/ link-file.py odd/ odd/!.txt odd/-.txt odd/[x].txt odd/].txt odd/^.txt odd/a]b.txt odd/café.txt odd/noext odd/q?.txt odd/star*.txt odd/x.tx odd/x.txt odd/x.txtt odd/y.txt odd/😀.txt src/ src/README.md src/app.py src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py src/util.py
+. **/* => README.md Upper.PY a.py docs/ docs/api/ docs/api/index.md docs/api/v1/ docs/api/v1/ref.md docs/guide.md docs/link-pkg/ empty/ link-dir/ link-file.py odd/ odd/!.txt odd/-.txt odd/[x].txt odd/].txt odd/^.txt odd/a]b.txt odd/café.txt odd/noext odd/q?.txt odd/star*.txt odd/x.tx odd/x.txt odd/x.txtt odd/y.txt odd/😀.txt src/ src/README.md src/app.py src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py src/util.py
+. src/**/** => src/ src/README.md src/app.py src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py src/util.py
+. src/** => src/ src/README.md src/app.py src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py src/util.py
+src ** => src/README.md src/app.py src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py src/util.py
+src/pkg ** => src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py
+empty ** =>
+. docs/api/** => docs/api/ docs/api/index.md docs/api/v1/ docs/api/v1/ref.md
+. **/pkg/** => src/pkg/ src/pkg/deep/ src/pkg/deep/leaf.py src/pkg/deep/leaf.txt src/pkg/mod.py
+# a slash at the end: folders only
+. **/ => docs/ docs/api/ docs/api/v1/ docs/link-pkg/ empty/ link-dir/ odd/ src/ src/pkg/ src/pkg/deep/
+. */ => docs/ empty/ link-dir/ odd/ src/
+. src/**/ => src/ src/pkg/ src/pkg/deep/
+. src/*.py/ =>
+# within a folder, and across folders with **
+. * => README.md Upper.PY a.py docs/ empty/ link-dir/ link-file.py odd/ src/
+. *.py => a.py link-file.py
+. **/*.py => a.py link-file.py src/app.py src/pkg/deep/leaf.py src/pkg/mod.py src/util.py
+. src/**/*.py => src/app.py src/pkg/deep/leaf.py src/pkg/mod.py src/util.py
+. **/**/*.md => README.md docs/api/index.md docs/api/v1/ref.md docs/guide.md src/README.md
+. src/* => src/README.md src/app.py src/pkg/ src/util.py
+. src/*/* => src/pkg/deep/ src/pkg/mod.py
+. */*.md => docs/guide.md src/README.md
+. **/deep => src/pkg/deep/
+. **/leaf.* => src/pkg/deep/leaf.py src/pkg/deep/leaf.txt
+. src => src/
+. src/pkg/deep/leaf.py => src/pkg/deep/leaf.py
+. nothing =>
+# ** that is not a whole segment is a star; . and empty segments count for nothing
+. **.py => a.py link-file.py
+. src/**.py => src/app.py src/util.py
+. src/*** => src/README.md src/app.py src/pkg/ src/util.py
+. ./src/*.py => src/app.py src/util.py
+. src/./*.py => src/app.py src/util.py
+. src//*.py => src/app.py src/util.py
+# names are matched with their case
+. *.PY => Upper.PY
+. upper.py =>
+. [Uu]pper.* => Upper.PY
+# classes: ! first negates, ^ is a member, a ] first is a member, a range written backwards holds nothing,
+# a [ that never closes is itself, and no class matches the slash
+. odd/[x].txt => odd/x.txt
+. odd/[[]x].txt => odd/[x].txt
+. odd/[xy].txt => odd/x.txt odd/y.txt
+. odd/[!x].txt => odd/!.txt odd/-.txt odd/].txt odd/^.txt odd/y.txt odd/😀.txt
+. odd/[^x].txt => odd/^.txt odd/x.txt
+. odd/[x-y].txt => odd/x.txt odd/y.txt
+. odd/[y-x].txt =>
+. odd/[]].txt => odd/].txt
+. odd/[!]].txt => odd/!.txt odd/-.txt odd/^.txt odd/x.txt odd/y.txt odd/😀.txt
+. odd/[]x].txt => odd/].txt odd/x.txt
+. odd/[-x].txt => odd/-.txt odd/x.txt
+. odd/[x-].txt => odd/-.txt odd/x.txt
+. odd/[.txt =>
+. odd/[x.txt =>
+. odd/[!].txt =>
+. odd/a[]]b.txt => odd/a]b.txt
+. odd/star[*].txt => odd/star*.txt
+. odd/star*.txt => odd/star*.txt
+. odd/q[?].txt => odd/q?.txt
+. odd[!x]x.txt =>
+. odd[+-a]x.txt =>
+# ? is one character, whatever its size
+. odd/?.txt => odd/!.txt odd/-.txt odd/].txt odd/^.txt odd/x.txt odd/y.txt odd/😀.txt
+. odd/??.txt => odd/q?.txt
+. odd/caf?.txt => odd/café.txt
+. odd/x.tx? => odd/x.txt
+. odd/*.t* => odd/!.txt odd/-.txt odd/[x].txt odd/].txt odd/^.txt odd/a]b.txt odd/café.txt odd/q?.txt odd/star*.txt odd/x.tx odd/x.txt odd/x.txtt odd/y.txt odd/😀.txt
+# hidden entries are not exposed
+. .* =>
+. **/.cache/* =>
+# a link is an entry: it is shown when it stays inside the workspace and something is there, and a
+# pattern never goes through it; the path argument is resolved first, links followed
+. link-* => link-dir/ link-file.py
+. link-file.py => link-file.py
+. link-dir => link-dir/
+. link-dir/* =>
+. link-dir/** => link-dir/
+. docs/link-pkg/** => docs/link-pkg/
+. **/mod.py => src/pkg/mod.py
+. link-out =>
+. link-out/* =>
+. link-dangling =>
+link-dir * => docs/api/ docs/guide.md docs/link-pkg/
+# refused by rule
+. .. => 400 glob is not a valid pattern (no .. in a pattern)
+. ../* => 400 glob is not a valid pattern (no .. in a pattern)
+. src/../*.md => 400 glob is not a valid pattern (no .. in a pattern)
+. /abs/* => 400 glob is not a valid pattern (a pattern is relative to path)
+. \abs => 400 glob is not a valid pattern (a pattern is relative to path)
+. C:\x => 400 glob is not a valid pattern (a pattern is relative to path)
+. C:x => 400 glob is not a valid pattern (a pattern is relative to path)
+. . => 400 glob is not a valid pattern (it names no entry)
+. ./ => 400 glob is not a valid pattern (it names no entry)
+"""
+
+
+@pytest.fixture
+def glob_files(tmp_path: Path, configure: Callable[[dict[str, Any]], None]) -> Any:
+    """The file tools over the tree GLOB_TREE describes."""
+    root = tmp_path / "root"
+    (tmp_path / "outside").mkdir()
+    root.mkdir()
+    for kind, name, *target in _probes(GLOB_TREE):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if kind == "file":
+            path.write_text(f"{name}\n", encoding="utf-8")
+        elif kind == "folder":
+            path.mkdir()
+        else:
+            os.symlink(root / target[0], path)
+    configure({tools.FILE_ROOT: str(root)})
+    return tools.FileTools(tools.load_file_sandbox())
+
+
+def _listed(files: Any, path: str, glob: str) -> str:
+    """What file.list answers for a path and a glob, as the probes write it: the entries, a
+    folder with a slash at its end, or the status and the message of a refusal."""
+    try:
+        entries = files.list({}, {"path": path, "glob": glob, "max_entries": 2000})["entries"]
+    except AppException as exc:
+        return f"{exc.status} {exc.message}"
+    return " ".join(e["path"] + ("/" if e["type"] == "directory" else "") for e in entries)
+
+
+def test_a_glob_returns_the_same_entries_in_both_packs(glob_files: Any) -> None:
+    wrong: list[tuple[str, str, str]] = []
+    for line in GLOB_PROBES.split("\n"):
+        if not line or line.startswith("#"):
+            continue
+        probe, _, expected = line.partition(" =>")
+        path, glob = probe.split()
+        got = _listed(glob_files, path, glob)
+        if got != expected.strip():
+            wrong.append((probe, expected.strip(), got))
+    assert wrong == [], "a pattern that ends in ** names everything beneath"
+    assert _listed(glob_files, ".", " ") == (
+        "400 glob is not a valid pattern (a pattern is relative to path)"
+    )
+
+
+def test_a_search_walks_the_files_its_glob_names(glob_files: Any) -> None:
+    everything = glob_files.search({}, {"pattern": "leaf", "glob": "**"})
+    assert everything["files_searched"] == 28, "every file beneath, a link to a file among them"
+    assert [m["path"] for m in everything["matches"]] == [
+        "src/pkg/deep/leaf.py",
+        "src/pkg/deep/leaf.txt",
+    ]
+    assert glob_files.search({}, {"pattern": "leaf"})["files_searched"] == 28
+    beneath = glob_files.search({}, {"pattern": "leaf", "glob": "src/**"})
+    assert beneath["files_searched"] == 6
+    assert len(beneath["matches"]) == 2
+    assert glob_files.search({}, {"pattern": "leaf", "glob": "*/"})["files_searched"] == 0, (
+        "a pattern that ends in a slash names folders, and a search reads files"
+    )
+
+
+def test_the_walk_reads_only_the_folders_a_pattern_can_reach(
+    glob_files: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[str] = []
+    scandir = os.scandir
+
+    def counting(path: str) -> Any:
+        read.append(os.path.relpath(path, glob_files.root))
+        return scandir(path)
+
+    monkeypatch.setattr(tools.os, "scandir", counting)
+    assert _listed(glob_files, ".", "src/pkg/*.py") == "src/pkg/mod.py"
+    assert sorted(read) == [".", "src", "src/pkg"], (
+        "a folder is entered only when its name matches the segment at its level"
+    )
+    read.clear()
+    assert _listed(glob_files, ".", "src/**/*.py") == (
+        "src/app.py src/pkg/deep/leaf.py src/pkg/mod.py src/util.py"
+    )
+    assert sorted(read) == [".", "src", "src/.cache", "src/pkg", "src/pkg/deep"], (
+        "beneath the first ** every folder is entered"
     )
 
 
@@ -398,6 +652,19 @@ def test_search_caps_and_refusals(
         "over the cap is capped, not refused"
     )
     assert _status(lambda: files.search({}, {"pattern": "a", "path": "../"}))[0] == 400
+
+
+def test_search_counts_lines_by_the_line_feed(files: Any, workspace: Path) -> None:
+    first = "one\rtwo\x0bthree\x0cfour\x1cfive\x1dsix\x1eseven\x85eight\u2028nine\u2029ten"
+    (workspace / "lines.txt").write_bytes(f"{first}\r\neleven\nneedle\n".encode())
+
+    def found(pattern: str) -> list[tuple[int, str]]:
+        reply = files.search({}, {"pattern": pattern, "glob": "lines.txt"})
+        return [(m["line"], m["text"]) for m in reply["matches"]]
+
+    assert found("needle") == [(3, "needle")], "a line ends at a line feed, and nowhere else"
+    assert found("eleven") == [(2, "eleven")]
+    assert found("four") == [(1, first)], "the carriage return before a line feed ends the line"
 
 
 # --- HTML to text --------------------------------------------------------------------------------
@@ -466,6 +733,37 @@ def test_html_to_text_survives_broken_markup() -> None:
     assert tools.html_to_text("", "")[1] == ""
 
 
+def test_html_names_match_the_tables_own_keys_only() -> None:
+    assert tools.html_to_text("<p>a &constructor; b &valueOf; c &lt; d</p>")[1] == (
+        "a &constructor; b &valueOf; c < d"
+    )
+    page = "<p>before</p><constructor>inside</constructor><p>after</p>"
+    assert tools.html_to_text(page)[1] == "before\n\ninside\n\nafter"
+    assert tools.html_to_text(page, markdown=True)[1] == "before\n\ninside\n\nafter", (
+        "an element that is no heading is not read as one"
+    )
+
+
+def test_a_link_scheme_is_read_in_any_case() -> None:
+    page = (
+        '<p><a href="JavaScript:run()">one</a> <a href="MAILTO:x@example.com">two</a> '
+        '<a href="Tel:+1">three</a> <a href="/ok">four</a></p>'
+    )
+    _title, text, links = tools.html_to_text(page, "https://h/", markdown=True)
+    assert links == ["https://h/ok"], "a script, a mail and a phone link are no links to follow"
+    assert text == "one two three [four](https://h/ok)"
+
+
+def test_an_address_that_cannot_be_read_stays_as_written() -> None:
+    page = (
+        '<p><a href="http://[bad">one</a> <a href="//[bad/x">two</a> '
+        '<a href="http://h:port/x">three</a> <a href="/ok">four</a></p>'
+    )
+    _title, text, links = tools.html_to_text(page, "https://h/")
+    assert text == "one two three four"
+    assert links == ["http://[bad", "//[bad/x", "http://h:port/x", "https://h/ok"]
+
+
 # --- the web sandbox without a network -----------------------------------------------------------
 
 
@@ -504,6 +802,76 @@ def test_host_rules_are_parsed_with_scheme_and_port() -> None:
         with pytest.raises(tools.ToolsError) as failure:
             tools.parse_host_rules((bad,))
         assert message in str(failure.value)
+
+
+def test_an_allowlist_entry_that_starts_with_a_class_is_a_pattern() -> None:
+    rules = tools.parse_host_rules(
+        (
+            "[ab].example.com",
+            "[ab].example.com:8443",
+            "http://[!ab].example.org",
+            "[::1]:8080",
+            "[127.0.0.1]",
+            "x[y.example.net",
+        )
+    )
+    assert [(r.pattern, r.scheme, r.port) for r in rules] == [
+        ("[ab].example.com", "https", None),
+        ("[ab].example.com", "https", 8443),
+        ("[!ab].example.org", "http", None),
+        ("::1", "https", 8080),
+        ("127.0.0.1", "https", None),
+        ("x[y.example.net", "https", None),
+    ]
+    for bad in ("[::1]x", "[::1", "[ab.example.com"):
+        with pytest.raises(tools.ToolsError) as failure:
+            tools.parse_host_rules((bad,))
+        assert f"{bad} is not a host pattern" in str(failure.value)
+    sandbox = tools.WebSandbox(rules=rules)
+    assert sandbox.check_url("https://a.example.com/").geturl() == "https://a.example.com/"
+    assert sandbox.check_url("https://b.example.com:8443/").geturl() == (
+        "https://b.example.com:8443/"
+    )
+    assert sandbox.check_url("http://c.example.org/x").geturl() == "http://c.example.org/x"
+    for url, host in (
+        ("https://c.example.com/", "c.example.com"),
+        ("https://ab/", "ab"),
+        ("http://a.example.org/", "a.example.org"),
+        ("https://xy.example.net/", "xy.example.net"),
+    ):
+        assert _status(lambda url=url: sandbox.check_url(url)) == (
+            400,
+            f"{host} is not one of the sites this agent may reach ({tools.WEB_ALLOW})",
+        )
+
+
+def test_an_exclamation_mark_negates_a_class_only_when_it_is_first() -> None:
+    glob = tools.compile_glob("[b-a!x]")
+    assert [glob.test(name) for name in ("x", "!", "y")] == [True, True, False], (
+        "a range written backwards holds nothing, and the ! after it is a member"
+    )
+    sandbox = tools.WebSandbox(
+        rules=tools.parse_host_rules(("[b-a!x].example.com", "[!b-a!x].example.org"))
+    )
+    assert sandbox.matches("x.example.com", "https", 443) == (True, True)
+    assert sandbox.matches("y.example.com", "https", 443) == (False, False)
+    assert sandbox.matches("y.example.org", "https", 443) == (True, True)
+    assert sandbox.matches("x.example.org", "https", 443) == (False, False)
+
+
+def test_a_pattern_of_many_stars_is_matched_in_bounded_time() -> None:
+    pattern = "*a" * 11 + "*b"  # twelve stars, a literal between each
+    name = "a" * 5000  # every literal but the last is there
+    began = time.perf_counter()
+    assert tools.compile_glob(pattern).test(name) is False
+    assert tools.compile_glob(pattern).test(f"{name}b") is True
+    folders = "/".join("a" * 400)  # and the same one level up: twelve ** over 400 folders
+    assert tools.compile_glob("**/a/" * 12 + "b").test(folders) is False
+    sandbox = tools.WebSandbox(rules=tools.parse_host_rules((pattern,)))
+    assert sandbox.matches(name, "https", 443) == (False, False)
+    assert time.perf_counter() - began < 2, (
+        "the time is bounded by the pattern times the name, however many stars"
+    )
 
 
 @pytest.fixture
@@ -564,7 +932,7 @@ def test_check_url_refuses_by_rule(sandbox: Any, url: str, message: str) -> None
         ("224.0.0.1", "multicast"),
         ("0.0.0.0", "unspecified"),
         ("::1", "loopback"),
-        ("::ffff:10.0.0.1", "private"),
+        ("::ffff:10.0.0.1", "reserved"),
         ("fe80::1", "link-local"),
         ("fc00::1", "private"),
         ("93.184.216.34", None),
@@ -575,6 +943,319 @@ def test_address_kinds(address: str, kind: str | None) -> None:
     import ipaddress
 
     assert tools.address_kind(ipaddress.ip_address(address)) == kind
+
+
+# The probes of the address classification - an address and the kind its refusal names, `public`
+# where it is not refused. The Node.js twin's test file carries the same text, line for line.
+ADDRESS_PROBES = """
+# IPv4: each block of the table at its first and its last address, and the address on either side
+126.255.255.255 public
+127.0.0.0 loopback
+127.255.255.255 loopback
+128.0.0.0 public
+169.253.255.255 public
+169.254.0.0 link-local
+169.254.255.255 link-local
+169.255.0.0 public
+223.255.255.255 public
+224.0.0.0 multicast
+239.255.255.255 multicast
+240.0.0.0 private
+0.0.0.0 unspecified
+0.0.0.1 private
+192.0.0.8 private
+192.0.0.9 private
+192.0.0.10 private
+192.0.0.11 private
+0.255.255.255 private
+1.0.0.0 public
+9.255.255.255 public
+10.0.0.0 private
+10.255.255.255 private
+11.0.0.0 public
+100.63.255.255 public
+100.64.0.0 private
+100.127.255.255 private
+100.128.0.0 public
+172.15.255.255 public
+172.16.0.0 private
+172.31.255.255 private
+172.32.0.0 public
+191.255.255.255 public
+192.0.0.0 private
+192.0.0.255 private
+192.0.1.0 public
+192.0.1.255 public
+192.0.2.0 private
+192.0.2.255 private
+192.0.3.0 public
+192.167.255.255 public
+192.168.0.0 private
+192.168.255.255 private
+192.169.0.0 public
+198.17.255.255 public
+198.18.0.0 private
+198.19.255.255 private
+198.20.0.0 public
+198.51.99.255 public
+198.51.100.0 private
+198.51.100.255 private
+198.51.101.0 public
+203.0.112.255 public
+203.0.113.0 private
+203.0.113.255 private
+203.0.114.0 public
+255.255.255.255 private
+# IPv6: the same, and addresses of special-purpose blocks the table does not name one by one - they are
+# refused with everything outside the global unicast block, or with the block they lie in
+:: unspecified
+::1 loopback
+::2 reserved
+fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+fe80:: link-local
+febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff link-local
+fec0:: reserved
+feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+ff00:: multicast
+ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff multicast
+2001:1:: private
+2001:1::1 private
+2001:1::2 private
+2001:1::3 private
+2001:2:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:3:: private
+2001:3:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:4:: private
+2001:4:111:ffff:ffff:ffff:ffff:ffff private
+2001:4:112:: private
+2001:4:112:ffff:ffff:ffff:ffff:ffff private
+2001:4:113:: private
+2001:1f:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:20:: private
+2001:2f:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:30:: private
+2001:3f:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:40:: private
+64:ff9b:0:ffff:ffff:ffff:ffff:ffff reserved
+64:ff9b:1:: reserved
+64:ff9b:1:ffff:ffff:ffff:ffff:ffff reserved
+64:ff9b:2:: reserved
+ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+100:: reserved
+100::ffff:ffff:ffff:ffff reserved
+100:0:0:1:: reserved
+2000:ffff:ffff:ffff:ffff:ffff:ffff:ffff public
+2001:: private
+2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:200:: public
+2001:db7:ffff:ffff:ffff:ffff:ffff:ffff public
+2001:db8:: private
+2001:db8:ffff:ffff:ffff:ffff:ffff:ffff private
+2001:db9:: public
+2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff public
+2002:: private
+2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff private
+2003:: public
+3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff public
+3fff:: private
+3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff private
+3fff:1000:: public
+fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+fc00:: private
+fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff private
+fe00:: reserved
+1ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+200:: reserved
+3ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+400:: reserved
+7ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+800:: reserved
+fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+1000:: reserved
+1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+2000:: public
+3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff public
+4000:: reserved
+5fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+6000:: reserved
+7fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+8000:: reserved
+9fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+a000:: reserved
+bfff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+c000:: reserved
+dfff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+e000:: reserved
+efff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+f000:: reserved
+f7ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff reserved
+f800:: reserved
+# an IPv4-mapped address is no global unicast address: it is refused whatever it carries, in any spelling
+::ffff:127.0.0.1 reserved
+::ffff:7f00:1 reserved
+::FFFF:7F00:1 reserved
+0:0:0:0:0:ffff:7f00:1 reserved
+0000:0000:0000:0000:0000:ffff:7f00:0001 reserved
+0:0:0:0:0:ffff:127.0.0.1 reserved
+::ffff:10.0.0.1 reserved
+::ffff:a00:1 reserved
+::ffff:0a00:0001 reserved
+::ffff:172.16.5.5 reserved
+::ffff:ac10:505 reserved
+::ffff:192.168.1.1 reserved
+::ffff:c0a8:101 reserved
+::ffff:100.64.0.1 reserved
+::ffff:6440:1 reserved
+::ffff:192.0.2.1 reserved
+::ffff:c000:201 reserved
+::ffff:169.254.169.254 reserved
+::ffff:a9fe:a9fe reserved
+::ffff:224.0.0.1 reserved
+::ffff:e000:1 reserved
+::ffff:0.0.0.0 reserved
+::ffff:0:0 reserved
+::ffff:192.0.0.9 reserved
+::ffff:8.8.8.8 reserved
+::ffff:808:808 reserved
+0:0:0:0:0:ffff:808:808 reserved
+::ffff:93.184.216.34 reserved
+# and so are the blocks beside the mapped one
+::fffe:7f00:1 reserved
+::fffe:808:808 reserved
+::1:0:7f00:1 reserved
+::1:0:808:808 reserved
+::ffff:0:7f00:1 reserved
+::ffff:0:8.8.8.8 reserved
+# the other blocks whose addresses carry an IPv4 address are refused whole, whatever they carry:
+# IPv4-compatible, translated (64:ff9b::/96 and the local-use block beside it), 6to4, Teredo
+::127.0.0.1 reserved
+::7f00:1 reserved
+::8.8.8.8 reserved
+::808:808 reserved
+64:ff9b::127.0.0.1 reserved
+64:ff9b::7f00:1 reserved
+64:ff9b::8.8.8.8 reserved
+64:ff9b::808:808 reserved
+0064:ff9b:0000:0000:0000:0000:0808:0808 reserved
+64:ff9b:1::10.0.0.1 reserved
+64:ff9b:1::808:808 reserved
+2002:7f00:1:: private
+2002:7f00:0001:0000:0000:0000:0000:0000 private
+2002:808:808::1 private
+2001:0:7f00:1::1 private
+2001:0:808:808::1 private
+# the same address in other spellings: written out, with leading zeros, in upper case, with a zone
+0:0:0:0:0:0:0:0 unspecified
+0000:0000:0000:0000:0000:0000:0000:0000 unspecified
+::0.0.0.0 unspecified
+0:0:0:0:0:0:0:1 loopback
+0000:0000:0000:0000:0000:0000:0000:0001 loopback
+::0001 loopback
+0::1 loopback
+::0.0.0.1 loopback
+FE80::1 link-local
+fe80:0000:0000:0000:0000:0000:0000:0001 link-local
+fe80::1%eth0 link-local
+fe80::5efe:10.0.0.1 link-local
+FF02::1 multicast
+ff02:0:0:0:0:0:0:1 multicast
+FC00::1 private
+fd00:0:0:0:0:0:0:1 private
+fd12:3456:789a::1 private
+FEC0::1 reserved
+fec0:0000:0000:0000:0000:0000:0000:0001 reserved
+2001:DB8::1 private
+2001:0db8:0000:0000:0000:0000:0000:0001 private
+2001:db8::192.0.2.1 private
+2606:4700:4700::1111 public
+2606:4700:4700:0:0:0:0:1111 public
+2606:4700:4700:0000:0000:0000:0000:1111 public
+2606:4700:4700::17.17.17.17 public
+2A00:1450:4001:81B::200E public
+2606:2800:220:1:248:1893:25c8:1946 public
+"""
+
+# The same for a URL: the kind the address check names for its host.
+URL_PROBES = """
+# a URL whose host is an address literal is classified by the address, however the literal is spelled
+http://[::ffff:127.0.0.1]:8080/ reserved
+http://[::ffff:7f00:1]:8080/ reserved
+http://[::FFFF:7F00:1]/ reserved
+http://[0:0:0:0:0:ffff:7f00:1]/ reserved
+http://[0000:0000:0000:0000:0000:ffff:7f00:0001]/ reserved
+http://[0:0:0:0:0:FFFF:127.0.0.1]/ reserved
+http://[::ffff:10.0.0.1]/ reserved
+http://[::ffff:a00:1]/ reserved
+http://[::ffff:169.254.169.254]/ reserved
+http://[::ffff:a9fe:a9fe]/ reserved
+http://[::ffff:100.64.0.1]/ reserved
+http://[::ffff:6440:1]/ reserved
+http://[::ffff:8.8.8.8]/ reserved
+http://[::ffff:808:808]/ reserved
+http://[::1]/ loopback
+http://[0:0:0:0:0:0:0:1]/ loopback
+http://[::]/ unspecified
+http://[::127.0.0.1]/ reserved
+http://[::7f00:1]/ reserved
+http://[64:ff9b::127.0.0.1]/ reserved
+http://[64:ff9b::808:808]/ reserved
+http://[2002:7f00:1::]/ private
+http://[2001:db8::1]/ private
+http://[fe80::1]/ link-local
+http://[fc00::1]/ private
+http://[fec0::1]/ reserved
+http://[ff02::1]/ multicast
+http://[2606:4700:4700::1111]/ public
+http://127.0.0.1/ loopback
+http://127.0.0.1./ loopback
+http://10.0.0.1:8080/ private
+http://100.64.0.1/ private
+http://192.0.2.1/ private
+http://198.18.0.1/ private
+http://240.0.0.1/ private
+http://0.0.0.0/ unspecified
+http://0.1.2.3/ private
+http://8.8.8.8/ public
+"""
+
+
+def _kind(address: str) -> str:
+    """The kind the module names for an address, `public` when it names none."""
+    import ipaddress
+
+    return tools.address_kind(ipaddress.ip_address(address)) or "public"
+
+
+async def _host_kind(sandbox: Any, url: str) -> str:
+    """The kind the address check names for the host of a URL the allowlist lets through,
+    `public` when the address is pinned."""
+    parts = sandbox.check_url(url)
+    try:
+        await sandbox.pin((parts.hostname or "").lower().rstrip("."), parts.port or 80)
+    except AppException as exc:
+        named = re.search(r" resolves to a (\S+) address, which is refused ", exc.message)
+        return named.group(1) if named else exc.message
+    return "public"
+
+
+def test_address_kinds_are_one_table_in_both_packs() -> None:
+    wrong: list[tuple[str, str, str]] = []
+    for address, kind in _probes(ADDRESS_PROBES):
+        got = _kind(address)
+        if got != kind:
+            wrong.append((address, kind, got))
+    assert wrong == [], "the first row of the table that holds an address decides its kind"
+
+
+@pytest.mark.asyncio
+async def test_a_literal_host_is_classified_by_the_address_it_names() -> None:
+    sandbox = tools.WebSandbox(rules=tools.parse_host_rules(("http://*",)))
+    wrong: list[tuple[str, str, str]] = []
+    for url, kind in _probes(URL_PROBES):
+        got = await _host_kind(sandbox, url)
+        if got != kind:
+            wrong.append((url, kind, got))
+    assert wrong == [], "the spelling of a literal never changes the kind of its address"
 
 
 @pytest.mark.asyncio
@@ -617,6 +1298,17 @@ SITE_PAGES = {
     "/docs/c": ("Section C", "<h1>C</h1><p>Text of C.</p>"),
     "/other": ("Other", "<p>Outside the docs.</p>"),
     "/private/secret": ("Secret", "<p>Robots keep out.</p>"),
+    "/detour": (
+        "Detour",
+        '<p>See <a href="/redirect-mapped">the copy</a> and <a href="/docs/c">C</a>.</p>',
+    ),
+    "/tangle": (
+        "Tangle",
+        (
+            '<p><a href="http://[bad">one</a>, <a href="http://127.0.0.1:port/x">two</a>, '
+            '<a href="/redirect-unreadable">three</a>, <a href="/docs/c">C</a>.</p>'
+        ),
+    ),
 }
 
 
@@ -660,6 +1352,12 @@ async def site() -> AsyncIterator[str]:
 
         return handler
 
+    async def to_mapped(request: web.Request) -> web.Response:
+        raise web.HTTPFound(f"http://[::ffff:127.0.0.1]:{request.url.port}/docs/a")
+
+    async def to_unreadable(_request: web.Request) -> web.Response:
+        return web.Response(status=302, headers={"Location": "http://[bad/"})
+
     async def latin1(_request: web.Request) -> web.Response:
         return web.Response(
             body=_page("Caf\xe9", "<p>Caf\xe9</p>").encode("latin-1"),
@@ -687,6 +1385,8 @@ async def site() -> AsyncIterator[str]:
     app.router.add_get("/redirect", redirect("/docs/a"))
     app.router.add_get("/redirect-private", redirect("http://10.0.0.1/"))
     app.router.add_get("/redirect-other", redirect("https://not-allowed.example/"))
+    app.router.add_get("/redirect-mapped", to_mapped)
+    app.router.add_get("/redirect-unreadable", to_unreadable)
     app.router.add_get("/loop", redirect("/loop"))
     app.router.add_get("/latin1", latin1)
     app.router.add_get("/meta-charset", meta_charset)
@@ -848,6 +1548,57 @@ async def test_the_private_range_gate_closes_the_fixture_without_the_flag(
         await https_only.close()
 
 
+@contextlib.asynccontextmanager
+async def _site_tools(passes: int) -> AsyncIterator[Any]:
+    """The web tools over every http host, private addresses refused - except that the fixture
+    site's own address passes the address check that many times, as a public site's would."""
+    left = [passes]
+
+    class SiteSandbox(tools.WebSandbox):
+        async def pin(self, host: str, port: int) -> str:
+            if host == "127.0.0.1" and left[0] > 0:
+                left[0] -= 1
+                return host
+            return await super().pin(host, port)
+
+    client = tools.WebTools(
+        SiteSandbox(rules=tools.parse_host_rules(("http://*",)), timeout_ms=500, crawl_delay_ms=0)
+    )
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_mapped_literal_and_a_redirect_to_one_are_refused(site: str) -> None:
+    mapped = f"http://[::ffff:127.0.0.1]:{site.rsplit(':', 1)[1]}/"
+    async with _site_tools(0) as closed:
+        status, message = await _astatus(closed.web_fetch({}, {"url": mapped}))
+    assert status == 400
+    assert "resolves to a reserved address, which is refused" in message
+    async with _site_tools(1) as client:
+        status, message = await _astatus(client.web_fetch({}, {"url": f"{site}/redirect-mapped"}))
+    assert status == 400, "the start passes once; the address the redirect names is checked"
+    assert "resolves to a reserved address, which is refused" in message
+
+
+@pytest.mark.asyncio
+async def test_every_page_of_a_crawl_goes_through_the_address_check(site: str) -> None:
+    async with _site_tools(2) as client:
+        reply = await client.web_crawl({}, {"url": f"{site}/"})
+    assert [p["url"] for p in reply["pages"]] == [f"{site}/"], (
+        "robots.txt and the start pass; every link is checked again when it is fetched"
+    )
+    assert reply["visited"] == 1
+    async with _site_tools(9) as client:
+        reply = await client.web_crawl({}, {"url": f"{site}/detour"})
+    assert [p["url"] for p in reply["pages"]] == [f"{site}/detour", f"{site}/docs/c"], (
+        "a link that redirects to an IPv4-mapped literal of a loopback address is passed over"
+    )
+    assert reply["visited"] == 2
+
+
 @pytest.mark.asyncio
 async def test_logs_carry_the_host_and_the_size_never_the_url(
     site: str, web_tools: Any, caplog: pytest.LogCaptureFixture
@@ -919,6 +1670,52 @@ async def test_crawl_caps_max_pages_by_the_configured_cap(
         assert reply["truncated"] is True
     finally:
         await client.close()
+
+
+@pytest.mark.asyncio
+async def test_a_crawl_follows_links_on_a_site_named_by_a_literal_or_with_a_dot(
+    site: str, configure: Callable[[dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ipaddress
+
+    async def fixture_address(_host: str, _port: int) -> list[Any]:
+        return [ipaddress.ip_address("127.0.0.1")]
+
+    monkeypatch.setattr(tools, "_resolve", fixture_address)
+    configure({**SITE_SETTINGS, tools.WEB_ALLOW: "http://*"})
+    client = tools.WebTools(tools.load_web_sandbox())
+    port = site.rsplit(":", 1)[1]
+    try:
+        for start in (f"http://[::ffff:127.0.0.1]:{port}/", f"http://fixture.test.:{port}/"):
+            reply = await client.web_crawl({}, {"url": start, "include": "/docs/"})
+            assert [urlsplit(p["url"]).path for p in reply["pages"]] == [
+                "/",
+                "/docs/a",
+                "/docs/b",
+                "/docs/c",
+            ], start
+            assert reply["visited"] == 4
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_an_address_that_cannot_be_read_fails_no_fetch_and_no_crawl(
+    site: str, web_tools: Any
+) -> None:
+    unreadable = (400, "url must start with https:// (or http:// for a host listed with it)")
+    page = await web_tools.web_fetch({}, {"url": f"{site}/tangle"})
+    assert (page["status"], page["text"]) == (200, "one, two, three, C.")
+    assert await _astatus(web_tools.web_fetch({}, {"url": "http://[bad/"})) == unreadable
+    assert (
+        await _astatus(web_tools.web_fetch({}, {"url": f"{site}/redirect-unreadable"}))
+        == unreadable
+    ), "a redirect is checked as the first address is"
+    reply = await web_tools.web_crawl({}, {"url": f"{site}/tangle"})
+    assert [p["url"] for p in reply["pages"]] == [f"{site}/tangle", f"{site}/docs/c"], (
+        "a link that is no address is passed over, and so is a page that redirects to one"
+    )
+    assert reply["visited"] == 2
 
 
 # --- the clock -----------------------------------------------------------------------------------
@@ -1989,6 +2786,18 @@ def test_page_range_and_document_kind() -> None:
     assert tools.document_kind(b"plain words", ".md") == "text"
     assert tools.document_kind(b"\x89PNG\r\n", ".png") is None
     assert tools.document_kind(_docx(["x"]), ".docx") == "docx"
+
+
+def test_pages_are_numbers_in_the_digits_0_to_9() -> None:
+    for spec in ("+2", "1_0", "1 - 3", "1- 2", "\u0663", "\uff11", "\u00b2", "1--2", "2.0", "0x2"):
+        assert _status(lambda spec=spec: tools.page_range(spec, 12)) == (
+            400,
+            "pages must be page numbers and ranges such as 1-3,7",
+        ), spec
+    assert tools.page_range(" 2 ", 12) == [2]
+    assert tools.page_range("00002, 1-3", 12) == [2, 1, 3]
+    assert tools.page_range("9" * 5000, 12) == [], "a page beyond the document selects nothing"
+    assert tools.page_range("2-" + "9" * 5000, 3) == [2, 3]
 
 
 # --- the boot with the graph and the documents --------------------------------------------------
