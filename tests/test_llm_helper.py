@@ -36,7 +36,7 @@ _TESTS = Path(__file__).resolve().parent
 _HELPER = _TESTS.parent / "extensions" / "llm-helper" / "llm_helper.py"
 _VECTORS = _TESTS / "vectors" / "llm-helper-vectors.json"
 # the Node.js twin pins the same digest: change the file in both packs or in neither
-_VECTORS_SHA256 = "7bfffbf36c52488c246f250f36afc4e8012f119fd56c93e9de1cbe93bf5988b6"
+_VECTORS_SHA256 = "eff1bfef426d6ac815f9a14ffc8de962eeac1894cbef0015b517b61c42b20b78"
 
 _spec = importlib.util.spec_from_file_location("llm_helper_under_test", _HELPER)
 assert _spec is not None
@@ -424,6 +424,143 @@ async def test_loop_contract_on_the_redis_store(
 ) -> None:
     """The same turns with the Redis store under them: the store is invisible to the contract."""
     await _run_loop_case(case, monkeypatch, "redis")
+
+
+# --- the shared contract: how a number is read ----------------------------------------------
+#
+# llm-helper-vectors.json carries one list of values under "numbers", and for each what it
+# spells as a whole number, as a duration and as the pages of a PDF. Both packs must give the
+# same answer for every value: the number, or the one refusal of the field.
+
+NUMBERS: dict[str, Any] = VECTORS["numbers"]
+NUMBER_PROBES: list[dict[str, Any]] = NUMBERS["probes"]
+_NUMBER_IDS = [probe["name"] for probe in NUMBER_PROBES]
+_ABSENT = "absent"  # what a null spells: a field left out
+_MISSING: Any = object()  # the field left out of the request
+_REPLY = {
+    "kind": "message", "model": "claude-opus-5-5", "stop_reason": "end_turn",
+    "deltas": ["ok"], "usage": {"input_tokens": 1, "output_tokens": 1},
+}  # fmt: skip
+
+
+def _refusal(kind: str, name: str, minimum: int) -> list[Any]:
+    """The one refusal of a field: a 400 and the kind's shared text, naming the field."""
+    return [400, NUMBERS["refusals"][kind].format(name=name, minimum=minimum)]
+
+
+def _spelled(wanted: Any, minimum: int, refusal: list[Any]) -> Any:
+    """What a field answers a probe with: the number the value spells, or the field's refusal
+    for a value that spells none and for a number below the field's minimum."""
+    return refusal if wanted is None or wanted < minimum else wanted
+
+
+def _exactly(answer: Any) -> str:
+    """An answer as JSON, which tells a whole number from a float and from a boolean."""
+    return json.dumps(answer)
+
+
+async def _max_tokens(monkeypatch: pytest.MonkeyPatch, value: Any) -> Any:
+    """params.max_tokens as the SDK call carries it, or the refusal - then with no call."""
+    client = _FakeClient(_REPLY)
+    _install_backend(monkeypatch, client)
+    params = {} if value is _MISSING else {"max_tokens": value}
+    try:
+        await helper.llm_chat({}, {"prompt": "x", "params": params})
+    except AppException as exc:
+        assert client.ledger.calls == [], "a refused request must not reach the provider"
+        return [exc.status, exc.message]
+    return client.ledger.calls[0][1]["max_tokens"]
+
+
+async def _max_retries(monkeypatch: pytest.MonkeyPatch, value: str) -> Any:
+    """The setting llm.max.retries as the SDK call's options carry it, or the refusal."""
+    client = _FakeClient(_REPLY)
+    _install_backend(monkeypatch, client, {"llm.max.retries": value})
+    try:
+        await helper.llm_chat({}, {"prompt": "x"})
+    except AppException as exc:
+        assert client.ledger.calls == [], "a refused request must not reach the provider"
+        return [exc.status, exc.message]
+    return client.ledger.options[0]["max_retries"]
+
+
+async def _duration_turn(monkeypatch: pytest.MonkeyPatch, field: str, value: Any) -> Any:
+    """A first loop turn that carries the duration: what the stored record then holds - the
+    seconds it lives for ttl, its retention for retention - or the refusal, then with no call
+    and no record."""
+    store = helper.MemoryStore(lambda: 0)  # a clock at zero: the expiry is the seconds to live
+    monkeypatch.setattr(helper, "_store", store)
+    client = _FakeClient(_TURN)
+    _install_backend(monkeypatch, client, _LOOP_CONFIG)
+    body = {"prompt": "x", "tools": [_TOOL]} | ({} if value is _MISSING else {field: value})
+    try:
+        reply = await helper.llm_chat({}, body)
+    except AppException as exc:
+        assert client.ledger.calls == [], "a refused turn must not reach the provider"
+        assert store._records == {}, "a refused turn stores nothing"
+        return [exc.status, exc.message]
+    expiry, _turn, record, _audited = store._records[reply["conversation"]]
+    return expiry if field == "ttl" else helper.Transcript.from_json(record).retention
+
+
+def _pages_read(monkeypatch: pytest.MonkeyPatch, value: Any) -> Any:
+    """attachments[0].pages as the request check reads it: the ranges, None for the whole
+    document, or the refusal."""
+    monkeypatch.setattr(helper, "_prop", lambda _key, default=None: default)
+    entry = {"path": "form.pdf"} if value is _MISSING else {"path": "form.pdf", "pages": value}
+    try:
+        request = helper.prepare({"prompt": "x", "attachments": [entry]}, streaming=False)
+    except AppException as exc:
+        return [exc.status, exc.message]
+    pages = request.attachments[0].pages
+    return None if pages is None else [list(pair) for pair in pages]
+
+
+@pytest.mark.parametrize("probe", NUMBER_PROBES, ids=_NUMBER_IDS)
+async def test_a_whole_number_is_read_as_the_node_twin_reads_it(
+    probe: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """params.max_tokens (minimum 1) and, for a string, the setting llm.max.retries (minimum 0)."""
+    value, wanted = probe["value"], probe["whole"]
+    answer = await _max_tokens(monkeypatch, value)
+    if wanted == _ABSENT:
+        assert _exactly(answer) == _exactly(await _max_tokens(monkeypatch, _MISSING))
+        return
+    refused = _refusal("whole", "params.max_tokens", 1)
+    assert _exactly(answer) == _exactly(_spelled(wanted, 1, refused))
+    if isinstance(value, str):
+        refused = _refusal("whole", "llm.max.retries", 0)
+        setting = await _max_retries(monkeypatch, value)
+        assert _exactly(setting) == _exactly(_spelled(wanted, 0, refused))
+
+
+@pytest.mark.parametrize("probe", NUMBER_PROBES, ids=_NUMBER_IDS)
+@pytest.mark.parametrize(("field", "minimum"), [("ttl", 1), ("retention", 0)])
+async def test_a_duration_is_read_as_the_node_twin_reads_it(
+    field: str, minimum: int, probe: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ttl (minimum 1) and the retention (minimum 0) of a first loop turn."""
+    wanted = probe["duration"]
+    answer = await _duration_turn(monkeypatch, field, probe["value"])
+    if wanted == _ABSENT:
+        assert _exactly(answer) == _exactly(await _duration_turn(monkeypatch, field, _MISSING))
+        return
+    refused = _refusal("duration", field, minimum)
+    assert _exactly(answer) == _exactly(_spelled(wanted, minimum, refused))
+
+
+@pytest.mark.parametrize("probe", NUMBER_PROBES, ids=_NUMBER_IDS)
+def test_pages_are_read_as_the_node_twin_reads_them(
+    probe: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """attachments[0].pages, whose shape the request check decides before any file is read."""
+    wanted = probe["pages"]
+    answer = _pages_read(monkeypatch, probe["value"])
+    if wanted == _ABSENT:
+        assert _exactly(answer) == _exactly(_pages_read(monkeypatch, _MISSING))
+        return
+    refused = _refusal("pages", "attachments[0].pages", 1)
+    assert _exactly(answer) == _exactly(refused if wanted is None else wanted)
 
 
 # --- the loop turn: what a vector cannot pin -----------------------------------------------

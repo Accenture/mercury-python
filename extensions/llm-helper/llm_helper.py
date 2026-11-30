@@ -118,6 +118,19 @@ CREDENTIAL_TYPE_ERROR = "Could not resolve authentication method"
 # session" without "AWS"); matched without case on the words both carry
 AWS_CREDENTIAL_RUNTIME_ERROR = ("could not resolve", "credentials from session")
 
+# --- how a number is read: the same in both packs -------------------------------------------
+# the largest whole number both packs hold exactly (2**53 - 1): above it the Node.js twin's
+# numbers round, and the twins would read two different numbers from one request
+MAX_WHOLE = 9007199254740991
+# the white space ignored around a number, and anywhere in pages: the characters Python's
+# str.strip() and JavaScript's trim() both take for white space, so neither pack accepts a
+# character the other refuses
+_SPACE = r"[\t-\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+_SPACES = re.compile(f"{_SPACE}+")
+# the digits 0 to 9 and no other, by flag: Python's own \d takes the digits of every script, the
+# Node.js twin's these ten - the patterns of a duration and of pages ask for them the same way
+WHOLE = re.compile(rf"{_SPACE}*(\d+){_SPACE}*", re.ASCII)
+
 # --- the loop contract's defaults and limits (RFC-0011) -----------------------------------
 # a request that carries tools is one turn of an agent loop; the other loop fields need tools
 LOOP_FIELDS = ("conversation", "turn", "results", "ttl", "retention")
@@ -127,7 +140,7 @@ TOOL_KEYS = ("name", "description", "input_schema", "strict")
 # loop's catalog to an API-safe name, never advertised
 TOOL_NAME = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 CONVERSATION_ID = re.compile(r"[0-9a-f]{32}")
-DURATION = re.compile(r"(\d+)([smhd]?)")
+DURATION = re.compile(rf"{_SPACE}*(\d+)([smhd]?){_SPACE}*", re.ASCII)
 DURATION_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 DEFAULT_TRANSCRIPT_TTL = "7d"
 DEFAULT_TRANSCRIPT_RETENTION = "0"
@@ -162,7 +175,7 @@ ATTACHMENTS_MAX_BYTES = "llm.attachments.max.bytes"
 DEFAULT_ATTACHMENTS_MAX_COUNT = 20
 DEFAULT_ATTACHMENTS_MAX_BYTES = 20 * 1024 * 1024
 ATTACHMENT_KEYS = ("path", "pages")
-PAGES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*")
+PAGES = re.compile(r"\d+(-\d+)?(,\d+(-\d+)?)*", re.ASCII)
 PDF_MEDIA_TYPE = "application/pdf"
 # an image's limit as the provider counts it, base64-encoded: by the route to the models
 IMAGE_MAX_ENCODED = 10 * 1024 * 1024
@@ -239,14 +252,37 @@ class LlmRequest:
     attachments: tuple[Attachment, ...] = ()  # llm.chat only, never a loop turn
 
 
+def _number_text(value: Any) -> str | None:
+    """What a number is read from: a string as written, or the digits of a JSON number with a
+    whole value - an integer, or a float, which the Node.js twin cannot tell from one. None for
+    anything else: a boolean, a fraction, a number beyond MAX_WHOLE."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or abs(value) > MAX_WHOLE:
+        return None
+    return str(value)
+
+
+def _whole(digits: str) -> int | None:
+    """The whole number a run of ASCII digits spells, or None above MAX_WHOLE - told by the
+    count of its digits first, so a run of any length is judged without being converted."""
+    significant = digits.lstrip("0")
+    if len(significant) > len(str(MAX_WHOLE)):
+        return None
+    number = int(significant or "0")
+    return number if number <= MAX_WHOLE else None
+
+
 def _whole_number(name: str, value: Any, minimum: int) -> int:
     """A whole number from a JSON number or a config string, or a 400 naming the field."""
-    valid = (isinstance(value, int) and not isinstance(value, bool)) or (
-        isinstance(value, str) and value.strip().isdigit()
-    )
-    if not valid or int(value) < minimum:
+    text = _number_text(value)
+    match = WHOLE.fullmatch(text) if text is not None else None
+    number = _whole(match.group(1)) if match else None
+    if number is None or number < minimum:
         raise AppException(400, f"{name} must be a whole number >= {minimum}")
-    return int(value)
+    return number
 
 
 def _setting(params: dict[str, Any], key: str, config_key: str, default: str) -> Any:
@@ -336,9 +372,9 @@ def _pages(index: int, raw: Any) -> tuple[tuple[tuple[int, int], ...], str]:
     """The pages of a PDF to send, as ranges in the order named, with the text as written. A
     mapping may carry a page number as a number. Whether a page exists is the document's to say,
     when it is read."""
-    text = "".join(raw.split()) if isinstance(raw, str) else None
-    if isinstance(raw, int) and not isinstance(raw, bool):
-        text = str(raw)
+    text = _number_text(raw)
+    if text is not None:
+        text = _SPACES.sub("", text)
     malformed = AppException(
         400, f"attachments[{index}].pages must name pages from 1, such as 13 or 1-3,7"
     )
@@ -347,8 +383,8 @@ def _pages(index: int, raw: Any) -> tuple[tuple[tuple[int, int], ...], str]:
     ranges: list[tuple[int, int]] = []
     for part in text.split(","):
         first, _, last = part.partition("-")
-        low, high = int(first), int(last or first)
-        if low < 1 or high < low:
+        low, high = _whole(first), _whole(last or first)
+        if low is None or high is None or low < 1 or high < low:
             raise malformed
         if any(low <= held_high and held_low <= high for held_low, held_high in ranges):
             raise AppException(400, f"attachments[{index}].pages names a page twice")
@@ -562,12 +598,11 @@ def _results(raw: Any) -> list[dict[str, Any]] | None:
 
 def _duration(name: str, value: Any, minimum: int) -> int:
     """Seconds from a whole number or a duration such as 30m, 12h or 2d, or a 400 naming it."""
-    text = value.strip() if isinstance(value, str) else None
-    if isinstance(value, int) and not isinstance(value, bool):
-        text = str(value)
+    text = _number_text(value)
     match = DURATION.fullmatch(text) if text is not None else None
-    seconds = int(match.group(1)) * DURATION_SECONDS[match.group(2)] if match else -1
-    if seconds < minimum:
+    count = _whole(match.group(1)) if match else None
+    seconds = -1 if match is None or count is None else count * DURATION_SECONDS[match.group(2)]
+    if not minimum <= seconds <= MAX_WHOLE:
         raise AppException(
             400,
             f"{name} must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= {minimum}",
@@ -2316,13 +2351,17 @@ async def _sweep_forever(interval_ms: int) -> None:
 
 async def audit_boot() -> None:
     """Start the audit when llm.transcript.audit is configured: register transcript.audit with one
-    instance, open the store and start the sweep. A driver that is not installed stops the
-    application by name (a deployment error); a database that does not answer is logged, and the
-    sweep repairs what the outage defers."""
+    instance, open the store and start the sweep. A driver that is not installed, and a grace or
+    a retention that is not a duration, stops the application by name (a deployment error); a
+    database that does not answer is logged, and the sweep repairs what the outage defers."""
     global _sweep_task
     if not audit_configured():
         return
     try:
+        # read here, not first on a turn's save or in the audit function, where a malformed one
+        # would surface after the model was called
+        _audit_grace_s()
+        _audit_retention_s()
         audit = get_audit_store()
     except AppException as exc:
         log.error("transcript audit store cannot start - %s", exc.message)
