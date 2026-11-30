@@ -5,8 +5,9 @@ SSE dialect over real HTTP - the wrapper half of the engines' Phase 2/3 matrix
 import asyncio
 import base64
 import re
-from collections.abc import AsyncIterator
-from typing import Any
+from collections.abc import AsyncIterator, Coroutine
+from types import ModuleType, SimpleNamespace
+from typing import Any, cast
 
 import aiohttp
 import pytest
@@ -21,8 +22,11 @@ from mercury_composable import (
     FunctionRegistry,
     PostOffice,
     event_stream,
+    rest_automation,
+    server,
     trace_context,
 )
+from mercury_composable.rest_automation import RestAutomation
 from mercury_composable.server import EventApiServer
 
 OCTET = "application/octet-stream"
@@ -557,3 +561,86 @@ async def test_client_idle_guard_fails_in_band(misbehaving_peer: str):
     assert marker(error) == "exception"
     assert error.get_status() == 408
     assert error.body["message"] == "Timeout for 2 seconds"
+
+
+# ---- the keep-alive of a quiet stream: the clock and the timer driven by the test ----
+
+
+class _Wire:
+    """A response that keeps what is written to it."""
+
+    def __init__(self) -> None:
+        self.written: list[bytes] = []
+
+    async def write(self, data: bytes) -> None:
+        self.written.append(data)
+
+
+class _Clock:
+    """The loop's clock and timer in the test's hands: every wait ends on its timer, with nothing
+    arrived, and a timer of a millisecond or more fires half a millisecond before the clock
+    reaches its time - as a timer may."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def time(self) -> float:
+        return self.now
+
+    async def wait_for(self, waiting: Coroutine[Any, Any, Any], timeout: float) -> None:
+        waiting.close()
+        self.now += timeout - (0.0005 if timeout >= 0.001 else 0.0)
+        raise TimeoutError
+
+
+def drive_clock(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> _Clock:
+    """Put a module's waits and its reading of the clock under the test's control."""
+    clock = _Clock()
+    monkeypatch.setattr(module, "asyncio",
+                        SimpleNamespace(get_running_loop=lambda: clock, wait_for=clock.wait_for))
+    return clock
+
+
+PING = b": ping\n\n"
+
+
+async def test_a_stream_that_is_not_server_sent_events_gets_no_keep_alive(monkeypatch: pytest.MonkeyPatch):
+    # an idle allowance of one second whose timer fires a moment early: a chunked stream has no
+    # comment line, so nothing may be written into its body - the rest of the allowance runs out
+    wire = _Wire()
+    clock = drive_clock(monkeypatch, rest_automation)
+    waited = await RestAutomation._next(cast("web.StreamResponse", wire), asyncio.Queue(), 1000, 0)
+    assert waited is None
+    assert wire.written == []
+    assert clock.now == 101.0
+
+
+async def test_a_keep_alive_is_written_when_its_interval_has_passed(monkeypatch: pytest.MonkeyPatch):
+    # the same allowance with a keep-alive every 400 ms: two intervals pass - and no keep-alive
+    # comes from the allowance's own timer, which fires a moment early at the end
+    wire = _Wire()
+    clock = drive_clock(monkeypatch, rest_automation)
+    waited = await RestAutomation._next(cast("web.StreamResponse", wire), asyncio.Queue(), 1000, 400)
+    assert waited is None
+    assert wire.written == [PING, PING]
+    assert clock.now == 101.0
+
+
+async def test_the_event_api_stream_gets_no_keep_alive_when_they_are_off(monkeypatch: pytest.MonkeyPatch):
+    # event.stream.keep.alive: 0 - the allowance's timer firing early must not write one
+    wire = _Wire()
+    clock = drive_clock(monkeypatch, server)
+    waited = await EventApiServer._next_segment(cast("web.StreamResponse", wire), asyncio.Queue(), 1000, 0)
+    assert waited is None
+    assert wire.written == []
+    assert clock.now == 101.0
+
+
+async def test_the_event_api_stream_writes_a_keep_alive_when_its_interval_has_passed(
+        monkeypatch: pytest.MonkeyPatch):
+    wire = _Wire()
+    clock = drive_clock(monkeypatch, server)
+    waited = await EventApiServer._next_segment(cast("web.StreamResponse", wire), asyncio.Queue(), 1000, 400)
+    assert waited is None
+    assert wire.written == [PING, PING]
+    assert clock.now == 101.0

@@ -189,3 +189,18 @@ async def test_actuator_endpoints_are_wired(server_url: str):
         async with session.get(f"{server_url}/info") as response:
             assert response.status == 200
             assert (await response.json())["runtime"]["language"] == "python"
+
+
+async def test_a_body_over_the_hosts_limit_is_a_transport_failure_413(server_url: str):
+    # 16 MiB is what the host reads into memory; one byte more is refused before it is decoded -
+    # in an envelope, as every transport failure of the Event API is
+    async with (
+        aiohttp.ClientSession() as session,
+        session.post(f"{server_url}/api/event", data=b"\x00" * (16 * 1024 * 1024 + 1),
+                     headers={"content-type": OCTET, "x-ttl": "5000"}) as response,
+    ):
+        assert response.status == 413
+        assert response.headers["content-type"] == OCTET
+        reply = EventEnvelope.from_bytes(await response.read())
+    assert reply.get_status() == 413
+    assert reply.body == "Request body exceeds 16777216 bytes"

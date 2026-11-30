@@ -73,7 +73,11 @@ headers:
         - "Cache-Control: no-cache, no-store"
 ```
 
-`${key:default}` in any value resolves against the configuration, as in the engines. At the end
+`${key:default}` in any value resolves against the configuration, as in the engines. A flag —
+`tracing`, `stream`, `upload` — is `true` or `false`, read as the Java engine reads it: the
+boolean, or the text in any letter case, which is what a reference such as `${TRACING:true}`
+resolves to. Left out or empty it is off; any other value fails the start by name
+(`rest[0] 'tracing' must be true or false`) rather than leave the flag off without a word. At the end
 of the boot the host announces every live entry — `REST [GET] /api/hello/{name} -> hello.rest` —
 and skips, with a warning, an entry whose function is not registered: never a live URL without a
 function behind it.
@@ -148,8 +152,10 @@ unchanged — a flow binding apart — and behaves the same:
 - **Headers** — the entry's `headers` block drops, keeps or adds request and response headers
   (`keep` takes precedence over `drop`, the Java rule); its `cors` block's `headers` lines ride
   every response.
-- **Errors** — 404 `Resource not found`, 405 `Method not allowed`, 401 `Unauthorized`, 408 and
-  503 `Service X not reachable`, all in the engines' body and `content-type: application/json`.
+- **Errors** — 404 `Resource not found`, 405 `Method not allowed`, 401 `Unauthorized`, 408,
+  503 `Service X not reachable`, 413 `Request body exceeds 16777216 bytes` for a body over the
+  16 MiB the host reads into memory, and 500 `Reply cannot be rendered` for a reply the serializer
+  refuses (the log names the reason), all in the engines' body and `content-type: application/json`.
 
 ## Authentication
 
@@ -216,9 +222,12 @@ async def lines_stream(_headers: dict[str, str], event: EventEnvelope):
 ```
 
 The entry's `timeout` is the **idle allowance** between segments, not a total bound; the head may
-override it with `first(status, content_type, ttl_seconds)`. While the producer is quiet the edge
-writes a keep-alive comment every `event.stream.keep.alive` (30 s), and a keep-alive that cannot be
-written ends the stream and closes its reply sink. A long-lived producer — a device's feed that is
+override it with `first(status, content_type, ttl_seconds)`. While the producer of a Server-Sent
+Events stream is quiet the edge writes a keep-alive comment every `event.stream.keep.alive` (30 s)
+— a chunked stream has no comment line and gets none — and a keep-alive that cannot be written
+ends the stream and closes its reply sink. A segment the serializer refuses fails the stream in
+band, as the producer's own failure does: 500 `Reply cannot be rendered`, in the `error` frame under
+Server-Sent Events. A long-lived producer — a device's feed that is
 quiet for as long as nothing changes — opens the stream at once with a bare first segment
 (`out.write(None)` commits the head and writes no frame), follows its source from a task of its
 own so the function's workers are never held, and stops when `out.connected` turns false. The
@@ -239,9 +248,11 @@ rest:
 files of a `multipart/form-data` body arrive in the request map under the engines' keys
 (`filename`, `file_type`, `file_length`, the `upload` tags, `size`) with their bytes in `contents`,
 read with `request.files()` as `UploadedFile(name, content_type, size, tag, content)`; the form's
-text fields become query parameters and the body stays absent, as in the Java engine. All the files
-of one upload together may not exceed `rest.upload.max.bytes` (16 MiB by default) — 413
-`Upload exceeds N bytes` the moment they do, before anything is delivered; a malformed body is 400.
+text fields become query parameters and the body stays absent, as in the Java engine. The files and
+the text fields of one upload together, counted in bytes, may not exceed `rest.upload.max.bytes`
+(16 MiB by default) — 413 `Upload exceeds N bytes` the moment they do, before anything is
+delivered. A malformed body is 400, and so is a part that is multipart itself:
+`Upload takes text fields and files, not a nested multipart part`.
 A non-multipart body on such an entry, and a multipart body on an entry without the flag, dispatch
 as any other body. The LLM helper's `llm.upload` — documents saved into the attachments root for a
 model to read — is the shipped example.

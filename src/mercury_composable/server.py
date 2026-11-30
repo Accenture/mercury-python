@@ -9,9 +9,10 @@ Behavior mirrors the Java engine's EventApiService:
 - Reply body is always envelope bytes with ``content-type:
   application/octet-stream``. Transport-level failures produced by this host
   (400 undecodable / missing route, 403 private, 404 unknown route, 408
-  timeout) set the HTTP status as well; a handler's own result — including an
-  AppException or an unexpected exception — rides HTTP 200 with the status
-  inside the envelope, exactly like an engine function's reply.
+  timeout, 413 a body over the 16 MiB the host reads into memory) set the HTTP
+  status as well; a handler's own result — including an AppException or an
+  unexpected exception — rides HTTP 200 with the status inside the envelope,
+  exactly like an engine function's reply.
 - Reserved header hygiene: ``x-event-api`` (the engines' relay recursion
   guard) and transported ``my_*`` keys are removed from the handler's header
   view; the ``my_cid`` tag is injected as the read-only ``my_correlation_id``
@@ -62,7 +63,7 @@ from .event_stream import (
 )
 from .log import get_logger
 from .registry import FunctionRegistry, ServiceDef, default_registry
-from .rest_automation import RestAutomation
+from .rest_automation import MAX_BODY_BYTES, RestAutomation, body_too_large
 from .static_content import StaticContent, resolve_folder
 from .trace import MY_CID_TAG, MY_CORRELATION_ID
 
@@ -237,7 +238,12 @@ class EventApiServer:
         self.rest: RestAutomation | None = RestAutomation.load(app_config(), self)
 
     async def handle_event(self, request: web.Request) -> web.StreamResponse:
-        raw = await request.read()
+        try:
+            raw = await request.read()
+        except web.HTTPRequestEntityTooLarge:
+            # a transport failure as the others are - an envelope - not aiohttp's own page
+            refusal = body_too_large()
+            return _transport_error(refusal.status, refusal.message)
         ttl = _ttl(request)
         is_async = request.headers.get(X_ASYNC, "") == "true"
         try:
@@ -428,8 +434,12 @@ class EventApiServer:
             except TimeoutError:
                 if loop.time() >= deadline:
                     return None
-                with contextlib.suppress(ConnectionError):
-                    await response.write(b": ping\n\n")
+                if wait < remaining:
+                    # a keep-alive interval has passed
+                    with contextlib.suppress(ConnectionError):
+                        await response.write(b": ping\n\n")
+                # else the allowance's own timer fired a moment before the clock reached the
+                # deadline: nothing is written, and the loop waits out what is left
 
     def create_app(self, routes: Iterable[RouteMounter] = (), *,
                    rest_startup: bool = True) -> web.Application:
@@ -441,7 +451,7 @@ class EventApiServer:
         automation on, the entries of ``rest.yaml`` come first - the host's paths among them as
         the engines' default entries - and its startup hook validates the table; ``Platform``
         passes ``rest_startup=False`` to append that hook after the extensions' own boot work."""
-        app = web.Application(client_max_size=16 * 1024 * 1024)
+        app = web.Application(client_max_size=MAX_BODY_BYTES)
         app.router.add_post("/api/event", self.handle_event)
         # the engines' landing page (or the static folder's index.html) + actuator endpoints
         # (see actuator.py)

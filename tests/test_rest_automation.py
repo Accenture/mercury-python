@@ -47,6 +47,8 @@ from mercury_composable.server import EventApiServer
 
 Serve = Callable[[FunctionRegistry], AbstractAsyncContextManager[str]]
 VECTORS = Path(__file__).parent / "vectors" / "rest-automation-vectors.json"
+# the Node twin pins the same digest: change the file in both packs or in neither
+VECTORS_SHA256 = "02fb140f780a9b781dc6cfc7a1c48b1b8094a089cae350dbf5e813754517a51d"
 MY_CID = "my_correlation_id"
 
 
@@ -67,6 +69,12 @@ def _route_view(route: Any) -> dict[str, Any]:
             "stream": route.stream, "upload": route.upload, "trace_id_header": route.trace_id_header,
             "correlation_id_header": route.correlation_id_header,
             "traceparent_header": route.traceparent_header}
+
+
+def test_the_vector_file_is_the_one_the_node_twin_runs(vectors: dict[str, Any]):
+    digest = hashlib.sha256(VECTORS.read_bytes()).hexdigest()
+    assert digest == VECTORS_SHA256, "update both packs' pins when the shared file changes"
+    assert vectors["version"] == 3
 
 
 def test_vectors_load_cases(vectors: dict[str, Any]):
@@ -1098,6 +1106,64 @@ def test_cors_lines_resolve_configuration_references(
         assert entry.info.cors.headers == [("Access-Control-Allow-Origin", "https://app.example")]
 
 
+FLAGS_YAML = """\
+rest:
+  - service: "plain.text"
+    methods: ['POST']
+    url: "/api/flags/environment"
+    tracing: ${REST_TEST_TRACING:true}
+    stream: ${REST_TEST_STREAM:false}
+    upload: ${REST_TEST_UPLOAD}
+  - service: "plain.text"
+    methods: ['POST']
+    url: "/api/flags/configuration"
+    tracing: ${rest.test.flag}
+    stream: ${REST_TEST_UNSET:false}
+    upload: ${REST_TEST_UNSET:}
+"""
+
+
+def _flags(table: RoutingTable, path: str) -> dict[str, bool]:
+    entry = table.find("POST", path)
+    assert entry is not None, path
+    return {"tracing": entry.info.tracing, "stream": entry.info.stream, "upload": entry.info.upload}
+
+
+def test_flags_resolve_configuration_references(
+    tmp_path: Path, probe: Probe, monkeypatch: pytest.MonkeyPatch
+):
+    """A reference resolves to text - its default, an environment variable - or to the value of a
+    configuration key; a flag reads each of them as the Java engine does."""
+    monkeypatch.delenv("REST_TEST_TRACING", raising=False)
+    monkeypatch.delenv("REST_TEST_UNSET", raising=False)
+    monkeypatch.setenv("REST_TEST_STREAM", "TRUE")
+    monkeypatch.setenv("REST_TEST_UPLOAD", "true")
+    write(tmp_path / "app" / "resources" / "application.yml", "rest.test.flag: true\n")
+    with configured(tmp_path, FLAGS_YAML):
+        server = EventApiServer(build_registry(probe))
+        assert server.rest is not None
+        # the default after the colon, an environment variable over its default, one without a default
+        assert _flags(server.rest.table, "/api/flags/environment") == \
+            {"tracing": True, "stream": True, "upload": True}
+        # a configuration key that holds a boolean, a default of false, an empty default
+        assert _flags(server.rest.table, "/api/flags/configuration") == \
+            {"tracing": True, "stream": False, "upload": False}
+
+
+def test_a_flag_reference_that_is_neither_true_nor_false_fails_the_start(
+    tmp_path: Path, probe: Probe, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REST_TEST_TRACING", "on")
+    monkeypatch.setenv("REST_TEST_UPLOAD", "true")
+    write(tmp_path / "app" / "resources" / "application.yml", "rest.test.flag: true\n")
+    with configured(tmp_path, FLAGS_YAML):
+        registry = build_registry(probe)
+        with pytest.raises(AppException) as raised:
+            EventApiServer(registry)
+        assert raised.value.status == 400
+        assert raised.value.message == "rest[0] 'tracing' must be true or false"
+
+
 # ---- upload: the bounded form of the engines' streaming upload ----
 
 PDF_BYTES = b"%PDF-1.4 a small document"
@@ -1157,3 +1223,224 @@ async def test_an_upload_over_the_bound_is_413(tmp_path: Path, probe: Probe, ser
             status, body = await post_form(f"{base}/api/upload", _form())
             assert status == 413
             assert json.loads(body) == {"status": 413, "message": "Upload exceeds 40 bytes", "type": "error"}
+
+
+BOUNDARY = "mercury-test-boundary"
+Part = tuple[list[str], bytes]
+
+
+def multipart_body(*parts: Part) -> tuple[dict[str, str], bytes]:
+    """A multipart/form-data request written out part by part - each part its header lines and its
+    content - so both packs post the same bytes."""
+    body = b"".join(f"--{BOUNDARY}\r\n".encode() + "\r\n".join(lines).encode() + b"\r\n\r\n" + content + b"\r\n"
+                    for lines, content in parts)
+    headers = {"Content-Type": f"multipart/form-data; boundary={BOUNDARY}", "Accept": "application/json"}
+    return headers, body + f"--{BOUNDARY}--\r\n".encode()
+
+
+def text_field(name: str, text: str) -> Part:
+    return [f'Content-Disposition: form-data; name="{name}"'], text.encode("utf-8")
+
+
+def file_part(name: str, filename: str, content: bytes) -> Part:
+    return ([f'Content-Disposition: form-data; name="{name}"; filename="{filename}"',
+             "Content-Type: application/octet-stream"], content)
+
+
+async def test_the_upload_bound_counts_a_text_field_in_bytes(tmp_path: Path, probe: Probe, serve: Serve):
+    """The bound is a number of bytes: a field counts as the bytes that arrived, not as the length
+    of its text - 600 two-byte characters are 1,200 bytes."""
+    too_large = {"status": 413, "message": "Upload exceeds 1000 bytes", "type": "error"}
+    over = {
+        "600 two-byte characters": [text_field("note", "é" * 600)],
+        "334 three-byte characters": [text_field("note", "€" * 334)],
+        "260 four-byte characters": [text_field("note", "😀" * 260)],
+        "a 600-byte file and 300 two-byte characters": [file_part("doc", "a.bin", b"\x01" * 600),
+                                                        text_field("note", "é" * 300)],
+    }
+    within = {
+        "500 two-byte characters": [text_field("note", "é" * 500)],
+        "a 400-byte file and 300 two-byte characters": [file_part("doc", "a.bin", b"\x01" * 400),
+                                                        text_field("note", "é" * 300)],
+    }
+    with configured(tmp_path, REST_YAML, {"rest.upload.max.bytes": 1000}):
+        async with serve(build_registry(probe)) as base:
+            for name, parts in over.items():
+                headers, data = multipart_body(*parts)
+                status, _, body = await http(f"{base}/api/upload", "POST", headers, data)
+                assert status == 413, name
+                assert json.loads(body) == too_large, name
+            for name, parts in within.items():
+                headers, data = multipart_body(*parts)
+                status, _, body = await http(f"{base}/api/upload", "POST", headers, data)
+                assert status == 200, name
+                assert json.loads(body)["query"] == {"note": parts[-1][1].decode("utf-8")}, name
+
+
+NESTED_PART = "Upload takes text fields and files, not a nested multipart part"
+INNER = (b'--inner\r\nContent-Disposition: attachment; filename="a.txt"\r\nContent-Type: text/plain\r\n\r\nAAA\r\n'
+         b'--inner\r\nContent-Disposition: attachment; filename="b.txt"\r\nContent-Type: text/plain\r\n\r\nBBB\r\n'
+         b"--inner--")
+
+
+async def test_an_upload_refuses_a_nested_multipart_part(rest_url: str):
+    """An upload's parts are text fields and files: a part that is multipart itself is refused by
+    name - wherever it stands in the body, with or without a filename."""
+    nested: Part = (['Content-Disposition: form-data; name="files"',
+                     "Content-Type: multipart/mixed; boundary=inner"], INNER)
+    named: Part = (['Content-Disposition: form-data; name="files"; filename="bundle"',
+                    "Content-Type: Multipart/Mixed; boundary=inner"], INNER)
+    bare: Part = (['Content-Disposition: form-data; name="files"', "Content-Type: multipart/related"], b"x")
+    note = text_field("note", "hello")
+    refused = {
+        "ahead of a field": [nested, note],
+        "ahead of a file": [nested, file_part("doc", "a.bin", b"\x01\x02")],
+        "after a field": [note, nested],
+        "alone": [nested],
+        "with a filename, ahead of a field": [named, note],
+        "with a filename, after a field": [note, named],
+        "without a boundary of its own": [bare, note],
+    }
+    for name, parts in refused.items():
+        headers, data = multipart_body(*parts)
+        status, lines, body = await http(f"{rest_url}/api/upload", "POST", headers, data)
+        assert status == 400, name
+        assert header(lines, "content-type") == "application/json", name
+        assert json.loads(body) == {"status": 400, "message": NESTED_PART, "type": "error"}, name
+    # the same form without the nested part is delivered
+    headers, data = multipart_body(note, file_part("doc", "a.bin", b"\x01\x02"))
+    status, _, body = await http(f"{rest_url}/api/upload", "POST", headers, data)
+    assert status == 200
+    assert json.loads(body)["query"] == {"note": "hello"}
+    assert [f["name"] for f in json.loads(body)["files"]] == ["a.bin"]
+
+
+async def test_an_upload_whose_parts_do_not_follow_the_declared_boundary_is_400(rest_url: str):
+    # the content type declares the boundary a,b and the parts are delimited by a: no reading of
+    # the header may deliver them
+    body = b'--a\r\nContent-Disposition: form-data; name="note"\r\n\r\nhello\r\n--a--\r\n'
+    headers = {"Content-Type": "multipart/form-data; boundary=a,b", "Accept": "application/json"}
+    status, _, reply = await http(f"{rest_url}/api/upload", "POST", headers, body)
+    assert status == 400
+    assert json.loads(reply)["message"].startswith("Invalid multipart body - ")
+
+
+# ---- the host's limit on a body it reads into memory ----
+
+BODY_LIMIT = 16 * 1024 * 1024
+BODY_TOO_LARGE = b'{\n  "status": 413,\n  "message": "Request body exceeds 16777216 bytes",\n  "type": "error"\n}'
+
+
+async def test_a_body_over_the_hosts_limit_is_the_engines_413(rest_url: str):
+    """A body over 16 MiB is refused in the engines' error body - behind an entry, and behind the
+    default entry of the Event API - never with the web framework's own page."""
+    octets = {"Content-Type": "application/octet-stream", "Accept": "application/json"}
+    for path in ("/api/upload", "/api/event"):
+        status, lines, body = await http(f"{rest_url}{path}", "POST", octets, b"\x00" * (BODY_LIMIT + 1))
+        assert status == 413, path
+        assert header(lines, "content-type") == "application/json", path
+        assert body == BODY_TOO_LARGE, path
+    # a body of exactly the limit is read and delivered
+    status, _, body = await http(f"{rest_url}/api/upload", "POST", octets, b"\x00" * BODY_LIMIT)
+    assert status == 200
+    assert json.loads(body)["body_present"] is True
+
+
+# ---- a reply that cannot be rendered ----
+
+UNRENDERABLE_YAML = """\
+rest:
+  - service: "unrenderable.reply"
+    methods: ['GET']
+    url: "/api/unrenderable"
+    tracing: true
+  - service: "unrenderable.events"
+    methods: ['GET']
+    url: "/api/unrenderable/events"
+    stream: true
+    tracing: true
+  - service: "unrenderable.lines"
+    methods: ['GET']
+    url: "/api/unrenderable/lines"
+    stream: true
+    tracing: true
+"""
+UNRENDERABLE = b'{\n  "status": 500,\n  "message": "Reply cannot be rendered",\n  "type": "error"\n}'
+UNRENDERABLE_FRAME = 'event: error\ndata: {"status":500,"message":"Reply cannot be rendered","type":"error"}\n\n'
+
+
+def unrenderable_registry(probe: Probe) -> FunctionRegistry:
+    """Functions whose reply the serializer refuses: a set is not JSON."""
+    registry = build_registry(probe)
+
+    async def reply(_headers: dict[str, str], _body: Body):
+        return {"when": {1, 2, 3}}
+
+    async def events(_headers: dict[str, str], event: EventEnvelope):
+        out = EventStreamWriter.from_request(event, registry=registry)
+        out.first(200, "text/event-stream")
+        out.write("one")
+        out.write({"when": {1, 2, 3}})
+        out.write("three")
+        out.close()
+
+    async def lines(_headers: dict[str, str], event: EventEnvelope):
+        out = EventStreamWriter.from_request(event, registry=registry)
+        out.first(200, "application/json")
+        out.write("one")
+        out.write({"when": {1, 2, 3}})
+        out.write("three")
+        out.close()
+
+    registry.register("unrenderable.reply", reply)
+    registry.register("unrenderable.events", events, interceptor=True)
+    registry.register("unrenderable.lines", lines, interceptor=True)
+    return registry
+
+
+async def _edge_record(probe: Probe, path: str) -> dict[str, Any]:
+    """The edge's ``http.request`` record of the request for ``path``."""
+    def found() -> list[dict[str, Any]]:
+        return [d["trace"] for d in probe.datasets
+                if d["trace"]["service"] == "http.request" and d["trace"]["path"] == f"GET {path}"]
+    await _wait_for(lambda: bool(found()))
+    return found()[0]
+
+
+async def test_a_reply_that_cannot_be_rendered_is_the_engines_500_and_is_traced(
+    tmp_path: Path, probe: Probe, serve: Serve
+):
+    with configured(tmp_path, UNRENDERABLE_YAML):
+        async with serve(unrenderable_registry(probe)) as base:
+            status, lines, body = await http(f"{base}/api/unrenderable", headers={"Accept": "application/json"})
+            assert status == 500
+            assert header(lines, "content-type") == "application/json"
+            assert body == UNRENDERABLE
+            edge = await _edge_record(probe, "/api/unrenderable")
+            assert edge["status"] == 500
+            assert edge["success"] is False
+            assert edge["exception"] == "Reply cannot be rendered"
+
+
+async def test_a_segment_that_cannot_be_rendered_fails_the_stream_in_band_and_is_traced(
+    tmp_path: Path, probe: Probe, serve: Serve
+):
+    with configured(tmp_path, UNRENDERABLE_YAML):
+        async with serve(unrenderable_registry(probe)) as base:
+            # Server-Sent Events: the segments before it, then the error frame - nothing after it
+            status, lines, body = await http(f"{base}/api/unrenderable/events",
+                                             headers={"Accept": "text/event-stream"})
+            assert status == 200
+            assert header(lines, "content-type") == "text/event-stream"
+            assert body.decode("utf-8") == "data: one\n\n" + UNRENDERABLE_FRAME
+            edge = await _edge_record(probe, "/api/unrenderable/events")
+            assert edge["status"] == 500
+            assert edge["exception"] == "Reply cannot be rendered"
+            # a chunked stream has no error frame: it ends, and the record tells
+            status, lines, body = await http(f"{base}/api/unrenderable/lines", headers={"Accept": "*/*"})
+            assert status == 200
+            assert header(lines, "content-type") == "application/json"
+            assert body == b"one"
+            edge = await _edge_record(probe, "/api/unrenderable/lines")
+            assert edge["status"] == 500
+            assert edge["exception"] == "Reply cannot be rendered"
