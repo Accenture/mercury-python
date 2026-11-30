@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -128,6 +129,28 @@ async def _astatus(coroutine: Any) -> tuple[int, str]:
 def _probes(block: str) -> list[list[str]]:
     """The rows of a block of probes: the words of every line that is not a comment."""
     return [line.split() for line in block.splitlines() if line and not line.startswith("#")]
+
+
+def _answers(block: str) -> list[tuple[str, str]]:
+    """The rows of a block that says `probe => answer`: every line that is not a comment."""
+    lines = [line for line in block.split("\n") if line and not line.startswith("#")]
+    return [(probe, answer) for probe, _, answer in (line.partition(" => ") for line in lines)]
+
+
+def _decoded(text: str) -> str:
+    """A probe's text with every \\uXXXX in it as the character it names."""
+    return re.sub(r"\\u([0-9a-f]{4})", lambda found: chr(int(found.group(1), 16)), text)
+
+
+def _told(call: Callable[[], Any]) -> str:
+    """What a call answers, as the probes write it: the answer as JSON, the status and the
+    message of a refusal, or the message the boot stops with."""
+    try:
+        return json.dumps(call())
+    except AppException as exc:
+        return f"{exc.status} {exc.message}"
+    except tools.ToolsError as stop:
+        return str(stop)
 
 
 # --- the workspace -------------------------------------------------------------------------------
@@ -240,6 +263,111 @@ def test_arguments_are_checked_against_the_row(files: Any, body: Any, message: s
     status, text = _status(lambda: files.read({}, body))
     assert status == 400
     assert message in text, text
+
+
+# The probes of the number rule and of the switch rule. The Node.js twin's test file carries the
+# same two texts, line for line: a value is a number, or a switch, to both packs or to neither.
+NUMBER_PROBES = r"""
+# a value as JSON, what an argument that is a whole number makes of it - max_bytes of file_read, on a file of 20
+# characters: how many it read, or the refusal - and what a setting makes of it - tools.file.max.bytes: the
+# number it is, or why the boot stops
+5 => 5 | 5
+5.0 => 5 | 5
+1 => 1 | 1
+9007199254740991 => 20 | 9007199254740991
+null => 20 | 262144
+5.5 => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+0 => 400 max_bytes must be at least 1 | tools.file.max.bytes must be at least 1
+-1 => 400 max_bytes must be at least 1 | tools.file.max.bytes must be at least 1
+9007199254740992 => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+1e20 => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+1e400 => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+-1e400 => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+true => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+false => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+[5] => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+{} => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+# a text of digits is a number to a setting, with white space around it at most, and never to an argument
+"5" => 400 max_bytes must be an integer | 5
+" 5 " => 400 max_bytes must be an integer | 5
+"\u00a05\u3000" => 400 max_bytes must be an integer | 5
+"00000000000000000000005" => 400 max_bytes must be an integer | 5
+"9007199254740991" => 400 max_bytes must be an integer | 9007199254740991
+"9007199254740992" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"" => 400 max_bytes must be an integer | 262144
+"5 0" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"\ufeff5" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"+5" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"-5" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"1_0" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"\u0665" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"\uff15" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"5.0" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"1e1" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"0x5" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"true" => 400 max_bytes must be an integer | tools.file.max.bytes must be an integer
+"""
+
+SWITCH_PROBES = r"""
+# a value as JSON, what an argument that is a switch makes of it - regex of file_search: the switch it is, or
+# the refusal - and what a setting makes of it - tools.file.hidden: the switch it is, or why the boot stops
+true => true | true
+false => false | false
+null => false | false
+"" => 400 regex must be true or false | false
+"true" => 400 regex must be true or false | true
+"TRUE" => 400 regex must be true or false | true
+"False" => 400 regex must be true or false | false
+" true " => 400 regex must be true or false | true
+"yes" => 400 regex must be true or false | tools.file.hidden must be true or false
+"no" => 400 regex must be true or false | tools.file.hidden must be true or false
+"on" => 400 regex must be true or false | tools.file.hidden must be true or false
+"off" => 400 regex must be true or false | tools.file.hidden must be true or false
+"1" => 400 regex must be true or false | tools.file.hidden must be true or false
+"0" => 400 regex must be true or false | tools.file.hidden must be true or false
+"maybe" => 400 regex must be true or false | tools.file.hidden must be true or false
+1 => 400 regex must be true or false | tools.file.hidden must be true or false
+0 => 400 regex must be true or false | tools.file.hidden must be true or false
+5 => 400 regex must be true or false | tools.file.hidden must be true or false
+[] => 400 regex must be true or false | tools.file.hidden must be true or false
+"""
+
+
+def test_numbers_and_switches_are_read_by_one_rule_in_both_packs(
+    tmp_path: Path, configure: Callable[[dict[str, Any]], None]
+) -> None:
+    (tmp_path / "twenty.txt").write_text("abcdefghijklmnopqrst", encoding="utf-8")
+    (tmp_path / "lines.txt").write_text("abc\na.c\n", encoding="utf-8")
+    files = tools.FileTools(tools.FileSandbox(root=tmp_path.resolve()))
+
+    def setting(key: str, value: Any, field: str) -> str:
+        configure({tools.FILE_ROOT: str(tmp_path), key: value})
+        answer = _told(lambda: getattr(tools.load_file_sandbox(), field))
+        configure({key: None})
+        return answer
+
+    def read(value: Any) -> int:
+        return len(files.read({}, {"path": "twenty.txt", "max_bytes": value})["text"])
+
+    def is_expression(value: Any) -> bool:
+        # as an expression a.c is in both lines, as a literal in one
+        found = files.search({}, {"pattern": "a.c", "regex": value, "glob": "lines.txt"})
+        return len(found["matches"]) == 2
+
+    wrong: list[tuple[str, str, str]] = []
+    for written, expected in _answers(NUMBER_PROBES):
+        value = json.loads(written)
+        argument = _told(lambda value=value: read(value))
+        got = f"{argument} | {setting(tools.FILE_MAX_BYTES, value, 'max_bytes')}"
+        if got != expected:
+            wrong.append((written, expected, got))
+    for written, expected in _answers(SWITCH_PROBES):
+        value = json.loads(written)
+        argument = _told(lambda value=value: is_expression(value))
+        got = f"{argument} | {setting(tools.FILE_HIDDEN, value, 'hidden')}"
+        if got != expected:
+            wrong.append((written, expected, got))
+    assert wrong == [], "an argument is what its row says; a setting is a number or a switch"
 
 
 def test_write_create_overwrite_and_append(files: Any, workspace: Path) -> None:
@@ -667,6 +795,231 @@ def test_search_counts_lines_by_the_line_feed(files: Any, workspace: Path) -> No
     assert found("four") == [(1, first)], "the carriage return before a line feed ends the line"
 
 
+@pytest.fixture
+def children(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """The child processes started during a test, in the order they were started."""
+    started: list[Any] = []
+    popen = subprocess.Popen
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        child = popen(*args, **kwargs)
+        started.append(child)
+        return child
+
+    monkeypatch.setattr(subprocess, "Popen", recording)
+    return started
+
+
+@pytest.mark.asyncio
+async def test_a_search_by_regular_expression_ends_at_its_bound(
+    workspace: Path, configure: Callable[[dict[str, Any]], None], children: list[Any]
+) -> None:
+    (workspace / "long.txt").write_text("a" * 40 + "b\n", encoding="utf-8")
+    configure({tools.FILE_ROOT: str(workspace), "tools.file.search.timeout.ms": 400})
+    files = tools.FileTools(tools.load_file_sandbox())
+    ticks = 0
+
+    async def tick() -> None:
+        nonlocal ticks
+        while True:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    ticking = asyncio.create_task(tick())
+    await asyncio.sleep(0.05)
+    began, before = time.perf_counter(), ticks
+    # the host runs a handler in a thread of its pool, and so does the test
+    body = {"pattern": "(a+)+$", "regex": True, "glob": "long.txt"}
+    outcome = await _astatus(asyncio.to_thread(files.search, {}, body))
+    took = time.perf_counter() - began
+    ticking.cancel()
+    refusal = (
+        "the search did not finish within 400 ms (tools.file.search.timeout.ms) - a simpler "
+        "regular expression, or a narrower path or glob, finishes sooner"
+    )
+    assert outcome == (408, refusal)
+    assert took < 3, "the search ends at its bound, whatever the expression"
+    assert ticks - before >= 10, "the host went on while the expression ran"
+    assert [child.returncode is not None for child in children] == [True], (
+        "the child was ended and waited for: nothing is left running"
+    )
+
+
+def test_a_child_whose_host_does_not_end_it_ends_itself(
+    workspace: Path,
+    configure: Callable[[dict[str, Any]], None],
+    children: list[Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Never:
+        """A timer that never fires: nothing in the host ends the child at the bound."""
+
+        daemon = True
+
+        def __init__(self, *_arguments: Any):
+            self.started = False
+
+        def start(self) -> None:
+            self.started = True
+
+        def cancel(self) -> None:
+            self.started = False
+
+    monkeypatch.setattr(tools.threading, "Timer", Never)
+    (workspace / "long.txt").write_text("a" * 40 + "b\n", encoding="utf-8")
+    configure({tools.FILE_ROOT: str(workspace), "tools.file.search.timeout.ms": 200})
+    files = tools.FileTools(tools.load_file_sandbox())
+    began = time.perf_counter()
+    body = {"pattern": "(a+)+$", "regex": True, "glob": "long.txt"}
+    assert _status(lambda: files.search({}, body)) == (
+        500,
+        "the search by regular expression ended before it answered",
+    )
+    took = time.perf_counter() - began
+    assert 1 <= took < 4, "the child ended itself a second after the bound"
+    assert [child.returncode for child in children] == [1]
+
+
+def test_a_search_by_regular_expression_runs_outside_the_host_and_leaves_nothing_running(
+    files: Any, children: list[Any]
+) -> None:
+    found = files.search({}, {"pattern": r"def \w+\(", "regex": True})
+    assert [(m["path"], m["line"]) for m in found["matches"]] == [
+        ("src/app.py", 1),
+        ("src/app.py", 5),
+    ]
+    cased = files.search(
+        {}, {"pattern": "TODO|later", "regex": True, "case_sensitive": True, "context": 1}
+    )
+    assert [(m["line"], m["before"], m["after"]) for m in cased["matches"]] == [
+        (1, [], ["value = 1"]),
+        (3, ["value = 1"], ["TODO_COUNT = 2"]),
+        (4, ["# todo: later"], []),
+    ]
+    cut = files.search({}, {"pattern": "t.d.", "regex": True, "max_results": 2})
+    assert (len(cut["matches"]), cut["truncated"]) == (2, True)
+    for body in (
+        {"pattern": "(", "regex": True},
+        {"pattern": "(", "regex": True, "path": "empty"},
+        {"pattern": "(" * 30000 + "a" + ")" * 30000, "regex": True},
+    ):
+        status, message = _status(lambda body=body: files.search({}, body))
+        assert status == 400, "an expression that cannot be compiled is refused, files or none"
+        assert message.startswith("pattern is not a valid regular expression (")
+    assert files.search({}, {"pattern": "todo"})["files_searched"] == 5
+    assert len(children) == 6, "a child for each search by regular expression, none for a literal"
+    assert [child.returncode is not None for child in children] == [True] * 6, (
+        "each child was ended and waited for"
+    )
+
+
+def test_a_literal_is_searched_in_the_host_in_a_time_bounded_by_the_line(
+    files: Any, workspace: Path, children: list[Any]
+) -> None:
+    (workspace / "wide.txt").write_text("a" * 300_000 + "\nNeedle In The Hay\n", encoding="utf-8")
+    # a line of one letter, a line that repeats its own start, and a line with a character of two units
+    repeated = "aab" * 31 + "aac"
+    said = (
+        f"A Long Line of plain words, with one sign {chr(0x1F600)} in the middle of it, "
+        "goes on past 64 units"
+    )
+    (workspace / "wider.txt").write_text(f"{'a' * 600_000}\n{repeated}\n{said}\n", encoding="utf-8")
+    # literals that nearly match at every place of a line
+    for pattern, glob in (
+        ("a" * 40_000 + "b", "wide.txt"),
+        ("a" * 150_000 + "b" + "a" * 150_000, "wider.txt"),
+        ("ab" + "a" * 299_998, "wider.txt"),
+    ):
+        began = time.perf_counter()
+        assert files.search({}, {"pattern": pattern, "glob": glob})["matches"] == []
+        assert time.perf_counter() - began < 5, (
+            "a literal of any length costs the length of the line"
+        )
+    found = files.search({}, {"pattern": "needle in the HAY", "glob": "wide.txt"})
+    assert [(m["line"], m["text"]) for m in found["matches"]] == [(2, "Needle In The Hay")]
+    cased = {"pattern": "needle in the HAY", "glob": "wide.txt", "case_sensitive": True}
+    assert files.search({}, cased)["matches"] == []
+    # literals of 64 units and of more: the same answers on either side of that length
+    for pattern, lines in (
+        (repeated[3:], [2]),
+        (repeated[3:67], [2]),
+        (repeated[3:68], [2]),
+        (said[2:].upper(), [3]),
+        (said[2:] + "!", []),
+    ):
+        long = files.search({}, {"pattern": pattern, "glob": "wider.txt"})
+        assert [m["line"] for m in long["matches"]] == lines, pattern
+    cased = {"pattern": said[2:].upper(), "glob": "wider.txt", "case_sensitive": True}
+    assert files.search({}, cased)["matches"] == []
+    assert children == [], "a literal needs no child"
+
+
+def test_a_byte_order_mark_is_no_part_of_a_text(files: Any, workspace: Path) -> None:
+    mark = b"\xef\xbb\xbf"
+    (workspace / "bom.txt").write_bytes(mark + b"# title\nbody\n")
+    (workspace / "bom.html").write_bytes(mark + b"<html><body><p>hello</p></body></html>")
+    (workspace / "two.txt").write_bytes(mark + mark + b"x\n")
+    assert files.read({}, {"path": "bom.txt"}) == {
+        "path": "bom.txt",
+        "bytes": 16,
+        "text": "# title\nbody\n",
+        "truncated": False,
+    }
+    assert files.read({}, {"path": "bom.txt", "max_bytes": 4})["text"] == "#"
+    assert files.read({}, {"path": "bom.txt", "max_bytes": 2})["text"] == ""
+    assert files.read({}, {"path": "two.txt"})["text"] == "\ufeffx\n", "the mark at the start, once"
+    first = files.search({}, {"pattern": "^#", "regex": True, "glob": "bom.txt"})["matches"]
+    assert [(m["line"], m["text"]) for m in first] == [(1, "# title")]
+    assert (
+        files.search({}, {"pattern": "title", "glob": "bom.txt"})["matches"][0]["text"] == "# title"
+    )
+    assert files.extract({}, {"path": "bom.txt"})["text"] == "--- page 1 ---\n# title\nbody"
+    assert files.extract({}, {"path": "bom.html"})["text"] == "--- page 1 ---\nhello"
+    for charset, data, text in (
+        (None, mark + b"User-agent: *\n", "User-agent: *\n"),
+        ("utf-8", mark + b"hi", "hi"),
+        ("utf-16le", b"\xff\xfeh\x00i\x00", "hi"),
+        ("iso-8859-1", mark + b"hi", "\u00ef\u00bb\u00bfhi"),
+    ):
+        body = tools.Fetched("http://h/x", 200, "text/plain", charset, data, False)
+        assert tools.decode_body(body) == text, charset
+
+
+def test_a_walk_looks_at_the_scan_limit_and_says_that_it_was_cut(
+    glob_files: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read: list[str] = []
+    scandir = os.scandir
+
+    def counting(path: str) -> Any:
+        read.append(os.path.relpath(path, glob_files.root))
+        return scandir(path)
+
+    monkeypatch.setattr(tools.os, "scandir", counting)
+    monkeypatch.setattr(tools, "SCAN_LIMIT", 5)
+    cut = glob_files.list({}, {"glob": "**/nothing-is-named-so"})
+    assert cut == {"entries": [], "truncated": True}, "the walk stopped, and the result says so"
+    assert read == ["."], "five entries of the root were looked at, and no folder beneath it"
+    listed = glob_files.list({}, {})
+    assert listed["truncated"] is True
+    assert len(listed["entries"]) <= 5
+    searched = glob_files.search({}, {"pattern": "leaf", "glob": "**/leaf.*"})
+    assert searched["truncated"] is True
+    assert searched["files_searched"] <= 5
+    # a folder of two entries: the walk is cut only when an entry is left
+    monkeypatch.setattr(tools, "SCAN_LIMIT", 2)
+    for body in ({"path": "src/pkg/deep"}, {"path": "src/pkg/deep", "glob": "*"}):
+        whole = glob_files.list({}, body)
+        assert ([e["path"] for e in whole["entries"]], whole["truncated"]) == (
+            ["src/pkg/deep/leaf.py", "src/pkg/deep/leaf.txt"],
+            False,
+        ), body
+    monkeypatch.setattr(tools, "SCAN_LIMIT", 1)
+    for body in ({"path": "src/pkg/deep"}, {"path": "src/pkg/deep", "glob": "*"}):
+        part = glob_files.list({}, body)
+        assert (len(part["entries"]), part["truncated"]) == (1, True), body
+
+
 # --- HTML to text --------------------------------------------------------------------------------
 
 PAGE = """<!DOCTYPE html><html><head><title> Page   Title </title><meta charset="utf-8">
@@ -764,6 +1117,69 @@ def test_an_address_that_cannot_be_read_stays_as_written() -> None:
     assert links == ["http://[bad", "//[bad/x", "http://h:port/x", "https://h/ok"]
 
 
+# The probes of a link. The Node.js twin's test file carries the same text, line for line.
+LINK_PROBES = r"""
+# a link as a page at http://h/dir/page?q=1 writes it - \uXXXX for a character that cannot stand in a line - and
+# the address it names, a dash for a target that is no link to follow
+# a reference is read at the page's address: from its scheme, its host, its folder or itself
+/docs/a => http://h/docs/a
+b => http://h/dir/b
+./b => http://h/dir/b
+../b => http://h/b
+../../b => http://h/b
+b/../c/./d/ => http://h/dir/c/d/
+?x=2 => http://h/dir/page?x=2
+b?x=2#top => http://h/dir/b?x=2#top
+//other.example/x => http://other.example/x
+//OTHER.example:80/x => http://other.example/x
+https://h/x => https://h/x
+HTTP://H:80/x/../y#frag => http://h/y#frag
+http://h./x => http://h./x
+http:x => http://h/dir/x
+http:/x => http://h/x
+https:x => https:x
+# what a browser strips is gone before the scheme is read
+\u0020/docs/a\u0020 => http://h/docs/a
+\u0009/docs/a\u000a => http://h/docs/a
+/do\u0009cs/\u000aa => http://h/docs/a
+\u0020javascript:run() => -
+\u0009JavaScript:run() => -
+java\u000ascript:run() => -
+\u0020mailto:x@example.com => -
+\u0020Tel:+1 => -
+\u0020#top => -
+\u0020\u0009 => -
+\u00a0/docs/a => http://h/dir/%C2%A0/docs/a
+# a backslash is no slash: it is a character a URI does not carry as it is
+\\other.example\x => http://h/dir/%5C%5Cother.example%5Cx
+/a\b?c\d => http://h/a%5Cb?c%5Cd
+# the form of the path and the query
+/a b?c d => http://h/a%20b?c%20d
+/café => http://h/caf%C3%A9
+/%41%2f => http://h/A%2F
+# no web address: the target stays as it is written
+ftp://h/x => ftp://h/x
+x:y => x:y
+data:text/plain,hi => data:text/plain,hi
+http://[bad => http://[bad
+http://h:port/x => http://h:port/x
+http://0177.0.0.1/ => http://0177.0.0.1/
+//h:99999/x => //h:99999/x
+"""
+
+
+def test_a_link_is_read_as_a_browser_reads_it() -> None:
+    wrong: list[tuple[str, str, str, list[str]]] = []
+    for written, expected in _answers(LINK_PROBES):
+        page = f'<p><a href="{_decoded(written)}">x</a></p>'
+        _title, text, links = tools.html_to_text(page, "http://h/dir/page?q=1", markdown=True)
+        got = "-" if text == "x" else text[4:-1]
+        followed = [] if got == "-" else [got.split("#", 1)[0]]
+        if (got, links) != (expected, followed):
+            wrong.append((written, expected, got, links))
+    assert wrong == [], "a link names one address in both packs, written in one form"
+
+
 # --- the web sandbox without a network -----------------------------------------------------------
 
 
@@ -845,6 +1261,51 @@ def test_an_allowlist_entry_that_starts_with_a_class_is_a_pattern() -> None:
         )
 
 
+# The probes of an allowlist entry. The Node.js twin's test file carries the same text.
+ENTRY_PROBES = r"""
+# an entry of tools.web.allow - \uXXXX for a character that cannot stand in a line - and the rule it is: its
+# pattern, its scheme and its port, a dash for none; or why the boot stops
+host:8443 => host https 8443
+host:080 => host https 80
+host:65535 => host https 65535
+http://host:8 => host http 8
+[::1]:8080 => ::1 https 8080
+# an address is written in its one form, as a URL's host is
+[0:0:0:0:0:0:0:1]:8080 => ::1 https 8080
+[::FFFF:127.0.0.1] => ::ffff:7f00:1 https -
+0:0:0:0:0:0:0:1 => ::1 https -
+[127.0.0.1] => 127.0.0.1 https -
+# a port is the digits 0 to 9, from 1 to 65535
+host:+8 => tools.web.allow: host:+8 - the port must be a number
+host:-8 => tools.web.allow: host:-8 - the port must be a number
+host: 8 => tools.web.allow: host: 8 - the port must be a number
+host:1_0 => tools.web.allow: host:1_0 - the port must be a number
+host:8.0 => tools.web.allow: host:8.0 - the port must be a number
+host:0x50 => tools.web.allow: host:0x50 - the port must be a number
+host:\u0668\u0660 => tools.web.allow: host:\u0668\u0660 - the port must be a number
+host:\uff18\uff10 => tools.web.allow: host:\uff18\uff10 - the port must be a number
+host:\u00b2 => tools.web.allow: host:\u00b2 - the port must be a number
+host: => tools.web.allow: host: - the port must be a number
+[::1]:+8 => tools.web.allow: [::1]:+8 - the port must be a number
+host:0 => tools.web.allow: host:0 - the port must be between 1 and 65535
+host:65536 => tools.web.allow: host:65536 - the port must be between 1 and 65535
+host:99999999999999999999999999 => tools.web.allow: host:99999999999999999999999999 - the port must be between 1 and 65535
+"""
+
+
+def test_an_allowlist_entry_names_its_port_in_the_digits_0_to_9() -> None:
+    wrong: list[tuple[str, str, str]] = []
+    for written, expected in _answers(ENTRY_PROBES):
+        try:
+            rule = tools.parse_host_rules((_decoded(written),))[0]
+            got = f"{rule.pattern} {rule.scheme} {rule.port if rule.port is not None else '-'}"
+        except tools.ToolsError as stop:
+            got = str(stop)
+        if got != _decoded(expected):
+            wrong.append((written, expected, got))
+    assert wrong == [], "a port is ASCII digits from 1 to 65535, an address is in its one form"
+
+
 def test_an_exclamation_mark_negates_a_class_only_when_it_is_first() -> None:
     glob = tools.compile_glob("[b-a!x]")
     assert [glob.test(name) for name in ("x", "!", "y")] == [True, True, False], (
@@ -886,7 +1347,7 @@ def sandbox() -> Any:
     ("url", "expect"),
     [
         ("https://docs.example.com/a/b?x=1#frag", "https://docs.example.com/a/b?x=1"),
-        ("https://DOCS.example.com", "https://DOCS.example.com/"),
+        ("https://DOCS.example.com", "https://docs.example.com/"),
         ("https://sub.example.org/", "https://sub.example.org/"),
         ("https://a.b.example.org/", "https://a.b.example.org/"),
         ("http://127.0.0.1:8080/x", "http://127.0.0.1:8080/x"),
@@ -1258,6 +1719,132 @@ async def test_a_literal_host_is_classified_by_the_address_it_names() -> None:
     assert wrong == [], "the spelling of a literal never changes the kind of its address"
 
 
+# The probes of the tools' own reader of a URL. The Node.js twin's test file carries the same
+# text, line for line.
+URL_READ_PROBES = r"""
+# a URL - \uXXXX for a character that cannot stand in a line - and the one form the tools read it in, or the
+# refusal; every host is listed, over http too
+# the scheme and the host in lower case, the scheme's own port left out, an empty path a slash
+https://docs.example.com/a/b?x=1#frag => https://docs.example.com/a/b?x=1
+https://DOCS.example.com => https://docs.example.com/
+HtTpS://Docs.Example.Com:443/x => https://docs.example.com/x
+http://docs.example.com:80/x => http://docs.example.com/x
+https://docs.example.com:80/x => https://docs.example.com:80/x
+https://docs.example.com:0443/x => https://docs.example.com/x
+https://docs.example.com:/x => https://docs.example.com/x
+https://docs.example.com:65535/x => https://docs.example.com:65535/x
+https://docs.example.com?x=1 => https://docs.example.com/?x=1
+https://docs.example.com#frag => https://docs.example.com/
+https://docs.example.com/p? => https://docs.example.com/p
+https://docs.example.com/p?x=1?y=2 => https://docs.example.com/p?x=1?y=2
+http://a_b.example/ => http://a_b.example/
+http://A.B./x => http://a.b./x
+http://xn--bcher-kva.example/ => http://xn--bcher-kva.example/
+# what a browser strips: the controls and the space at the ends, every tab and line break inside; and the white
+# space both packs take, around the argument
+\u0020https://docs.example.com/x\u0020 => https://docs.example.com/x
+\u0009https://docs.example.com/x\u000a => https://docs.example.com/x
+\u0000https://docs.example.com/x\u001f => https://docs.example.com/x
+ht\u0009tps://docs.exa\u000ample.com/x\u000d => https://docs.example.com/x
+\u00a0https://docs.example.com/x\u3000 => https://docs.example.com/x
+\ufeffhttps://docs.example.com/x => 400 url must start with https:// (or http:// for a host listed with it)
+https://docs.example.com/x\u0085 => https://docs.example.com/x%C2%85
+# a backslash is no slash: it is a character a URI does not carry as it is
+https:\\docs.example.com\x => 400 url must start with https:// (or http:// for a host listed with it)
+https://docs.example.com\x/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+https://docs.example.com/a\b?c\d => https://docs.example.com/a%5Cb?c%5Cd
+# no web address: another scheme, or no two slashes after it
+ftp://docs.example.com/ => 400 url must start with https:// (or http:// for a host listed with it)
+docs.example.com/page => 400 url must start with https:// (or http:// for a host listed with it)
+//docs.example.com/x => 400 url must start with https:// (or http:// for a host listed with it)
+https:/docs.example.com/x => 400 url must start with https:// (or http:// for a host listed with it)
+https:docs.example.com => 400 url must start with https:// (or http:// for a host listed with it)
+# credentials, a host, a port
+https://user@docs.example.com/ => 400 url must not carry credentials
+https://user:pw@docs.example.com/ => 400 url must not carry credentials
+https://@docs.example.com/ => 400 url must not carry credentials
+https://docs.example.com/@x?y=@ => https://docs.example.com/@x?y=@
+https:///path => 400 url has no host
+https:// => 400 url has no host
+https://:443/ => 400 url has no host
+https://./ => 400 url has no host
+https://docs.example.com:0/x => 400 url has an invalid port
+https://docs.example.com:65536/x => 400 url has an invalid port
+https://docs.example.com:x/ => 400 url has an invalid port
+https://docs.example.com:+8/ => 400 url has an invalid port
+https://docs.example.com:8_0/ => 400 url has an invalid port
+https://docs.example.com:\u0668/ => 400 url has an invalid port
+https://docs.example.com:8:9/ => 400 url has an invalid port
+http://[::1]:x/ => 400 url has an invalid port
+# a name is letters, digits, hyphens, dots and underscores
+http://b\u00fccher.example/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+http://ex%61mple.com/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+http://exa mple.com/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+http://a!b.example/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+http://\u212a.example/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+http://\uff11\uff12\uff17.\uff10.\uff10.\uff11/ => 400 url has an invalid host (a name is written in letters, digits, hyphens, dots and underscores)
+# a host whose last label spells a number is an address, written in dotted decimal and no other way
+http://1.2.3.4/ => http://1.2.3.4/
+http://1.2.3.4./ => http://1.2.3.4/
+http://0.0.0.0/ => http://0.0.0.0/
+http://255.255.255.255:8080/ => http://255.255.255.255:8080/
+http://0177.0.0.1/ => 400 0177.0.0.1 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://2130706433/ => 400 2130706433 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://0x7f.1/ => 400 0x7f.1 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://0X7F000001/ => 400 0X7F000001 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://127.1/ => 400 127.1 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://127.000.000.001/ => 400 127.000.000.001 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://1.2.3.256/ => 400 1.2.3.256 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://1.2.3.4.5/ => 400 1.2.3.4.5 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://foo.1/ => 400 foo.1 is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://0x/ => 400 0x is not an address in dotted decimal (four numbers from 0 to 255, without leading zeros)
+http://1e3/ => http://1e3/
+http://1.2.3.4x/ => http://1.2.3.4x/
+# an IPv6 address stands in brackets, without a zone, and is written in its one short form
+http://[::1]:8080/a => http://[::1]:8080/a
+http://[0:0:0:0:0:0:0:1]/ => http://[::1]/
+http://[::FFFF:127.0.0.1]/ => http://[::ffff:7f00:1]/
+http://[2001:DB8:0:0:1:0:0:1]/ => http://[2001:db8::1:0:0:1]/
+http://[1:0:0:2:0:0:0:3]:80/ => http://[1:0:0:2::3]/
+http://[fe80::1%25eth0]/ => 400 url must start with https:// (or http:// for a host listed with it)
+http://[fe80::1%eth0]/ => 400 url must start with https:// (or http:// for a host listed with it)
+http://[127.0.0.1]/ => 400 url must start with https:// (or http:// for a host listed with it)
+http://[::1]x/ => 400 url must start with https:// (or http:// for a host listed with it)
+http://[bad/ => 400 url must start with https:// (or http:// for a host listed with it)
+# the path and the query: what a URI does not carry as it is becomes its bytes percent-encoded, an escape keeps
+# its digits in upper case or becomes the letter, digit, hyphen, dot, underscore or tilde it stands for, and the
+# path loses its . and .. segments
+https://docs.example.com/a b?c d => https://docs.example.com/a%20b?c%20d
+https://docs.example.com/café?é => https://docs.example.com/caf%C3%A9?%C3%A9
+https://docs.example.com/😀 => https://docs.example.com/%F0%9F%98%80
+https://docs.example.com/<x>{y}|z^\u0060" => https://docs.example.com/%3Cx%3E%7By%7D%7Cz%5E%60%22
+https://docs.example.com/a;b=c,d/(x)!$&'*+@:[] => https://docs.example.com/a;b=c,d/(x)!$&'*+@:[]
+https://docs.example.com/%41%7e%2f%3a%c3%a9 => https://docs.example.com/A~%2F%3A%C3%A9
+https://docs.example.com/a%zzb%?% => https://docs.example.com/a%25zzb%25?%25
+https://docs.example.com/a/../b => https://docs.example.com/b
+https://docs.example.com/a/./b/ => https://docs.example.com/a/b/
+https://docs.example.com/a/%2e%2E/b => https://docs.example.com/b
+https://docs.example.com/a/b/.. => https://docs.example.com/a/
+https://docs.example.com/a/b/. => https://docs.example.com/a/b/
+https://docs.example.com/../../x => https://docs.example.com/x
+https://docs.example.com/a//b/.../c => https://docs.example.com/a//b/.../c
+https://docs.example.com/p?a/../b => https://docs.example.com/p?a/../b
+"""
+
+
+def test_a_url_is_read_by_one_rule_in_both_packs() -> None:
+    sandbox = tools.WebSandbox(rules=tools.parse_host_rules(("http://*",)))
+    wrong: list[tuple[str, str, str]] = []
+    for written, expected in _answers(URL_READ_PROBES):
+        try:
+            got = sandbox.check_url(_decoded(written)).geturl()
+        except AppException as exc:
+            got = f"{exc.status} {exc.message}"
+        if got != expected:
+            wrong.append((written, expected, got))
+    assert wrong == [], "a URL has one form, and what is no URL is refused by the same words"
+
+
 @pytest.mark.asyncio
 async def test_pin_refuses_private_addresses_unless_allowed() -> None:
     closed = tools.WebSandbox(
@@ -1279,6 +1866,213 @@ async def test_pin_refuses_private_addresses_unless_allowed() -> None:
     status, message = await _astatus(open_.pin("no-such-host.invalid", 443))
     assert status == 502
     assert "cannot be resolved" in message
+
+
+# The probes of the robots.txt reader. The Node.js twin's test file carries the same text.
+ROBOTS_PROBES = r"""
+# robots.txt files - each line of one after a bar, \r for a carriage return and \t for a tab - and under
+# each file the paths a crawl asks about, with the answer
+# the longest pattern that matches decides, and an Allow wins a tie
+| User-agent: *
+| Disallow: /private/
+| Allow: /private/public
+| Disallow: /tie
+| Allow: /tie
+/docs/a allowed
+/private/secret refused
+/private/public/page allowed
+/private allowed
+/tie/x allowed
+/robots.txt allowed
+# the groups that name the tools' token, in any letter case and with a version, are one group, and no other counts
+| User-agent: mercurycomposable
+| Disallow: /only-us
+|
+| User-agent: *
+| Disallow: /
+|
+| User-agent: MERCURYCOMPOSABLE/1.0
+| Disallow: /also-us
+/only-us/x refused
+/also-us refused
+/docs allowed
+# a group named by a part of the token is another agent's; the groups for * are one group
+| User-agent: mercury
+| Disallow: /
+| User-agent: e
+| Disallow: /
+| User-agent: *
+| Disallow: /a
+| User-agent: *
+| Disallow: /b
+/a refused
+/b/x refused
+/c allowed
+# the tools' own group decides even when it says nothing
+| User-agent: MercuryComposable
+| Disallow:
+| User-agent: *
+| Disallow: /
+/anything allowed
+# a star is any run of characters, a $ at the end of a pattern is the end of the path, and any other $ is itself
+| User-agent: *
+| Disallow: /*.pdf$
+| Disallow: /a*b
+| Disallow: /img/*/raw
+| Allow: /img/*/raw/ok$
+| Disallow: /end$
+| Disallow: /dollar$x
+/x.pdf refused
+/x.pdf?download allowed
+/dir/x.pdf refused
+/aXXb/more refused
+/ab refused
+/a allowed
+/img/1/raw/x refused
+/img/1/2/raw refused
+/img/1/raw/ok allowed
+/img/1/raw/ok/more refused
+/end refused
+/end/ allowed
+/ended allowed
+/dollar$x/y refused
+# a pattern is matched against the path and the query, both in the form the tools give an address
+| User-agent: *
+| Disallow: /p?x=1
+| Disallow: /*?print=
+| Disallow: /caf%C3%A9
+| Disallow: /a%2fb
+| Disallow: /%7Euser
+| Disallow: /sp ace
+/p?x=1 refused
+/p?x=12 refused
+/p?y=1 allowed
+/doc?print=1 refused
+/doc allowed
+/café refused
+/caf%c3%a9/x refused
+/a%2Fb refused
+/a/b allowed
+/~user/x refused
+/%7euser refused
+/sp%20ace refused
+# a comment runs from a # to the end of its line; a line ends at a carriage return too; a field is read in any
+# letter case, with spaces and tabs around it; a line without a colon, another record and a rule before any
+# user-agent line count for nothing
+| # a comment
+| Disallow: /before-any-agent
+| USER-AGENT : * # everyone
+| \tdisallow\t:\t/tab # and a comment
+| Crawl-delay: 10
+| Sitemap: https://h/sitemap.xml
+| Disallow /no-colon
+| DISALLOW: /upper\rDisallow: /cr
+| Allow: /upper/ok#fragment
+/before-any-agent allowed
+/tab/x refused
+/no-colon allowed
+/upper/x refused
+/cr refused
+/upper/ok allowed
+# only an Allow or a Disallow line ends the run of user-agent lines that starts a group
+| User-agent: other
+| Crawl-delay: 5
+| User-agent: *
+| Disallow: /shared
+| User-agent: third
+| Disallow: /third
+/shared refused
+/third allowed
+# a file without a group allows, and so does an empty one
+| Disallow: /
+/anything allowed
+|
+/anything allowed
+# a pattern is matched from the start of the path, whatever it starts with
+| User-agent: *
+| Disallow: *.gif$
+| Disallow: private
+/x.gif refused
+/private allowed
+# a rule of many stars is matched item by item
+| User-agent: *
+| Disallow: /*a*a*a*a*b
+/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa allowed
+/aaaab refused
+"""
+
+
+def _robots_files(block: str) -> list[tuple[str, list[list[str]]]]:
+    """The files of a block of robots probes, each with the paths asked about and the answers."""
+    files: list[tuple[list[str], list[list[str]]]] = []
+    for line in block.split("\n"):
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith("|"):
+            files[-1][1].append(line.split(" "))
+            continue
+        if not files or files[-1][1]:
+            files.append(([], []))
+        files[-1][0].append(line[2:].replace("\\r", "\r").replace("\\t", "\t"))
+    return [("\n".join(lines) + "\n", asked) for lines, asked in files]
+
+
+def test_robots_txt_is_read_by_rfc_9309_in_both_packs() -> None:
+    wrong: list[tuple[str, str, str, str]] = []
+    for text, asked in _robots_files(ROBOTS_PROBES):
+        robots = tools.parse_robots(text)
+        for path, answer in asked:
+            got = "allowed" if robots.can_fetch(path) else "refused"
+            if got != answer:
+                wrong.append((text, path, answer, got))
+    assert wrong == [], "the longest pattern that matches decides, in the tools' group or in *"
+
+
+def test_a_robots_rule_of_many_stars_is_answered_in_bounded_time() -> None:
+    began = time.perf_counter()
+    for stars in (4, 5, 12):
+        robots = tools.parse_robots(f"User-agent: *\nDisallow: /{'*a' * stars}*b\n")
+        assert robots.can_fetch("/" + "a" * 200) is True
+        assert robots.can_fetch("/" + "a" * 5000) is True
+        assert robots.can_fetch("/" + "a" * 5000 + "b") is False
+    many = tools.parse_robots("User-agent: *\n" + "Disallow: /*a*a*a*a*b\n" * 2000)
+    assert many.can_fetch("/" + "a" * 200) is True
+    assert time.perf_counter() - began < 5, (
+        "the time is bounded by the rule's length times the path's, however many stars"
+    )
+
+
+def test_a_robots_txt_of_long_rules_is_answered_in_a_time_bounded_by_its_length() -> None:
+    """A rule is matched part by part between its stars, so its time is its length plus the
+    path's. Matched item by item, half a megabyte of such rules took half a minute a question."""
+    rule = "Disallow: /*" + "a" * 1000 + "b"
+    robots = tools.parse_robots("User-agent: *\n" + "\n".join([rule] * 490) + "\n")
+    tiny = tools.parse_robots("User-agent: *\n" + "Disallow: *z\n" * 40_000)
+    began = time.perf_counter()
+    assert robots.can_fetch("/" + "a" * 2000) is True
+    assert robots.can_fetch("/" + "a" * 2000 + "b") is False
+    assert tiny.can_fetch("/" + "a" * 8000) is True
+    assert time.perf_counter() - began < 2, (
+        "the time is bounded by the file's length and the path's"
+    )
+
+
+def test_an_address_longer_than_the_bound_is_refused() -> None:
+    """An address has a longest length, counted in its one form: a page may write a link of any
+    length, and every link is asked of a robots.txt and of a server."""
+    at_the_bound = "https://docs.example.com/" + "a" * (tools.MAX_URL_LENGTH - 25)
+    assert len(tools.read_url(at_the_bound).href) == tools.MAX_URL_LENGTH
+    longer = (at_the_bound + "a", at_the_bound + "?q", at_the_bound + "#f")
+    for text in longer:
+        with pytest.raises(AppException) as refused:
+            tools.read_url(text)
+        assert (refused.value.status, refused.value.message) == (
+            400,
+            "url is longer than 8192 characters",
+        )
+    # a link that long names no address the tools take: it stays as it is written
+    link = "/" + "a" * tools.MAX_URL_LENGTH
+    assert tools.resolve_url("https://docs.example.com/", link) == link
 
 
 # --- the fixture site ----------------------------------------------------------------------------
@@ -1309,7 +2103,26 @@ SITE_PAGES = {
             '<a href="/redirect-unreadable">three</a>, <a href="/docs/c">C</a>.</p>'
         ),
     ),
+    "/wild": (
+        "Wild",
+        (
+            '<p><a href="/wild/a.tmp">one</a>, <a href="/wild/b?print=1">two</a>, '
+            '<a href="/wild/b?view=1">three</a>, <a href="/wild/c.tmp?x">four</a>.</p>'
+        ),
+    ),
+    "/wild/a.tmp": ("Tmp", "<p>A file to leave alone.</p>"),
+    "/wild/b": ("B", "<p>A page, printed or viewed.</p>"),
+    "/wild/c.tmp": ("C", "<p>A file with a query.</p>"),
 }
+# the fixture site's robots.txt: what a test puts here is served until the test ends
+SITE_ROBOTS = {"text": "User-agent: *\nDisallow: /private/\n"}
+# one page under many spellings, as the fixture site links it from /same on its own port
+SAME_PAGE = (
+    '<p><a href="http://FIXTURE.test:PORT/docs/c">one</a> '
+    '<a href="HTTP://fixture.test:PORT/docs/./c">two</a> <a href="/docs/%63">three</a> '
+    '<a href="/docs/c#part">four</a> <a href="/docs/c?">five</a> <a href="/x/../docs/c">six</a> '
+    '<a href="//fixture.TEST:PORT/docs/c">seven</a></p>'
+)
 
 
 def _page(title: str, body: str) -> str:
@@ -1328,7 +2141,15 @@ async def site() -> AsyncIterator[str]:
         return web.Response(text=_page(title, body), content_type="text/html")
 
     async def robots(_request: web.Request) -> web.Response:
-        return web.Response(text="User-agent: *\nDisallow: /private/\n", content_type="text/plain")
+        return web.Response(text=SITE_ROBOTS["text"], content_type="text/plain")
+
+    async def same(request: web.Request) -> web.Response:
+        body = SAME_PAGE.replace("PORT", str(request.url.port))
+        return web.Response(text=_page("Same", body), content_type="text/html")
+
+    async def echo(request: web.Request) -> web.Response:
+        # the path and the query exactly as the request named them
+        return web.Response(text=request.raw_path, content_type="text/plain")
 
     async def plain(_request: web.Request) -> web.Response:
         return web.Response(text="plain text body\n", content_type="text/plain")
@@ -1377,6 +2198,8 @@ async def site() -> AsyncIterator[str]:
     for path in SITE_PAGES:
         app.router.add_get(path, page)
     app.router.add_get("/robots.txt", robots)
+    app.router.add_get("/same", same)
+    app.router.add_get("/echo/{rest:.*}", echo)
     app.router.add_get("/plain.txt", plain)
     app.router.add_get("/data.json", data)
     app.router.add_get("/image.png", image)
@@ -1718,6 +2541,63 @@ async def test_an_address_that_cannot_be_read_fails_no_fetch_and_no_crawl(
     assert reply["visited"] == 2
 
 
+@pytest.mark.asyncio
+async def test_a_crawl_asks_robots_txt_about_the_path_and_the_query(
+    site: str, web_tools: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        SITE_ROBOTS,
+        "text",
+        "User-agent: *\nDisallow: /private/\nDisallow: /wild/*.tmp$\nDisallow: /*?print=\n\n"
+        "User-agent: mercury\nDisallow: /wild/\n",
+    )
+    reply = await web_tools.web_crawl({}, {"url": f"{site}/wild"})
+    assert [p["url"] for p in reply["pages"]] == [
+        f"{site}/wild",
+        f"{site}/wild/b?view=1",
+        f"{site}/wild/c.tmp?x",
+    ], "a star, a $ and a query are obeyed, and a group for another agent is not the tools'"
+    assert reply["visited"] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_crawl_knows_a_site_and_a_page_by_one_form(
+    site: str, configure: Callable[[dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ipaddress
+
+    async def fixture_address(_host: str, _port: int) -> list[Any]:
+        return [ipaddress.ip_address("127.0.0.1")]
+
+    monkeypatch.setattr(tools, "_resolve", fixture_address)
+    configure({**SITE_SETTINGS, tools.WEB_ALLOW: "http://*"})
+    client = tools.WebTools(tools.load_web_sandbox())
+    port = site.rsplit(":", 1)[1]
+    try:
+        reply = await client.web_crawl({}, {"url": f"HTTP://Fixture.TEST:{port}/same"})
+    finally:
+        await client.close()
+    assert [p["url"] for p in reply["pages"]] == [
+        f"http://fixture.test:{port}/same",
+        f"http://fixture.test:{port}/docs/c",
+    ]
+    assert reply["visited"] == 2, "a page is fetched once, however its links spell it"
+
+
+@pytest.mark.asyncio
+async def test_a_request_names_the_path_and_the_query_as_they_were_checked(
+    site: str, web_tools: Any
+) -> None:
+    for written, asked in (
+        ("/echo/a%3Ab%2fc?q=%27x%27&r=%3d", "/echo/a%3Ab%2Fc?q=%27x%27&r=%3D"),
+        ("/echo/x/../y/%2e%2e/z a?b c#d", "/echo/z%20a?b%20c"),
+        ("/echo/(a);b=c,d~e!$'*+@:[]", "/echo/(a);b=c,d~e!$'*+@:[]"),
+        ("/echo/caf\u00e9/%7Euser?\u00e9", "/echo/caf%C3%A9/~user?%C3%A9"),
+    ):
+        reply = await web_tools.web_fetch({}, {"url": f"{site}{written}"})
+        assert (reply["url"], reply["text"]) == (f"{site}{asked}", asked), written
+
+
 # --- the clock -----------------------------------------------------------------------------------
 
 
@@ -1793,6 +2673,55 @@ async def test_a_bad_sandbox_stops_the_boot_by_name(
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
         await booting.boot()
     assert "tools.web.timeout.ms must be an integer" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_setting_that_is_no_number_and_no_switch_stops_the_boot_by_name(
+    workspace: Path, configure: Callable[[dict[str, Any]], None], caplog: pytest.LogCaptureFixture
+) -> None:
+    root = {tools.FILE_ROOT: str(workspace)}
+    sites = {tools.WEB_ALLOW: "docs.example.com"}
+    graph = {tools.GRAPH_URI: "bolt://graph.example:7687"}
+    for settings, message in (
+        ({tools.TIME_ENABLED: "yes"}, "tools.time must be true or false"),
+        ({**root, tools.FILE_HIDDEN: 1}, "tools.file.hidden must be true or false"),
+        ({**root, tools.FILE_MAX_BYTES: "1_0"}, "tools.file.max.bytes must be an integer"),
+        (
+            {**root, "tools.file.search.timeout.ms": 99},
+            "tools.file.search.timeout.ms must be at least 100",
+        ),
+        (
+            {**root, "tools.file.search.timeout.ms": 2147483648},
+            "tools.file.search.timeout.ms must be at most 2147483647",
+        ),
+        (
+            {**sites, tools.WEB_ALLOW_PRIVATE: "on"},
+            "tools.web.allow.private must be true or false",
+        ),
+        (
+            {**sites, tools.WEB_TIMEOUT_MS: 2147483648},
+            "tools.web.timeout.ms must be at most 2147483647",
+        ),
+        (
+            {**sites, tools.WEB_CRAWL_DELAY_MS: "4294967296"},
+            "tools.web.crawl.delay.ms must be at most 2147483647",
+        ),
+        ({**graph, tools.GRAPH_WRITE: "1"}, "tools.graph.write must be true or false"),
+        (
+            {**graph, tools.GRAPH_TIMEOUT_MS: 2147483648},
+            "tools.graph.timeout.ms must be at most 2147483647",
+        ),
+    ):
+        configure(settings)
+        booting = tools.AgentTools(FunctionRegistry())
+        with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
+            await booting.boot()
+        assert f"Built-in tools cannot start - {message}\n" in caplog.text, message
+        configure(dict.fromkeys(settings))
+    configure({**root, "tools.file.search.timeout.ms": " 250 "})
+    assert tools.load_file_sandbox().search_timeout_ms == 250
+    configure({"tools.file.search.timeout.ms": None})
+    assert tools.load_file_sandbox().search_timeout_ms == 10000
 
 
 @pytest.mark.asyncio
@@ -2184,6 +3113,27 @@ def test_plan_ingest_refuses_by_rule(args: dict[str, Any], message: str) -> None
     status, text = _status(lambda: tools.plan_ingest(args, max_nodes=2))
     assert status == 400
     assert message in text, text
+
+
+def test_a_property_named_proto_is_kept_like_any_other() -> None:
+    args = json.loads(
+        '{"nodes": [{"key": "k", "label": "L", "properties": {"__proto__": 1, "ok": 2}},'
+        ' {"key": "m", "label": "L", "properties": {"__proto__": ["a"], "constructor": "c"}}],'
+        ' "relationships": [{"from": "k", "to": "m", "type": "T", "properties": {"__proto__": true}}]}'
+    )
+    plan = tools.plan_ingest(args, max_nodes=5)
+    assert [list(row["properties"].items()) for row in plan.nodes["L"]] == [
+        [("__proto__", 1), ("ok", 2)],
+        [("__proto__", ["a"]), ("constructor", "c")],
+    ]
+    assert list(plan.relationships["T"][0]["properties"].items()) == [("__proto__", True)]
+    nested = json.loads(
+        '{"nodes": [{"key": "k", "label": "L", "properties": {"__proto__": {"a": 1}}}]}'
+    )
+    assert _status(lambda: tools.plan_ingest(nested, max_nodes=5)) == (
+        400,
+        "nodes[0].properties.__proto__ must be a scalar or a list of scalars",
+    )
 
 
 # --- the knowledge graph: the tools over a fake backend ----------------------------------------
@@ -2796,8 +3746,25 @@ def test_pages_are_numbers_in_the_digits_0_to_9() -> None:
         ), spec
     assert tools.page_range(" 2 ", 12) == [2]
     assert tools.page_range("00002, 1-3", 12) == [2, 1, 3]
-    assert tools.page_range("9" * 5000, 12) == [], "a page beyond the document selects nothing"
-    assert tools.page_range("2-" + "9" * 5000, 3) == [2, 3]
+    assert tools.page_range("\u00a02\u3000,\u20283", 12) == [2, 3], "white space both packs take"
+    assert tools.page_range("9007199254740991", 12) == [], (
+        "a page beyond the document selects nothing"
+    )
+    assert tools.page_range("2-9007199254740991", 3) == [2, 3]
+    for spec in (
+        "9007199254740992",
+        "9007199254740993-9007199254740992",
+        "2-9007199254740992",
+        "9" * 5000,
+        "2-" + "9" * 5000,
+        "\u00852",
+        "\ufeff2",
+        "2\u001f",
+    ):
+        assert _status(lambda spec=spec: tools.page_range(spec, 12)) == (
+            400,
+            "pages must be page numbers and ranges such as 1-3,7",
+        ), spec[:20]
 
 
 # --- the boot with the graph and the documents --------------------------------------------------

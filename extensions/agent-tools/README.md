@@ -47,9 +47,9 @@ Without `tools.file.root` the file tools stay out (`File tools not registered - 
 `tools.web.allow` the web tools stay out; without `tools.graph.uri` the graph tools stay out, and the two graph writers
 need `tools.graph.write=true` as well; `file.extract` registers with the file tools when the `documents` extra is
 installed; `time.now` registers unless `tools.time=false`. A root that is not a directory, an allowlist entry that is
-not a host pattern, a graph URI that is not a Bolt URI or without the driver installed, or a limit that is not a number
-stops the application by name. A graph database that does not answer at boot is logged, and its tools answer 503 until
-it does.
+not a host pattern, a graph URI that is not a Bolt URI or without the driver installed, a limit that is not a number
+or a switch that is neither `true` nor `false` stops the application by name. A graph database that does not answer
+at boot is logged, and its tools answer 503 until it does.
 
 ## The tools
 
@@ -77,7 +77,19 @@ names folders only. Names are matched with their case. A symbolic link is an ent
 workspace and something is there - and a pattern never goes through it. A pattern that is absolute, holds `..` or
 names no entry is refused. A name is matched item by item, so the time a pattern takes is bounded by its length times
 the length of the path, however many stars it has, and the walk reads only the folders the pattern can still match
-in.
+in. A list or a search looks at 20 000 directory entries at most, whether they match or not, and says in `truncated`
+that it stopped there.
+
+A search for a literal looks for it as a part of each line - of the line's lower-case form, the literal in lower case
+too, unless `case_sensitive` is true - which takes a time bounded by the line's length. A search by regular
+expression takes the expression as the runtime reads one (Python's `re` here, JavaScript's `RegExp` in the Node.js
+twin) and never runs it in the host: a child interpreter - the one the application runs in, started isolated for the
+search - compiles and runs it, the host stays responsive whatever the expression does, and the child is ended when
+the search is over, and at `tools.file.search.timeout.ms` (10 s, counted from the start of the search) at the latest.
+A search that has not finished by then is a 408 that names the key, and nothing is left running after it; an
+expression the runtime cannot compile is a 400. The child costs a process start for each search by regular expression,
+some tens of milliseconds; a literal starts none. A byte-order mark at the start of a file is no part of its text:
+`file.read`, `file.search` and `file.extract` leave it out.
 
 `file.write` carries the write mark, so under the node's default mode a person approves it; the other file tools are
 reads and run unasked.
@@ -98,6 +110,23 @@ shared address space (`100.64.0.0/10`). An IPv6 address is reached only inside t
 `tools.web.max.bytes` (1 MiB), the request at `tools.web.timeout.ms` (10 s), cookies are never kept, and the tool
 identifies itself as `Mercury-Composable-AgentTools/<version>`.
 
+**How a URL is read.** A URL - the `url` argument, the `Location` of a redirect, a link of a page - is taken apart by
+the tools' own rules, the same in both packs, and written back in one form: a page is one page however its links
+spell it, and what is asked of a site is what was checked. What a browser strips is stripped first: the controls and
+the space at the ends, every tab and line break inside. The scheme is `http` or `https`, followed by two slashes, and
+credentials are refused. The host is a name in letters, digits, hyphens, dots and underscores (an internationalized
+name in its `xn--` form), written in lower case; or an IPv4 address in dotted decimal, four numbers from 0 to 255
+without leading zeros - a host whose last label spells a number any other way (`0177.0.0.1`, `2130706433`, `0x7f.1`,
+`127.1`) is refused by name; or an IPv6 address in brackets, without a zone, written in its short form. The port is
+the digits 0 to 9, from 1 to 65535, and is left out when it is the scheme's own. In the path and the query a
+character a URI does not carry as it is - a space, a backslash, a letter outside ASCII - becomes its UTF-8 bytes
+percent-encoded; an escape keeps its two digits in upper case, or becomes the letter, digit, hyphen, dot, underscore
+or tilde it stands for; and the path loses its `.` and `..` segments. An empty path is `/`, an empty query is none,
+and the fragment is dropped. An address longer than 8192 characters in that form is refused (`url is longer than
+8192 characters`): a page may write a link of any length, and every link is asked of a `robots.txt` and of a
+server. A link is read at the address of its page by the same rules, and one that names no web address
+(`mailto:`, `javascript:`, another scheme) is not followed.
+
 | Route | Row | Arguments | Result |
 | --- | --- | --- | --- |
 | `web.fetch` | `web_fetch` | `url` (required); `as`: `text` (default), `markdown`, `raw` | `{url, status, content_type, title, text, bytes, truncated}`; HTML is reduced to its readable text (scripts, styles, `nav`, `header` and `footer` dropped; headings, lists, code and links kept as text or as Markdown); a text resource (`text/*`, JSON, XML) is returned as is; `raw` returns the body as received; a binary response is a 400; the page's own status (a 404, a 500) is a result, not an error |
@@ -107,6 +136,13 @@ The crawl is a bounded reader of a documentation section or a small site, not a 
 include prefix and the delay are all limits, and a model that needs more asks again with a narrower start. HTML is read
 by a small in-house parser (no dependency), enough for documentation and articles; an installation whose pages need
 main-content extraction may put a library behind the same route.
+
+`robots.txt` is read by the tools' own reader, by RFC 9309, the same in both packs: the rules of the groups that name
+`MercuryComposable`, in any letter case - or, when none does, of the groups for `*`; `Allow` and `Disallow`, with `*`
+for any run of characters and a `$` at the end of a pattern for the end of the path, matched against the path and the
+query in the form above; the longest pattern that matches decides, and `Allow` wins a tie. A site without a
+`robots.txt`, or with one that cannot be read, allows all. A rule is matched part by part between its stars, so the
+time it takes is bounded by its length plus the path's, however many stars it has.
 
 ### The knowledge graph, inside one database
 
@@ -182,6 +218,7 @@ time zone database (some containers) needs the `tzdata` package for any zone but
 | `tools.file.hidden` | `false` | expose hidden entries (a name starting with `.`) to the file tools |
 | `tools.file.write.extensions` | any | the suffixes `file.write` accepts, comma-separated (`.md, .txt`) |
 | `tools.file.line.max.chars` | `500` | the longest line `file.search` returns |
+| `tools.file.search.timeout.ms` | `10000` | how long a search by regular expression may take, 100 ms at least; the search is ended there |
 | `tools.web.allow` | empty | the host patterns the web tools may reach, comma-separated: `docs.example.com`, `*.example.org`, `http://intranet.example`, `host:8443`; `*` is any run of characters and `[seq]` one character of a class (`[ab].example.com`), and brackets that hold an address are that address (`[::1]:8443`); empty, the web tools do not register |
 | `tools.web.allow.private` | `false` | allow addresses in loopback, private, link-local and multicast ranges |
 | `tools.web.max.bytes` | `1048576` | the most bytes read from one response |
@@ -204,6 +241,13 @@ Limits are defaults a deployment lowers, never raises past the tool's caps (a `t
 logged and capped). The shipped `application.yml` takes the root and the allowlist from `${TOOLS_FILE_ROOT:}` and
 `${TOOLS_WEB_ALLOW:}`, so a deployment sets two environment variables or two `-D` flags.
 
+A number and a switch are read the same way in both packs. A number is a number of the configuration with a whole
+value, or a text of the digits 0 to 9 with white space around it at most, up to 9007199254740991; a time in
+milliseconds is at most 2147483647 (about 24.8 days, the longest wait both packs' timers hold). A switch is the
+configuration's `true` or `false`, or that word as text in any letter case. Any other value - a sign, an underscore,
+an exponent, a decimal point in text, a digit of another script; `1` or `enabled` for a switch - stops the
+application by name, and is never read as something near it.
+
 ## The function contract
 
 | | |
@@ -212,7 +256,7 @@ logged and capped). The shipped `application.yml` takes the root and the allowli
 | Reply | The result map of the table above. |
 | 400 | A refusal by rule: a path outside the workspace, a hidden entry, a binary file, a site that is not allowed, a private address, a bad argument, too many redirects, a response that is not text, a write clause in a read-only query, a deletion without the gate, an ingest with a bad label or a missing endpoint; or the graph database's own client error, by its code. The message names the rule and the key that governs it. |
 | 404 | The file or folder does not exist. |
-| 408 | The site or the graph database did not answer within its timeout. |
+| 408 | The site or the graph database did not answer within its timeout, or a search by regular expression did not finish within its own. |
 | 409 | `file.write` in `create` mode found the file. |
 | 502 | The host cannot be resolved, the connection failed, or the graph database failed in a way that is not the caller's. |
 | 503 | The graph database is not reachable or refused this process's credential. |
@@ -304,5 +348,6 @@ the clause scan, the ingest plan, the error mapping on the driver's own exceptio
 a Word document generated in the test; the boot, the health route, the `describe` output and the catalog files complete
 the suite. The live graph test runs when `TOOLS_GRAPH_TEST_URI` names a database.
 
-Four texts in the test file are the same, line for line, in the other pack's test file: the probes of the address
-classification, the URL probes, and the tree and the probes of the glob grammar. A change to one goes into both.
+Ten texts in the test file are the same, line for line, in the other pack's test file: the probes of the address
+classification, the URL probes, the tree and the probes of the glob grammar, and the probes of a number, a switch, a
+link, an allowlist entry, the reading of a URL and `robots.txt`. A change to one goes into both.
