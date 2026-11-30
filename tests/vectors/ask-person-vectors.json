@@ -1,7 +1,7 @@
 {
   "contract": "ask-person",
-  "version": 2,
-  "description": "The ask-a-person main flow's shared vectors (RFC-0014, build plan step 1): the pure half of extensions/ask-person, run by mercury-python and mercury-nodejs against the same file. ticket_cases pin the ticket a payload and a key produce (v1.<payload>.<mac>: the canonical JSON of the payload - keys sorted, no spaces, Unicode kept - and its HMAC-SHA256, both base64url without padding). verify_cases pin how a ticket is read with a list of keys (the current key first, then the previous one) at a given time: the payload, or the exact status and message that refuse it (400 malformed or another version, 403 no key signs it, 410 expired). message_cases pin the message a hold node sends - validated in a fixed order - and the event the channels receive, with requested_at given so the ticket, the link and expires_at are deterministic; or the exact 400 that refuses it. readvice_cases and reply_cases pin the requests the reply page and endpoint send to the engine's entry (the allowlist by graph id, the correlation id header, the turn, the decisions with who decided and when prefixed to each tool call's note; a question's answer unchanged), or the exact refusal. outcome_cases pin what the invoker gets back from the engine's status and body. No HTTP is exchanged by these cases; the transports are tested by each pack against a fake engine. Version 2 (round 4 - the question record): record_cases pin the row a message event becomes in the record (a wait open with its ticket, link and expiry; an advice with none and no state); answer_cases pin the state an answer's outcome leaves (the engine accepted it: answered; nothing was waiting: expired; a refusal or an engine that did not answer: open); transition_cases pin the record's transitions on a scripted sequence - a wait upserted on (graph_id, correlation_id, turn) unless an older message lands late, an advice appended, the first accepted decision standing, the expiry sweep, the change sequence a feed reads from.",
+  "version": 3,
+  "description": "The ask-a-person main flow's shared vectors (RFC-0014, build plan step 1): the pure half of extensions/ask-person, run by mercury-python and mercury-nodejs against the same file. ticket_cases pin the ticket a payload and a key produce (v1.<payload>.<mac>: the canonical JSON of the payload - keys sorted, no spaces, Unicode kept - and its HMAC-SHA256, both base64url without padding). verify_cases pin how a ticket is read with a list of keys (the current key first, then the previous one) at a given time: the payload, or the exact status and message that refuse it (400 malformed or another version, 403 no key signs it, 410 expired). message_cases pin the message a hold node sends - validated in a fixed order - and the event the channels receive, with requested_at given so the ticket, the link and expires_at are deterministic; or the exact 400 that refuses it. readvice_cases and reply_cases pin the requests the reply page and endpoint send to the engine's entry (the allowlist by graph id, the correlation id header, the turn, the decisions with who decided and when prefixed to each tool call's note; a question's answer unchanged), or the exact refusal. outcome_cases pin what the invoker gets back from the engine's status and body. No HTTP is exchanged by these cases; the transports are tested by each pack against a fake engine. Version 2 (round 4 - the question record): record_cases pin the row a message event becomes in the record (a wait open with its ticket, link and expiry; an advice with none and no state); answer_cases pin the state an answer's outcome leaves (the engine accepted it: answered; nothing was waiting: expired; a refusal or an engine that did not answer: open); transition_cases pin the record's transitions on a scripted sequence - a wait upserted on (graph_id, correlation_id, turn) unless an older message lands late, an advice appended, the first accepted decision standing, the expiry sweep, the change sequence a feed reads from. Version 3 (a ticket has one spelling): a ticket is well-formed only when it has the three parts and its payload and signature parts are canonical base64url without padding - the alphabet from start to end, and the one spelling the encoder gives the bytes - the signature as long as the MAC (32 bytes, 43 characters); a ticket that is not well-formed is the 400 whatever it resembles, and the 403 is a well-formed ticket that no key signs. ticket_cases gain a payload part of each length base64url without padding can have (4n characters, 4n+2 and 4n+3) and one that holds - and _; verify_cases gain the mangled tickets made from them - a newline, a character more or fewer, padding, the standard alphabet, bits left over in a last character, a part missing, empty or added, another version - each with the status it gets. One earlier case changed with the rule: the signature of 'a tampered signature' left bits over in its last character, so it is now tampered in canonical form (403) and its earlier ticket is the case after it (400).",
   "ticket_cases": [
     {
       "name": "an approval's ticket",
@@ -50,6 +50,42 @@
         "e": 1795252324
       },
       "ticket": "v1.eyJjIjoiRmFsbC1Oci4gMTAwMiDigJMgUsO8Y2tlcnN0YXR0dW5nIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.8MSkDCfvRpvCkX7a6ZnFdfVdf9PRRmVIfmyY1CfxOKM"
+    },
+    {
+      "name": "a payload part of 4n+2 characters",
+      "key": "test-key-current",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-10020-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg"
+    },
+    {
+      "name": "a payload part of 4n+3 characters",
+      "key": "test-key-current",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-100200-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes"
+    },
+    {
+      "name": "a payload part that holds - and _",
+      "key": "test-key-current",
+      "payload": {
+        "g": "order-assistant",
+        "c": "Q3>Q2?",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "ticket": "v1.eyJjIjoiUTM-UTI_IiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.2LiQLRopPATfnlsnqRn6KdQUuCLCTv5UzQGjbVFdlRI"
     }
   ],
   "verify_cases": [
@@ -114,9 +150,20 @@
         "test-key-previous"
       ],
       "now": 1795089600,
-      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqAB",
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqAA",
       "status": 403,
       "message": "Ticket signature is invalid"
+    },
+    {
+      "name": "a tampered signature with bits left over in its last character",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqAB",
+      "status": 400,
+      "message": "Ticket is malformed"
     },
     {
       "name": "an expired ticket",
@@ -223,6 +270,604 @@
       "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
       "status": 403,
       "message": "Ticket signature is invalid"
+    },
+    {
+      "name": "a newline after the payload part (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9\n.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the payload part (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9A.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the payload part one character short (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the payload part two characters short (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOj.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "an = after the payload part (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9=.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a newline after the signature part (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI\n",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the signature part (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyIA",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part one character short (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqy",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a signature part of one character (payload part of 4n characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.A",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a ticket whose payload part is 4n+2 characters long",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "payload": {
+        "c": "order-10020-case",
+        "e": 1795252324,
+        "g": "order-assistant",
+        "k": "approval",
+        "t": 2
+      }
+    },
+    {
+      "name": "a newline after the payload part (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ\n.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the payload part (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQA.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 403,
+      "message": "Ticket signature is invalid"
+    },
+    {
+      "name": "the payload part one character short (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0Ijoyf.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the payload part two characters short (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0Ijoy.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 403,
+      "message": "Ticket signature is invalid"
+    },
+    {
+      "name": "the payload part padded with = (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ==.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "bits left over in the last character of the payload part (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfR.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a newline after the signature part (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg\n",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the signature part (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOgA",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part one character short (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf_TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTO",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a signature part of one character (payload part of 4n+2 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.A",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a ticket whose payload part is 4n+3 characters long",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "payload": {
+        "c": "order-100200-case",
+        "e": 1795252324,
+        "g": "order-assistant",
+        "k": "approval",
+        "t": 2
+      }
+    },
+    {
+      "name": "a newline after the payload part (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0\n.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the payload part (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0A.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 403,
+      "message": "Ticket signature is invalid"
+    },
+    {
+      "name": "the payload part one character short (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the payload part two characters short (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6M.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the payload part padded with = (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0=.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "bits left over in the last character of the payload part (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn1.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a newline after the signature part (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhes\n",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "one more character after the signature part (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhesA",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part one character short (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.rlxfe_PgHeu_c2R82ZOs0YNuOXhH9pjDHnysvGAOhe",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a signature part of one character (payload part of 4n+3 characters)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAwLWNhc2UiLCJlIjoxNzk1MjUyMzI0LCJnIjoib3JkZXItYXNzaXN0YW50IiwiayI6ImFwcHJvdmFsIiwidCI6Mn0.A",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a newline before the payload part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.\neyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a line break inside the payload part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVy\nLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a payload part of one character",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.e.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part two characters short",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZq",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part three characters short",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZ",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part padded with =",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI=",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "bits left over in the last character of the signature part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyJ",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a line break inside the signature part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brr\nvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a ticket whose payload part holds - and _",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoiUTM-UTI_IiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.2LiQLRopPATfnlsnqRn6KdQUuCLCTv5UzQGjbVFdlRI",
+      "payload": {
+        "c": "Q3>Q2?",
+        "e": 1795252324,
+        "g": "order-assistant",
+        "k": "approval",
+        "t": 2
+      }
+    },
+    {
+      "name": "the payload part in the standard alphabet (+ and / for - and _)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoiUTM+UTI/IiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.2LiQLRopPATfnlsnqRn6KdQUuCLCTv5UzQGjbVFdlRI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part in the standard alphabet (+ for -)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h+dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the signature part in the standard alphabet (/ for _)",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMjAtY2FzZSIsImUiOjE3OTUyNTIzMjQsImciOiJvcmRlci1hc3Npc3RhbnQiLCJrIjoiYXBwcm92YWwiLCJ0IjoyfQ.Q1JjEDf/TtZOiVNQHg090XGDDZZWlb79bzOtUrqbTOg",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "an empty signature part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "an empty version part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": ".eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "no version part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "an extra part",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "a dot after the ticket",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI.",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "an empty ticket",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "",
+      "status": 400,
+      "message": "Ticket is malformed"
+    },
+    {
+      "name": "the version in upper case",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "V1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket version V1 is not supported"
+    },
+    {
+      "name": "a newline after the version",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v1\n.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket version v1\n is not supported"
+    },
+    {
+      "name": "a space before the ticket",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": " v1.eyJjIjoib3JkZXItMTAwMi1jYXNlIiwiZSI6MTc5NTI1MjMyNCwiZyI6Im9yZGVyLWFzc2lzdGFudCIsImsiOiJhcHByb3ZhbCIsInQiOjJ9.h-dFg4w2pMRjCIhuvs0Brrvl8ZECVTk0Tb5zlwLZqyI",
+      "status": 400,
+      "message": "Ticket version  v1 is not supported"
+    },
+    {
+      "name": "another version, whatever its parts",
+      "keys": [
+        "test-key-current",
+        "test-key-previous"
+      ],
+      "now": 1795089600,
+      "ticket": "v2.%%%.###",
+      "status": 400,
+      "message": "Ticket version v2 is not supported"
     }
   ],
   "message_cases": [

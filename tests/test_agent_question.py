@@ -1,7 +1,8 @@
 """The agent-question app (extensions/agent-question/agent_question.py).
 
 The shared vectors first (tests/vectors/agent-question-vectors.json): the event the intake accepts or refuses, the
-request the automated click sends, the pages the replay and the history read. Then the app in-process as the reader of
+request the automated click sends, the pages the replay and the history read, and the row id and the cursor a
+request names - digits the record holds, or the 400. Then the app in-process as the reader of
 the question record the main flow keeps: the intake waking the feed, the replay and the history pages and the stream
 over the host, the transcripts browsed, a decision forwarded to a fake reply endpoint under the app's bearer and the
 row re-read as the recorder left it, the two auth modes with the UI's configuration, the PostgreSQL reader's statements
@@ -149,8 +150,8 @@ def _case(section: str, name: str) -> dict[str, Any]:
 
 def test_the_vector_file_is_the_shared_contract() -> None:
     assert VECTORS["contract"] == "agent-question"
-    assert VECTORS["version"] == 3
-    for section in ("intake_cases", "click_cases", "feed_cases"):
+    assert VECTORS["version"] == 4
+    for section in ("intake_cases", "click_cases", "feed_cases", "row_id_cases", "cursor_cases"):
         assert VECTORS[section], section
 
 
@@ -206,6 +207,28 @@ async def test_feed_cases_page_the_rows_in_both_directions() -> None:
             assert shown == {k: query[k] for k in ("ids", "seqs", "next", "more")}, (case["name"], query)
             assert [r.id for r in read] == query["ids"], (case["name"], query)
         assert await reader.latest() == max(s["seq"] for s in case["rows"])
+
+
+@pytest.mark.parametrize("name", _names("row_id_cases"))
+def test_row_id_cases(name: str) -> None:
+    case = _case("row_id_cases", name)
+    if "row" in case:
+        assert str(aq.row_id_of(case["id"])) == case["row"]
+    else:
+        with pytest.raises(aq.AppException) as refused:
+            aq.row_id_of(case["id"])
+        assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
+
+
+@pytest.mark.parametrize("name", _names("cursor_cases"))
+def test_cursor_cases(name: str) -> None:
+    case = _case("cursor_cases", name)
+    if "cursor" in case:
+        assert str(aq.stream_cursor(case["last_event_id"], case["since"])) == case["cursor"]
+    else:
+        with pytest.raises(aq.AppException) as refused:
+            aq.stream_cursor(case["last_event_id"], case["since"])
+        assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
 
 
 # --- configuration and the fresh reader ------------------------------------------------------------
@@ -484,6 +507,48 @@ async def test_the_stream_replays_then_follows_the_feed_with_keep_alives(
                                                           headers={"last-event-id": "x"}) as response:
         assert response.status == 400
         assert "whole number" in (await response.json())["message"]
+
+
+async def test_a_decision_names_its_row_in_ascii_digits_the_record_holds(
+    configure: Callable[[dict[str, Any]], Any], host: str
+) -> None:
+    configure(BASE)
+    put(advice_event(), 7, 1)
+    put(advice_event(correlation_id="case-10"), 10, 2)
+    body = {"decisions": [{"id": "toolu_01A", "approved": True}]}
+    largest = 2**63 - 1
+    async with aiohttp.ClientSession() as http:
+        async with http.post(f"{host}/questions/007/decide", json=body) as response:
+            assert response.status == 409, "leading zeros are digits: row 7, which is an advice"
+            assert (await response.json())["message"] == "row 7 is an advice - nothing to decide"
+        # a sign, an underscore, a space, a newline, a fraction, a radix prefix, another script's seven, one past
+        # the largest number the column holds
+        for row_id in ("%2B7", "-7", "1_0", "%207", "7%0A", "7.0", "0x7", "%D9%A7", str(largest + 1)):
+            async with http.post(f"{host}/questions/{row_id}/decide", json=body) as response:
+                assert response.status == 400, row_id
+                assert (await response.json())["message"] == "the row id must be a whole number", row_id
+        async with http.post(f"{host}/questions/{largest}/decide", json=body) as response:
+            assert response.status == 404
+            assert (await response.json())["message"] == f"row {largest} is not in the record"
+
+
+async def test_a_stream_starts_at_a_cursor_in_ascii_digits_the_record_holds(
+    configure: Callable[[dict[str, Any]], Any], host: str
+) -> None:
+    configure(BASE)
+    largest = 2**63 - 1
+    async with aiohttp.ClientSession() as http:
+        for cursor in ("%2B1", "-1", "1_0", "%201", "1.0", "1e3", "0x10", "%D9%A1", str(largest + 1)):
+            async with http.get(f"{host}/questions/events?since={cursor}") as response:
+                assert response.status == 400, cursor
+                assert (await response.json())["message"] == "Last-Event-ID must be a whole number", cursor
+        for cursor in ("+1", "-1", "1_0", "1.0", "1e3", "0x10", str(largest + 1)):
+            async with http.get(f"{host}/questions/events", headers={"last-event-id": cursor}) as response:
+                assert response.status == 400, cursor
+                assert (await response.json())["message"] == "Last-Event-ID must be a whole number", cursor
+        async with http.get(f"{host}/questions/events", headers={"last-event-id": str(largest)}) as response:
+            assert response.status == 200, "the largest cursor the record holds opens a stream with nothing to replay"
+            assert response.content_type == "text/event-stream"
 
 
 async def test_the_ui_configuration_names_the_sign_in(configure: Callable[[dict[str, Any]], Any], host: str) -> None:
