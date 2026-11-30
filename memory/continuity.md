@@ -353,8 +353,13 @@
   reader, `parse_upload` in `rest_routing.py`, in place of aiohttp's multipart reader - the same function in both
   packs, pinned by 76 shared cases that run over the reader and over HTTP; aiohttp's handling of a `_charset_`
   field could not be bypassed through a public interface, and its behaviour moves with the aiohttp version the
-  pack allows. `filename*` and `name*` are taken as RFC 5987 writes them, in UTF-8 or ISO-8859-1, and a part with
-  `Content-Transfer-Encoding: base64` is refused. An entry's flags and `timeout` and the host's settings are read
+  pack allows. A file's bytes are the bytes that arrived: a part without a `Content-Transfer-Encoding`, or with
+  `7bit`, `8bit` or `binary`, is taken as it is, and `base64` or `quoted-printable` is refused by name, as the
+  Java engine's decoder refuses it (this pack had handed a base64 file through undecoded, the twin had decoded
+  it). That is the design, confirmed by the maintainer after the merge ("I am good with the current design"): a
+  binary file travels as its own bytes, checked with curl and a browser-style form against both packs.
+  `filename*` and `name*` are taken as RFC 5987 writes them, in UTF-8 or ISO-8859-1. An entry's flags and
+  `timeout` and the host's settings are read
   by [[conv-one-rule-and-a-bound]], the file itself by [[conv-yaml-1-2-2-python]]. The client returns an edge's
   JSON error as an envelope from `request()` and `send()`, as `stream()` did.
   **How to
