@@ -99,7 +99,8 @@ def _assert_block(block: dict[str, Any], wanted: dict[str, Any]) -> None:
                   "data": _encoded(wanted["image"])}  # fmt: skip
         assert block == {"type": "image", "source": source}
         return
-    assert set(block) == {"type", "source"} and block["type"] == "document"
+    assert set(block) == {"type", "source"}
+    assert block["type"] == "document"
     source = block["source"]
     assert set(source) == {"type", "media_type", "data"}
     assert (source["type"], source["media_type"]) == ("base64", "application/pdf")
@@ -146,7 +147,8 @@ async def test_attachments_contract(
                 error = exc
         if "error" in expect:
             _assert_error(error, expect["error"])
-            assert error is not None and str(tmp_path) not in error.message, "no host path"
+            assert error is not None, "no host path"
+            assert str(tmp_path) not in error.message, "no host path"
             assert client.ledger.calls == [], "a refused attachment reaches no model call"
             return
         assert error is None, error
@@ -154,8 +156,10 @@ async def test_attachments_contract(
             assert result[key] == value, key
         ((_namespace, params),) = client.ledger.calls
         sent, wanted = params["messages"], expect["messages"]
-        assert sent[:-1] == wanted[:-1] and len(sent) == len(wanted)
-        assert sent[-1]["role"] == "user" and len(sent[-1]["content"]) == len(wanted[-1]["content"])
+        assert sent[:-1] == wanted[:-1]
+        assert len(sent) == len(wanted)
+        assert sent[-1]["role"] == "user"
+        assert len(sent[-1]["content"]) == len(wanted[-1]["content"])
         for block, short in zip(sent[-1]["content"], wanted[-1]["content"], strict=True):
             _assert_block(block, short)
         if rig is not None:
@@ -255,7 +259,8 @@ async def test_the_deadline_covers_the_reading_and_the_files_are_read_off_the_ev
     with pytest.raises(AppException) as late:
         await helper.llm_chat({}, body)
     ticking.cancel()
-    assert late.value.status == 408 and "timed out after 50 ms" in late.value.message
+    assert late.value.status == 408
+    assert "timed out after 50 ms" in late.value.message
     assert client.ledger.calls == [], "no model call after the deadline"
     assert threads == [False], "the files are read in a worker thread"
     assert ticks >= 2, "the event loop kept running while the files were read"
@@ -278,7 +283,8 @@ async def test_a_log_carries_the_count_and_the_bytes_and_never_a_path_or_a_files
         assert hidden not in caplog.text, hidden
     with pytest.raises(AppException):  # and a refusal names the entry, never the path
         await helper.llm_chat({}, {"prompt": "x", "attachments": ["SCAN-MARKER/gone.png"]})
-    assert "SCAN-MARKER" not in caplog.text and "llm.chat failed - status=400" in caplog.text
+    assert "SCAN-MARKER" not in caplog.text
+    assert "llm.chat failed - status=400" in caplog.text
 
 
 async def test_a_call_without_attachments_reads_no_root_and_sends_text_as_before(
@@ -294,7 +300,8 @@ async def test_a_call_without_attachments_reads_no_root_and_sends_text_as_before
     await helper.llm_chat({}, {"prompt": "x", "attachments": None})
     ((_namespace, params),) = client.ledger.calls
     assert params["messages"] == [{"role": "user", "content": "x"}]
-    assert "llm_attachments" not in seen and helper._attachments_root is None
+    assert "llm_attachments" not in seen
+    assert helper._attachments_root is None
 
 
 async def test_the_root_is_resolved_once_and_a_root_that_is_not_a_folder_stops_the_start(

@@ -39,13 +39,17 @@ async def test_the_files_are_saved_under_new_names_and_their_references_returned
     assert len(saved) == 2
     first, second = saved
     # a new name under uploads/, the original name kept beside it, hidden dots and odd characters gone
-    assert first["path"].startswith("uploads/") and first["path"].endswith("-Quarterly_Report__final_.pdf")
+    assert first["path"].startswith("uploads/")
+    assert first["path"].endswith("-Quarterly_Report__final_.pdf")
     assert second["path"].endswith("-hidden_notes.docx") or second["path"].endswith("-notes.docx")
     assert first["filename"] == "Quarterly Report (final).pdf"
     # the kind by the first bytes, the declared type when the bytes say nothing the model takes
-    assert first["media_type"] == "application/pdf" and first["attachable"] is True
-    assert second["media_type"].startswith("application/vnd.openxmlformats") and second["attachable"] is False
-    assert first["bytes"] == len(pdf) and first["sha256"] == hashlib.sha256(pdf).hexdigest()
+    assert first["media_type"] == "application/pdf"
+    assert first["attachable"] is True
+    assert second["media_type"].startswith("application/vnd.openxmlformats")
+    assert second["attachable"] is False
+    assert first["bytes"] == len(pdf)
+    assert first["sha256"] == hashlib.sha256(pdf).hexdigest()
     # the saved file is the one uploaded, and it is reachable the way `attachments` reads a file
     stored = helper._attachment_file(root.resolve(), 0, first["path"])
     assert stored.read_bytes() == pdf
@@ -58,14 +62,18 @@ async def test_without_a_file_the_request_is_a_400_and_without_a_root_a_503(
     root = tmp_path / "root"
     root.mkdir()
     monkeypatch.setattr(helper, "_attachments_root", root.resolve())
+    without_a_file = _request()
     with pytest.raises(AppException) as raised:
-        await helper.llm_upload({}, _request())
-    assert raised.value.status == 400 and raised.value.message == helper.UPLOAD_NO_FILES
+        await helper.llm_upload({}, without_a_file)
+    assert raised.value.status == 400
+    assert raised.value.message == helper.UPLOAD_NO_FILES
     monkeypatch.setattr(helper, "_attachments_root", None)
     monkeypatch.setattr(helper, "_prop", lambda key, default=None: None)
+    with_a_file = _request(("a.pdf", "application/pdf", b"%PDF-1.4", "doc"))
     with pytest.raises(AppException) as raised:
-        await helper.llm_upload({}, _request(("a.pdf", "application/pdf", b"%PDF-1.4", "doc")))
-    assert raised.value.status == 503 and raised.value.message == helper.MISSING_ATTACHMENTS_ROOT
+        await helper.llm_upload({}, with_a_file)
+    assert raised.value.status == 503
+    assert raised.value.message == helper.MISSING_ATTACHMENTS_ROOT
 
 
 def test_safe_names() -> None:

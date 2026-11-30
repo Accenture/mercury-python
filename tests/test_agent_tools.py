@@ -212,7 +212,8 @@ def test_hidden_entries_are_available_when_the_workspace_exposes_them(
     files = tools.FileTools(tools.load_file_sandbox())
     assert files.read({}, {"path": ".env"})["text"] == "KEY=value\n"
     listed = [entry["path"] for entry in files.list({}, {})["entries"]]
-    assert ".env" in listed and ".secrets" in listed
+    assert ".env" in listed
+    assert ".secrets" in listed
 
 
 @pytest.mark.parametrize(
@@ -242,7 +243,8 @@ def test_write_create_overwrite_and_append(files: Any, workspace: Path) -> None:
     status, message = _status(
         lambda: files.write({}, {"path": "out/reports/summary.md", "content": "again"})
     )
-    assert status == 409 and "exists" in message
+    assert status == 409
+    assert "exists" in message
     assert (
         files.write({}, {"path": "out/reports/summary.md", "content": "new", "mode": "overwrite"})[
             "mode"
@@ -298,9 +300,11 @@ def test_write_respects_the_extension_list_and_the_size_limit(
     assert files.write({}, {"path": "out/a.txt", "content": "ok"})["bytes"] == 2
     assert files.write({}, {"path": "out/A.MD", "content": "ok"})["bytes"] == 2
     status, message = _status(lambda: files.write({}, {"path": "out/a.py", "content": "x"}))
-    assert status == 400 and "does not end in .md, .txt" in message
+    assert status == 400
+    assert "does not end in .md, .txt" in message
     status, message = _status(lambda: files.write({}, {"path": "out/b.txt", "content": "x" * 1025}))
-    assert status == 400 and "over the workspace's limit of 1024" in message
+    assert status == 400
+    assert "over the workspace's limit of 1024" in message
 
 
 def test_list_the_root_and_a_folder(files: Any) -> None:
@@ -331,7 +335,8 @@ def test_list_with_a_glob_and_a_cap(files: Any) -> None:
         "src/util.py",
     ]
     cut = files.list({}, {"glob": "**/*", "max_entries": 2})
-    assert len(cut["entries"]) == 2 and cut["truncated"] is True
+    assert len(cut["entries"]) == 2
+    assert cut["truncated"] is True
     assert _status(lambda: files.list({}, {"glob": "/abs/*"}))[0] == 400
     assert _status(lambda: files.list({}, {"path": "notes/plan.md"})) == (
         400,
@@ -381,11 +386,13 @@ def test_search_caps_and_refusals(
     configure({tools.FILE_ROOT: str(workspace), tools.FILE_LINE_MAX_CHARS: 20})
     files = tools.FileTools(tools.load_file_sandbox())
     cut = files.search({}, {"pattern": "todo", "max_results": 2})
-    assert len(cut["matches"]) == 2 and cut["truncated"] is True
+    assert len(cut["matches"]) == 2
+    assert cut["truncated"] is True
     long_line = files.search({}, {"pattern": "xxxx"})["matches"][0]
     assert len(long_line["text"]) == 20, "a line is cut to tools.file.line.max.chars"
     status, message = _status(lambda: files.search({}, {"pattern": "(", "regex": True}))
-    assert status == 400 and "not a valid regular expression" in message
+    assert status == 400
+    assert "not a valid regular expression" in message
     assert _status(lambda: files.search({}, {"pattern": ""})) == (400, "pattern must not be empty")
     assert files.search({}, {"pattern": "a", "context": 9})["matches"], (
         "over the cap is capped, not refused"
@@ -415,7 +422,8 @@ def test_html_to_text_drops_chrome_and_keeps_the_readable_text() -> None:
     assert blocks[2:5] == ["- one", "- two", "  - nested"]
     assert blocks[5] == "line 1\n  line 2"
     assert blocks[6] == "Line break"
-    assert "H1 H2" in blocks[7] and "c1 c2" in blocks[8]
+    assert "H1 H2" in blocks[7]
+    assert "c1 c2" in blocks[8]
     for dropped in ("Menu", "Site", "Footer text", "color: red", "not text"):
         assert dropped not in text
     assert links == ["https://site.example/docs/a", "https://other.example/x"], (
@@ -575,18 +583,21 @@ async def test_pin_refuses_private_addresses_unless_allowed() -> None:
         rules=tools.parse_host_rules(("http://127.0.0.1", "http://169.254.169.254", "localhost"))
     )
     status, message = await _astatus(closed.pin("127.0.0.1", 80))
-    assert status == 400 and "loopback address" in message and tools.WEB_ALLOW_PRIVATE in message
+    assert status == 400
+    assert "loopback address" in message
+    assert tools.WEB_ALLOW_PRIVATE in message
     status, message = await _astatus(closed.pin("169.254.169.254", 80))
-    assert status == 400 and "link-local address" in message, (
-        "the cloud metadata service is refused by range"
-    )
+    assert status == 400, "the cloud metadata service is refused by range"
+    assert "link-local address" in message, "the cloud metadata service is refused by range"
     status, message = await _astatus(closed.pin("localhost", 80))
-    assert status == 400 and "localhost resolves to a loopback address" in message
+    assert status == 400
+    assert "localhost resolves to a loopback address" in message
     open_ = tools.WebSandbox(rules=closed.rules, allow_private=True)
     assert await open_.pin("127.0.0.1", 80) == "127.0.0.1"
     assert await open_.pin("localhost", 80) in ("127.0.0.1", "::1")
     status, message = await _astatus(open_.pin("no-such-host.invalid", 443))
-    assert status == 502 and "cannot be resolved" in message
+    assert status == 502
+    assert "cannot be resolved" in message
 
 
 # --- the fixture site ----------------------------------------------------------------------------
@@ -721,13 +732,15 @@ async def test_fetch_a_page_as_text_markdown_and_raw(site: str, web_tools: Any) 
     )
     assert reply["text"].startswith("Welcome\n\nStart Section A and Section B")
     assert "Menu" not in reply["text"]
-    assert reply["bytes"] > 100 and reply["truncated"] is False
+    assert reply["bytes"] > 100
+    assert reply["truncated"] is False
     markdown = await web_tools.web_fetch({}, {"url": f"{site}/", "as": "markdown"})
     assert markdown["text"].startswith(
         f"# Welcome\n\nStart [Section A]({site}/docs/a) and [Section B]({site}/docs/b)"
     )
     raw = await web_tools.web_fetch({}, {"url": f"{site}/", "as": "raw"})
-    assert raw["text"].startswith("<!DOCTYPE html>") and raw["title"] == ""
+    assert raw["text"].startswith("<!DOCTYPE html>")
+    assert raw["title"] == ""
 
 
 @pytest.mark.asyncio
@@ -741,7 +754,8 @@ async def test_fetch_text_resources_and_refuse_binaries(site: str, web_tools: An
     data = await web_tools.web_fetch({}, {"url": f"{site}/data.json", "as": "markdown"})
     assert json.loads(data["text"]) == {"a": 1}
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/image.png"}))
-    assert status == 400 and message == "the response is image/png, not text"
+    assert status == 400
+    assert message == "the response is image/png, not text"
     missing = await web_tools.web_fetch({}, {"url": f"{site}/missing"})
     assert (missing["status"], missing["title"]) == (404, "Not found"), (
         "a page's own status is a result, not an error"
@@ -759,7 +773,8 @@ async def test_fetch_cuts_the_body_and_the_text(
     small = tools.WebTools(tools.load_web_sandbox())
     try:
         cut = await small.web_fetch({}, {"url": f"{site}/", "as": "markdown"})
-        assert len(cut["text"]) == 100 and cut["truncated"] is True
+        assert len(cut["text"]) == 100
+        assert cut["truncated"] is True
     finally:
         await small.close()
 
@@ -785,23 +800,30 @@ async def test_fetch_follows_allowed_redirects_and_refuses_the_others(
         "Section A",
     )
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/redirect-private"}))
-    assert status == 400 and "10.0.0.1 is not one of the sites" in message
+    assert status == 400
+    assert "10.0.0.1 is not one of the sites" in message
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/redirect-other"}))
-    assert status == 400 and "not-allowed.example is not one of the sites" in message
+    assert status == 400
+    assert "not-allowed.example is not one of the sites" in message
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/loop"}))
-    assert status == 400 and "too many redirects" in message
+    assert status == 400
+    assert "too many redirects" in message
 
 
 @pytest.mark.asyncio
 async def test_fetch_times_out_and_refuses_outside_the_allowlist(site: str, web_tools: Any) -> None:
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/slow"}))
-    assert status == 408 and "did not answer within 500 ms" in message
+    assert status == 408
+    assert "did not answer within 500 ms" in message
     status, message = await _astatus(web_tools.web_fetch({}, {"url": "https://docs.example.com/"}))
-    assert status == 400 and "not one of the sites" in message
+    assert status == 400
+    assert "not one of the sites" in message
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/", "as": "pdf"}))
-    assert status == 400 and "as must be one of text, markdown, raw" in message
+    assert status == 400
+    assert "as must be one of text, markdown, raw" in message
     status, message = await _astatus(web_tools.web_fetch({}, {"url": f"{site}/", "mode": "text"}))
-    assert status == 400 and "web_fetch does not take mode" in message
+    assert status == 400
+    assert "web_fetch does not take mode" in message
 
 
 @pytest.mark.asyncio
@@ -812,14 +834,16 @@ async def test_the_private_range_gate_closes_the_fixture_without_the_flag(
     closed = tools.WebTools(tools.load_web_sandbox())
     try:
         status, message = await _astatus(closed.web_fetch({}, {"url": f"{site}/"}))
-        assert status == 400 and "127.0.0.1 resolves to a loopback address" in message
+        assert status == 400
+        assert "127.0.0.1 resolves to a loopback address" in message
     finally:
         await closed.close()
     configure({tools.WEB_ALLOW: "127.0.0.1", tools.WEB_ALLOW_PRIVATE: True})
     https_only = tools.WebTools(tools.load_web_sandbox())
     try:
         status, message = await _astatus(https_only.web_fetch({}, {"url": f"{site}/"}))
-        assert status == 400 and "allowed over https only" in message
+        assert status == 400
+        assert "allowed over https only" in message
     finally:
         await https_only.close()
 
@@ -831,7 +855,8 @@ async def test_logs_carry_the_host_and_the_size_never_the_url(
     with caplog.at_level(logging.INFO):
         await web_tools.web_fetch({}, {"url": f"{site}/docs/a?token=do-not-log-me"})
     assert "web.fetch 127.0.0.1 200" in caplog.text
-    assert "do-not-log-me" not in caplog.text and "/docs/a" not in caplog.text
+    assert "do-not-log-me" not in caplog.text
+    assert "/docs/a" not in caplog.text
 
 
 @pytest.mark.asyncio
@@ -859,7 +884,8 @@ async def test_crawl_follows_links_breadth_first_inside_the_include(
     assert [p["url"] for p in shallow["pages"]] == [f"{site}/", f"{site}/docs/a", f"{site}/docs/b"]
     assert shallow["truncated"] is False
     alone = await web_tools.web_crawl({}, {"url": f"{site}/docs/c", "max_depth": 0})
-    assert len(alone["pages"]) == 1 and alone["truncated"] is False
+    assert len(alone["pages"]) == 1
+    assert alone["truncated"] is False
 
 
 @pytest.mark.asyncio
@@ -869,15 +895,16 @@ async def test_crawl_honours_robots_the_host_and_the_caps(
     reply = await web_tools.web_crawl({}, {"url": f"{site}/"})
     urls = [p["url"] for p in reply["pages"]]
     assert f"{site}/private/secret" not in urls, "robots.txt is honoured"
-    assert f"{site}/other" in urls and not any("elsewhere.example" in u for u in urls), (
-        "same host only"
-    )
+    assert f"{site}/other" in urls, "same host only"
+    assert not any("elsewhere.example" in u for u in urls), "same host only"
     assert reply["visited"] == 5
     capped = await web_tools.web_crawl({}, {"url": f"{site}/", "max_pages": 2})
-    assert len(capped["pages"]) == 2 and capped["truncated"] is True
+    assert len(capped["pages"]) == 2
+    assert capped["truncated"] is True
     monkeypatch.setattr(tools, "CRAWL_RESULT_MAX_CHARS", 30)
     budget = await web_tools.web_crawl({}, {"url": f"{site}/"})
-    assert budget["truncated"] is True and sum(len(p["text"]) for p in budget["pages"]) <= 30
+    assert budget["truncated"] is True
+    assert sum(len(p["text"]) for p in budget["pages"]) <= 30
 
 
 @pytest.mark.asyncio
@@ -888,7 +915,8 @@ async def test_crawl_caps_max_pages_by_the_configured_cap(
     client = tools.WebTools(tools.load_web_sandbox())
     try:
         reply = await client.web_crawl({}, {"url": f"{site}/", "max_pages": 50})
-        assert len(reply["pages"]) == 3 and reply["truncated"] is True
+        assert len(reply["pages"]) == 3
+        assert reply["truncated"] is True
     finally:
         await client.close()
 
@@ -900,17 +928,23 @@ async def test_crawl_caps_max_pages_by_the_configured_cap(
 async def test_time_now_in_utc_and_a_zone() -> None:
     reply = await tools.time_now({}, None)
     assert set(reply) == {"utc", "local", "timezone", "offset", "weekday", "epoch_ms"}
-    assert reply["utc"].endswith("Z") and reply["timezone"] == "UTC" and reply["offset"] == "+00:00"
+    assert reply["utc"].endswith("Z")
+    assert reply["timezone"] == "UTC"
+    assert reply["offset"] == "+00:00"
     moment = datetime.fromtimestamp(reply["epoch_ms"] / 1000, tz=UTC)
     assert reply["weekday"] == moment.strftime("%A")
-    assert reply["local"].startswith(reply["utc"][:19]) and reply["local"].endswith("+00:00")
+    assert reply["local"].startswith(reply["utc"][:19])
+    assert reply["local"].endswith("+00:00")
     singapore = await tools.time_now({}, {"timezone": "Asia/Singapore"})
-    assert singapore["offset"] == "+08:00" and singapore["local"].endswith("+08:00")
+    assert singapore["offset"] == "+08:00"
+    assert singapore["local"].endswith("+08:00")
     assert singapore["timezone"] == "Asia/Singapore"
     status, message = await _astatus(tools.time_now({}, {"timezone": "Mars/Olympus"}))
-    assert status == 400 and "is not a time zone" in message
+    assert status == 400
+    assert "is not a time zone" in message
     status, message = await _astatus(tools.time_now({}, {"tz": "UTC"}))
-    assert status == 400 and "time_now does not take tz" in message
+    assert status == 400
+    assert "time_now does not take tz" in message
 
 
 # --- the boot: what registers, and the health route -------------------------------------------
@@ -923,11 +957,14 @@ async def test_without_a_sandbox_only_the_clock_registers(caplog: pytest.LogCapt
     with caplog.at_level(logging.INFO):
         await app.boot()
     assert app.registered == ["time.now"]
-    assert app.files is None and app.web is None
+    assert app.files is None
+    assert app.web is None
     assert "File tools not registered - tools.file.root is not set" in caplog.text
     assert "Web tools not registered - tools.web.allow is empty" in caplog.text
     service = registry.get("time.now")
-    assert service is not None and not service.private and service.instances == 10
+    assert service is not None
+    assert not service.private
+    assert service.instances == 10
     await app.shutdown()
 
 
@@ -944,16 +981,20 @@ async def test_a_bad_sandbox_stops_the_boot_by_name(
     tmp_path: Path, configure: Callable[[dict[str, Any]], None], caplog: pytest.LogCaptureFixture
 ) -> None:
     configure({tools.FILE_ROOT: str(tmp_path / "missing")})
+    booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit) as stop:
-        await tools.AgentTools(FunctionRegistry()).boot()
-    assert stop.value.code == 1 and "tools.file.root is not a directory" in caplog.text
+        await booting.boot()
+    assert stop.value.code == 1
+    assert "tools.file.root is not a directory" in caplog.text
     configure({tools.FILE_ROOT: None, tools.WEB_ALLOW: "https://x/path"})
+    booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
-        await tools.AgentTools(FunctionRegistry()).boot()
+        await booting.boot()
     assert "is not a host pattern" in caplog.text
     configure({tools.WEB_ALLOW: "docs.example.com", tools.WEB_TIMEOUT_MS: "soon"})
+    booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
-        await tools.AgentTools(FunctionRegistry()).boot()
+        await booting.boot()
     assert "tools.web.timeout.ms must be an integer" in caplog.text
 
 
@@ -975,17 +1016,23 @@ async def test_a_full_configuration_registers_every_tool_and_serves_them_through
     assert app.registered == list(STEP_ONE_ROUTES)
     for route in STEP_ONE_ROUTES:
         service = registry.get(route)
-        assert service is not None and not service.private and service.instances == 10, route
+        assert service is not None, route
+        assert not service.private, route
+        assert service.instances == 10, route
     po = PostOffice(registry=registry)
     try:
         read = await po.request("file.read", body={"path": "notes/plan.md"}, timeout_ms=5000)
-        assert read.get_status() == 200 and read.body["text"].startswith("# Plan")
+        assert read.get_status() == 200
+        assert read.body["text"].startswith("# Plan")
         refused = await po.request("file.read", body={"path": "../x"}, timeout_ms=5000)
-        assert refused.get_status() == 400 and "outside the workspace" in str(refused.body)
+        assert refused.get_status() == 400
+        assert "outside the workspace" in str(refused.body)
         fetched = await po.request("web.fetch", body={"url": f"{site}/docs/c"}, timeout_ms=5000)
-        assert fetched.get_status() == 200 and fetched.body["title"] == "Section C"
+        assert fetched.get_status() == 200
+        assert fetched.body["title"] == "Section C"
         clock = await po.request("time.now", body={}, timeout_ms=5000)
-        assert clock.get_status() == 200 and clock.body["timezone"] == "UTC"
+        assert clock.get_status() == 200
+        assert clock.body["timezone"] == "UTC"
         info = await tools.tools_health({"type": "info"}, None)
         assert info["service"] == "agent.tools"
         assert info["tools"] == list(STEP_ONE_ROUTES)
@@ -1062,9 +1109,11 @@ def test_the_rows_satisfy_the_loops_catalog_rules(row: dict[str, Any]) -> None:
     )
     assert re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", row["name"])
     assert row["name"] == row["route"].replace(".", "_")
-    assert row["description"].strip() and len(row["description"]) < 700
+    assert row["description"].strip()
+    assert len(row["description"]) < 700
     schema = row["input_schema"]
-    assert schema["type"] == "object" and schema["additionalProperties"] is False
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
     assert set(schema["required"]) <= set(schema["properties"])
     _check_schema(schema)
     assert row.get("write", False) is (row["name"] in WRITERS), (
@@ -1206,11 +1255,13 @@ def test_graph_errors_map_to_statuses_by_type() -> None:
     timed = tools.graph_error(
         hydrate("Neo.ClientError.Transaction.TransactionTimedOut", "took too long"), timeout_ms=10
     )
-    assert timed.status == 408 and "within 10 ms" in timed.message
+    assert timed.status == 408
+    assert "within 10 ms" in timed.message
     auth = tools.graph_error(
         hydrate("Neo.ClientError.Security.Unauthorized", "the credential itself"), timeout_ms=10
     )
-    assert auth.status == 503 and "the credential itself" not in auth.message
+    assert auth.status == 503
+    assert "the credential itself" not in auth.message
     transient = tools.graph_error(
         hydrate("Neo.TransientError.Transaction.DeadlockDetected", "deadlock"), timeout_ms=10
     )
@@ -1481,10 +1532,8 @@ async def test_graph_schema_falls_back_to_memgraphs_procedures() -> None:
         {"name": "source", "types": ["String"]}
     ]
     queries = [call[0] for call in backend.calls]
-    assert (
-        tools.NODE_PROPERTIES_QUERIES[1] in queries
-        and tools.RELATIONSHIP_PROPERTIES_QUERIES[1] in queries
-    )
+    assert tools.NODE_PROPERTIES_QUERIES[1] in queries
+    assert tools.RELATIONSHIP_PROPERTIES_QUERIES[1] in queries
 
 
 @pytest.mark.asyncio
@@ -1492,7 +1541,9 @@ async def test_graph_query_runs_read_only_with_the_row_cap() -> None:
     node = FakeNode("4:g:1", frozenset({"Clause"}), {"key": "clause:1"})
 
     def script(query: str, parameters: dict[str, Any], limit: int | None) -> Any:
-        assert "MATCH" in query and parameters == {"k": "clause:1"} and limit == 50
+        assert "MATCH" in query
+        assert parameters == {"k": "clause:1"}
+        assert limit == 50
         return _rows(["n", "c"], [[node, 2]], truncated=True)
 
     graph, backend = _graph(script, max_rows=50)
@@ -1512,7 +1563,8 @@ async def test_graph_query_runs_read_only_with_the_row_cap() -> None:
         ({"cypher": "MATCH (n) RETURN n"}, "graph_query does not take cypher"),
     ):
         status, text = await _astatus(graph.query({}, body))
-        assert status == 400 and message in text, text
+        assert status == 400, text
+        assert message in text, text
     assert len(backend.transactions) == 1, "a refused query never reaches the database"
 
 
@@ -1527,7 +1579,8 @@ async def test_graph_query_maps_a_database_failure() -> None:
 
     graph, _backend = _graph(script)
     status, text = await _astatus(graph.query({}, {"query": "MATCH (n RETURN n"}))
-    assert status == 400 and text == "Neo.ClientError.Statement.SyntaxError: Invalid input"
+    assert status == 400
+    assert text == "Neo.ClientError.Statement.SyntaxError: Invalid input"
 
 
 @pytest.mark.asyncio
@@ -1550,13 +1603,12 @@ async def test_graph_write_returns_counters_and_guards_deletion(
     assert backend.modes == [True]
     assert "graph.write 200 indexes_added=1" in caplog.text
     status, text = await _astatus(graph.write({}, {"query": "MATCH (n:Clause) DETACH DELETE n"}))
-    assert (
-        status == 400
-        and "query carries DELETE - deletion is not allowed" in text
-        and tools.GRAPH_DELETE in text
-    )
+    assert status == 400
+    assert "query carries DELETE - deletion is not allowed" in text
+    assert tools.GRAPH_DELETE in text
     status, text = await _astatus(graph.write({}, {"query": "DROP INDEX clause_key"}))
-    assert status == 400 and "DROP" in text
+    assert status == 400
+    assert "DROP" in text
     allowed, backend = _graph(
         lambda q, p, limit: _rows([], [], counters={"nodes_deleted": 3}), write=True, delete=True
     )
@@ -1594,11 +1646,9 @@ async def test_graph_ingest_merges_nodes_then_checks_endpoints_then_merges_relat
         "CHECK",
         "UNWIND",
     ]
-    assert (
-        "MERGE (n:`_Ingested`:`Clause`" in queries[1]
-        and "MERGE (n:`_Ingested`:`Party`" in queries[2]
-        and "MERGE (a)-[r:`BINDS`]->(b)" in queries[4]
-    )
+    assert "MERGE (n:`_Ingested`:`Clause`" in queries[1]
+    assert "MERGE (n:`_Ingested`:`Party`" in queries[2]
+    assert "MERGE (a)-[r:`BINDS`]->(b)" in queries[4]
     assert backend.calls[1][1] == {
         "rows": [{"key": "clause:1", "properties": {"text": "pay within 30 days"}}],
         "source": "contracts/a.md",
@@ -1665,7 +1715,8 @@ async def test_a_key_on_two_nodes_refuses_the_ingest_and_names_the_query_that_li
     graph, backend = _graph(script, write=True)
     for _attempt in range(2):
         status, text = await _astatus(graph.ingest({}, INGEST_ONE_NODE))
-        assert status == 409 and text.endswith(tools.INGEST_DUPLICATES_QUERY)
+        assert status == 409
+        assert text.endswith(tools.INGEST_DUPLICATES_QUERY)
         assert "nothing was ingested" in text
     queries = [call[0] for call in backend.calls]
     assert not [q for q in queries if q.startswith("UNWIND")], "nothing was merged"
@@ -1683,7 +1734,8 @@ async def test_a_process_that_may_not_create_the_constraint_names_the_statement(
 
     graph, backend = _graph(script, write=True)
     status, text = await _astatus(graph.ingest({}, INGEST_ONE_NODE))
-    assert status == 503 and text.endswith(tools.INGEST_CONSTRAINT_STATEMENT)
+    assert status == 503
+    assert text.endswith(tools.INGEST_CONSTRAINT_STATEMENT)
     assert not [call for call in backend.calls if call[0].startswith("UNWIND")]
 
 
@@ -1739,7 +1791,8 @@ async def test_a_failure_while_preparing_keeps_its_status_and_is_tried_again() -
 
     graph, backend = _graph(slow, write=True, timeout_ms=1500)
     status, text = await _astatus(graph.ingest({}, INGEST_ONE_NODE))
-    assert status == 408 and "did not finish within 1500 ms" in text
+    assert status == 408
+    assert "did not finish within 1500 ms" in text
     assert text.endswith(tools.INGEST_LABEL_STATEMENT)
     assert not [call for call in backend.calls if call[0].startswith("UNWIND")]
 
@@ -1763,15 +1816,14 @@ async def test_graph_ingest_refuses_a_missing_endpoint_before_any_relationship_i
             },
         )
     )
-    assert (
-        status == 400
-        and text == "relationship endpoints not found in the graph or in this call: ghost:1"
-    )
+    assert status == 400
+    assert text == "relationship endpoints not found in the graph or in this call: ghost:1"
     assert [q for q in (call[0] for call in backend.calls) if "MERGE (a)" in q] == [], (
         "no relationship statement ran"
     )
     status, text = await _astatus(graph.ingest({}, {"nodes": [{"key": "k", "label": "Bad Label"}]}))
-    assert status == 400 and "identifier" in text
+    assert status == 400
+    assert "identifier" in text
     assert len(backend.transactions) == 2, "a refused ingest never reaches the database"
 
 
@@ -1881,7 +1933,8 @@ def test_extract_a_pdf_with_page_markers_and_a_range(documents: Any) -> None:
         "--- page 2 ---",
     ]
     cut = documents.extract({}, {"path": "docs/agreement.pdf", "max_chars": 100})
-    assert len(cut["text"]) == 100 and cut["truncated"] is True
+    assert len(cut["text"]) == 100
+    assert cut["truncated"] is True
 
 
 def test_extract_word_html_and_text_documents(documents: Any) -> None:
@@ -1969,7 +2022,8 @@ async def test_the_graph_tools_register_by_the_uri_and_the_write_gate(
     assert "graph.write and graph.ingest not registered - tools.graph.write is false" in caplog.text
     assert "Graph tools registered - bolt://graph.example:7687" in caplog.text
     assert "a-value-never-logged" not in caplog.text
-    assert reads.graph is not None and reads.graph.sandbox.password == "a-value-never-logged"
+    assert reads.graph is not None
+    assert reads.graph.sandbox.password == "a-value-never-logged"
     await reads.shutdown()
     assert reads.graph.backend.closed
     configure({tools.GRAPH_WRITE: "true", tools.GRAPH_DELETE: True})
@@ -1980,7 +2034,8 @@ async def test_the_graph_tools_register_by_the_uri_and_the_write_gate(
     assert "writes allowed, deletion allowed" in caplog.text
     monkeypatch.setattr(tools, "agent_tools", writes)
     info = await tools.tools_health({"type": "info"}, None)
-    assert info["graph"] == "bolt://graph.example:7687" and info["tools"] == writes.registered
+    assert info["graph"] == "bolt://graph.example:7687"
+    assert info["tools"] == writes.registered
 
 
 @pytest.mark.asyncio
@@ -2009,13 +2064,15 @@ async def test_a_bad_graph_configuration_stops_the_boot_by_name(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     configure({tools.GRAPH_URI: "http://graph.example:7474"})
+    booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
-        await tools.AgentTools(FunctionRegistry()).boot()
+        await booting.boot()
     assert "tools.graph.uri must be a Bolt URI" in caplog.text
     configure({tools.GRAPH_URI: "bolt://graph.example:7687"})
     monkeypatch.setattr(tools, "neo4j", None)
+    booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
-        await tools.AgentTools(FunctionRegistry()).boot()
+        await booting.boot()
     assert (
         "the Bolt driver is not installed - pip install 'mercury-composable[graph]'" in caplog.text
     )
@@ -2114,20 +2171,14 @@ async def test_live_graph_round_trip(configure: Callable[[dict[str, Any]], None]
             },
         )
         node, relationship, party, total = rows["rows"][0]
-        assert (
-            sorted(node["labels"]) == ["T_Clause", "_Ingested"]
-            and node["properties"]["key"] == "t_clause:1"
-            and node["properties"]["source"] == "contracts/a.md"
-        )
-        assert (
-            relationship["type"] == "T_BINDS"
-            and relationship["start"] == node["id"]
-            and relationship["end"] == party["id"]
-        )
-        assert (
-            relationship["properties"] == {"since": 2026, "source": "contracts/a.md"}
-            and total == 31
-        )
+        assert sorted(node["labels"]) == ["T_Clause", "_Ingested"]
+        assert node["properties"]["key"] == "t_clause:1"
+        assert node["properties"]["source"] == "contracts/a.md"
+        assert relationship["type"] == "T_BINDS"
+        assert relationship["start"] == node["id"]
+        assert relationship["end"] == party["id"]
+        assert relationship["properties"] == {"since": 2026, "source": "contracts/a.md"}
+        assert total == 31
         path = await graph.query(
             {}, {"query": "MATCH p = (:T_Clause)-[:T_BINDS]->(:T_Party) RETURN p"}
         )
@@ -2141,7 +2192,8 @@ async def test_live_graph_round_trip(configure: Callable[[dict[str, Any]], None]
         ]
         schema = await graph.schema({}, None)
         clause = next(label for label in schema["labels"] if label["label"] == "T_Clause")
-        assert clause["count"] == 1 and {p["name"] for p in clause["properties"]} >= {
+        assert clause["count"] == 1
+        assert {p["name"] for p in clause["properties"]} >= {
             "key",
             "text",
             "days",
@@ -2152,15 +2204,18 @@ async def test_live_graph_round_trip(configure: Callable[[dict[str, Any]], None]
         status, text = await _astatus(
             graph.query({}, {"query": "MATCH (n:T_Clause) SET n.x = 1 RETURN n"})
         )
-        assert status == 400 and "write clause" in text
+        assert status == 400
+        assert "write clause" in text
         status, text = await _astatus(graph.query({}, {"query": "MATCH (n:T_Clause RETURN n"}))
-        assert status == 400 and text.startswith("Neo.ClientError.Statement.SyntaxError")
+        assert status == 400
+        assert text.startswith("Neo.ClientError.Statement.SyntaxError")
         status, text = await _astatus(
             graph.ingest(
                 {}, {"relationships": [{"from": "t_clause:1", "to": "ghost:9", "type": "T_BINDS"}]}
             )
         )
-        assert status == 400 and "ghost:9" in text
+        assert status == 400
+        assert "ghost:9" in text
         guarded = tools.GraphTools(
             tools.GraphSandbox(
                 uri=graph.sandbox.uri,
@@ -2171,14 +2226,16 @@ async def test_live_graph_round_trip(configure: Callable[[dict[str, Any]], None]
         )
         try:
             status, text = await _astatus(guarded.write({}, {"query": cleanup}))
-            assert status == 400 and "deletion is not allowed" in text
+            assert status == 400
+            assert "deletion is not allowed" in text
         finally:
             await guarded.close()
         # a key names one node: the constraint refuses it under another label
         status, text = await _astatus(
             graph.ingest({}, {"nodes": [{"key": "t_clause:1", "label": "T_Party"}]})
         )
-        assert status == 400 and "ConstraintValidationFailed" in text
+        assert status == 400
+        assert "ConstraintValidationFailed" in text
         # a node written before the label existed: a new process prepares the graph, and the
         # same key is merged into that node, not written a second time
         await graph.write({}, {"query": "CREATE (:T_Clause {key: 't_clause:old', text: 'old'})"})
@@ -2194,9 +2251,7 @@ async def test_live_graph_round_trip(configure: Callable[[dict[str, Any]], None]
         finally:
             await later.close()
         deleted = await graph.write({}, {"query": cleanup})
-        assert (
-            deleted["counters"]["nodes_deleted"] == 3
-            and deleted["counters"]["relationships_deleted"] == 1
-        )
+        assert deleted["counters"]["nodes_deleted"] == 3
+        assert deleted["counters"]["relationships_deleted"] == 1
     finally:
         await graph.close()

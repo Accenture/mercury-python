@@ -110,6 +110,8 @@ LIST_LIMIT_MAX = 1000
 TRANSCRIPTS_LIMIT = 50
 TRANSCRIPTS_LIMIT_MAX = 200
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{32}$")
+# the media type of the click's request and of the JSON replies
+_APPLICATION_JSON = "application/json"
 
 # configuration keys
 STORE = "question.store"
@@ -126,6 +128,8 @@ REPLY_TIMEOUT = "question.reply.timeout"
 PAGE_TITLE = "question.page.title"
 
 MISSING_POSTGRES = "question.store is postgres but psycopg is not installed - pip install 'mercury-composable[postgres]'"
+# what the UI is told when the record's store cannot be read: a 503 by type, never the store's own message
+_RECORD_UNAVAILABLE = "the question record is not available"
 DURATION = re.compile(r"^(\d+)\s*(ms|s|m|h|d)?$")
 UNIT_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
 
@@ -211,6 +215,18 @@ def _whole_ms(config: AppConfig, key: str, default: int) -> int:
     return int(text)
 
 
+def _check_oauth2(issuer: str, jwks_url: str, client_id: str) -> None:
+    """What the oauth2 mode needs before the boot goes on: PyJWT, and the issuer or its JWKS URL - a
+    QuestionError naming the key; a UI that cannot sign a person in is warned of, not refused."""
+    if jwt is None:
+        raise QuestionError(f"{AUTH} is oauth2 but PyJWT is not installed - pip install 'mercury-composable[ask]'")
+    if not issuer and not jwks_url:
+        raise QuestionError(f"{AUTH} is oauth2 - set {OAUTH2_ISSUER} or {OAUTH2_JWKS_URL}")
+    if not issuer or not client_id:
+        log.warning("%s is oauth2 without %s and %s - the UI cannot sign a person in; a token obtained elsewhere "
+                    "still works", AUTH, OAUTH2_ISSUER, OAUTH2_CLIENT_ID)
+
+
 def load_settings(config: AppConfig) -> Settings:
     store = _text(config, STORE, "memory").lower()
     if store not in ("memory", "postgres"):
@@ -222,13 +238,7 @@ def load_settings(config: AppConfig) -> Settings:
     jwks_url = _text(config, OAUTH2_JWKS_URL)
     client_id = _text(config, OAUTH2_CLIENT_ID)
     if auth == "oauth2":
-        if jwt is None:
-            raise QuestionError(f"{AUTH} is oauth2 but PyJWT is not installed - pip install 'mercury-composable[ask]'")
-        if not issuer and not jwks_url:
-            raise QuestionError(f"{AUTH} is oauth2 - set {OAUTH2_ISSUER} or {OAUTH2_JWKS_URL}")
-        if not issuer or not client_id:
-            log.warning("%s is oauth2 without %s and %s - the UI cannot sign a person in; a token obtained elsewhere "
-                        "still works", AUTH, OAUTH2_ISSUER, OAUTH2_CLIENT_ID)
+        _check_oauth2(issuer, jwks_url, client_id)
     timeout_ms = _whole_ms(config, POSTGRES_PREFIX + "timeout.ms", 5000)
     port_text = _text(config, POSTGRES_PREFIX + "port", "5432")
     if not port_text.isdigit() or int(port_text) <= 0:
@@ -314,6 +324,19 @@ class Row:
         }  # fmt: skip
 
 
+def _check_wait(event: Mapping[str, Any], turn: Any) -> None:
+    """What a wait's event carries beyond an advice's - its turn, the ticket, the link, the expiry and the
+    waiting calls - or an AppException(400)."""
+    if turn is None:
+        raise AppException(400, "turn is required for an approval or a question")
+    for name in ("ticket", "link", "expires_at"):
+        if not isinstance(event.get(name), str) or not event[name]:
+            raise AppException(400, f"{name} is required for an approval or a question")
+    calls = event.get("calls")
+    if not isinstance(calls, list) or not calls:
+        raise AppException(400, "calls must be a non-empty list for an approval or a question")
+
+
 def validate_event(event: Any) -> dict[str, Any]:
     """The message event the main flow sends, checked for what a channel needs - or an AppException(400)."""
     if not isinstance(event, Mapping):
@@ -329,14 +352,7 @@ def validate_event(event: Any) -> dict[str, Any]:
     if turn is not None and (isinstance(turn, bool) or not isinstance(turn, int) or turn < 0):
         raise AppException(400, "turn must be a whole number >= 0")
     if kind in WAIT_KINDS:
-        if turn is None:
-            raise AppException(400, "turn is required for an approval or a question")
-        for name in ("ticket", "link", "expires_at"):
-            if not isinstance(event.get(name), str) or not event[name]:
-                raise AppException(400, f"{name} is required for an approval or a question")
-        calls = event.get("calls")
-        if not isinstance(calls, list) or not calls:
-            raise AppException(400, "calls must be a non-empty list for an approval or a question")
+        _check_wait(event, turn)
     for name in ("details", "requested_at"):
         if event.get(name) is not None and not isinstance(event[name], str):
             raise AppException(400, f"{name} must be text")
@@ -407,10 +423,10 @@ class MemoryReader:
         self._conversations: dict[str, dict[str, Any]] = {}
         self._turns: dict[str, list[dict[str, Any]]] = {}
 
-    async def open(self) -> None:
+    async def open(self) -> None:  # NOSONAR - async by contract: the boot awaits it
         return None
 
-    async def close(self) -> None:
+    async def close(self) -> None:  # NOSONAR - async by contract: the shutdown awaits it
         return None
 
     def put(self, row: Row) -> Row:
@@ -422,27 +438,28 @@ class MemoryReader:
         self._conversations[key] = dict(conversation)
         self._turns[key] = [dict(turn) for turn in turns]
 
-    async def get(self, row_id: int) -> Row | None:
+    async def get(self, row_id: int) -> Row | None:  # NOSONAR - async by contract: question.decide awaits it
         return self._rows.get(row_id)
 
-    async def since(self, seq: int, limit: int) -> list[Row]:
+    async def since(self, seq: int, limit: int) -> list[Row]:  # NOSONAR - async by contract: the feed awaits it
         return sorted((r for r in self._rows.values() if r.seq > seq), key=lambda r: r.seq)[:limit]
 
-    async def before(self, seq: int | None, limit: int) -> list[Row]:
+    async def before(self, seq: int | None, limit: int) -> list[Row]:  # NOSONAR - async by contract: question.list awaits it
         return sorted((r for r in self._rows.values() if seq is None or r.seq < seq), key=lambda r: -r.seq)[:limit]
 
-    async def latest(self) -> int:
+    async def latest(self) -> int:  # NOSONAR - async by contract: the boot awaits it
         return max((r.seq for r in self._rows.values()), default=0)
 
-    async def counts(self) -> dict[str, int]:
+    async def counts(self) -> dict[str, int]:  # NOSONAR - async by contract: question.health awaits it
         result: dict[str, int] = {}
         for row in self._rows.values():
             label = row.state or row.kind
             result[label] = result.get(label, 0) + 1
         return result
 
-    async def conversations(self, before: str | None, limit: int, correlation_id: str | None,
-                            graph_id: str | None) -> list[dict[str, Any]]:
+    async def conversations(  # NOSONAR - async by contract: transcript.list awaits it
+        self, before: str | None, limit: int, correlation_id: str | None, graph_id: str | None,
+    ) -> list[dict[str, Any]]:
         rows = [
             {key: value for key, value in c.items() if key not in ("system", "tools")}
             for c in self._conversations.values()
@@ -452,7 +469,9 @@ class MemoryReader:
         ]
         return sorted(rows, key=lambda c: str(c["started_at"]), reverse=True)[:limit]
 
-    async def conversation(self, conversation: str) -> dict[str, Any] | None:
+    async def conversation(  # NOSONAR - async by contract: transcript.show awaits it
+        self, conversation: str,
+    ) -> dict[str, Any] | None:
         held = self._conversations.get(conversation)
         if held is None:
             return None
@@ -644,7 +663,7 @@ class Wakeups:
         self._queues.discard(queue)
 
     def publish(self, rows: Sequence[Row]) -> None:
-        for queue in list(self._queues):
+        for queue in self._queues:
             for row in rows:
                 queue.put_nowait(row)
 
@@ -652,7 +671,7 @@ class Wakeups:
         """The application is stopping: every connected device's stream ends now, and a stream opened
         from here on ends at once; the devices reconnect to the next instance."""
         self.closing = True
-        for queue in list(self._queues):
+        for queue in self._queues:
             queue.put_nowait(None)
 
     @property
@@ -718,16 +737,20 @@ _http: aiohttp.ClientSession | None = None
 
 def reader() -> Reader:
     global _reader
-    if _reader is None:
-        _reader = MemoryReader()
-    return _reader
+    current = _reader
+    if current is None:
+        current = MemoryReader()
+        _reader = current
+    return current
 
 
 def _session() -> aiohttp.ClientSession:
     global _http
-    if _http is None or _http.closed:
-        _http = aiohttp.ClientSession()
-    return _http
+    session = _http
+    if session is None or session.closed:
+        session = aiohttp.ClientSession()
+        _http = session
+    return session
 
 
 # --- the intake -------------------------------------------------------------------------------
@@ -782,7 +805,8 @@ class OAuth2Verifier:
         self.jwks_url = jwks_url
         self._keys: list[dict[str, Any]] = []
 
-    async def _fetch_json(self, url: str) -> Any:
+    @staticmethod
+    async def _fetch_json(url: str) -> Any:
         async with _session().get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
             if response.status != 200:
                 raise ReplyError(503, f"the issuer's keys are not reachable - {response.status}")
@@ -834,11 +858,13 @@ _verifier: OAuth2Verifier | None = None
 
 def _oauth2(settings: Settings) -> OAuth2Verifier:
     global _verifier
-    if (_verifier is None or _verifier.issuer != settings.oauth2_issuer
-            or _verifier.audience != settings.oauth2_audience
-            or (settings.oauth2_jwks_url and _verifier.jwks_url != settings.oauth2_jwks_url)):
-        _verifier = OAuth2Verifier(settings.oauth2_issuer, settings.oauth2_audience, settings.oauth2_jwks_url)
-    return _verifier
+    verifier = _verifier
+    if (verifier is None or verifier.issuer != settings.oauth2_issuer
+            or verifier.audience != settings.oauth2_audience
+            or (settings.oauth2_jwks_url and verifier.jwks_url != settings.oauth2_jwks_url)):
+        verifier = OAuth2Verifier(settings.oauth2_issuer, settings.oauth2_audience, settings.oauth2_jwks_url)
+        _verifier = verifier
+    return verifier
 
 
 async def identify(request: AsyncHttpRequest, settings: Settings, claimed: str | None) -> Identity:
@@ -888,7 +914,7 @@ def _identity(request: AsyncHttpRequest) -> Identity:
 def _json_reply(body: Any, status: int = 200) -> EventEnvelope:
     """A JSON reply as the UI reads it: serialized here, so a null stays a null (an advice's ``state``, a silent
     engine's ``status`` - the engines' renderer would omit them), under its content type."""
-    return EventEnvelope().set_status(status).set_header("content-type", "application/json").set_body(json.dumps(body))
+    return EventEnvelope().set_status(status).set_header("content-type", _APPLICATION_JSON).set_body(json.dumps(body))
 
 
 def ui_config(settings: Settings) -> dict[str, Any]:
@@ -943,7 +969,7 @@ async def question_list(_headers: dict[str, str], body: Body) -> Any:
         rows = await reader().since(since, limit)
     except Exception as exc:  # noqa: BLE001 - a store that cannot be read is a 503 by type
         log.warning("The record could not be read - %s", failure(exc))
-        raise AppException(503, "the question record is not available") from None
+        raise AppException(503, _RECORD_UNAVAILABLE) from None
     return _json_reply(page_since(rows, since, limit) | {"since": since})
 
 
@@ -979,7 +1005,7 @@ async def _follow(out: EventStreamWriter, since: int) -> None:
                 since = row.seq
     except Exception as exc:  # noqa: BLE001 - a store that cannot be read ends the stream; the device reconnects
         log.warning("The stream could not read the record - %s", failure(exc))
-        out.fail(AppException(503, "the question record is not available"))
+        out.fail(AppException(503, _RECORD_UNAVAILABLE))
     finally:
         _wakeups.unsubscribe(queue)
 
@@ -1045,7 +1071,7 @@ async def transcript_show(_headers: dict[str, str], body: Body) -> Any:
 
 
 async def _forward(url: str, body: dict[str, Any], settings: Settings) -> tuple[int | None, Any, str | None]:
-    headers = {"content-type": "application/json", "accept": "application/json"}
+    headers = {"content-type": _APPLICATION_JSON, "accept": _APPLICATION_JSON}
     if settings.reply_token:
         headers["authorization"] = f"Bearer {settings.reply_token}"
     try:
@@ -1059,6 +1085,26 @@ async def _forward(url: str, body: dict[str, Any], settings: Settings) -> tuple[
             return response.status, parsed, None
     except (TimeoutError, aiohttp.ClientError) as exc:
         return None, None, type(exc).__name__
+
+
+async def _click(row_id: int, row: Row, decisions: Sequence[Mapping[str, Any]], who: str,
+                 settings: Settings) -> dict[str, Any]:
+    """The click on a row that waits: its decisions go to the reply endpoint of the row's link, and what comes
+    back is the outcome the invoker gets - a 502 when the endpoint did not answer; a row with nothing to decide
+    is refused before anything is sent."""
+    if row.kind not in WAIT_KINDS or not row.ticket or not row.link:
+        raise AppException(409, f"row {row_id} is an advice - nothing to decide")
+    if row.state != "open":
+        raise AppException(409, f"row {row_id} is {row.state} - decided by {row.answered_by or 'nobody'}")
+    try:
+        url, payload = reply_request(row.link, row.ticket, decisions, who)
+    except ReplyError as exc:
+        raise AppException(exc.status, exc.message) from exc
+    status, answer, error = await _forward(url, payload, settings)
+    outcome: dict[str, Any] = {"status": status, "body": answer}
+    if error:
+        outcome = {"status": 502, "body": {"type": "error", "message": f"the reply endpoint did not answer - {error}"}}
+    return outcome
 
 
 @preload(route=DECIDE_ROUTE, instances=INSTANCES, private=True)
@@ -1087,21 +1133,10 @@ async def question_decide(_headers: dict[str, str], body: Body) -> Any:
         row = await reader().get(row_id)
     except Exception as exc:  # noqa: BLE001 - a store that cannot be read is a 503 by type
         log.warning("The record could not be read - %s", failure(exc))
-        raise AppException(503, "the question record is not available") from None
+        raise AppException(503, _RECORD_UNAVAILABLE) from None
     if row is None:
         raise AppException(404, f"row {row_id} is not in the record")
-    if row.kind not in WAIT_KINDS or not row.ticket or not row.link:
-        raise AppException(409, f"row {row_id} is an advice - nothing to decide")
-    if row.state != "open":
-        raise AppException(409, f"row {row_id} is {row.state} - decided by {row.answered_by or 'nobody'}")
-    try:
-        url, payload = reply_request(row.link, row.ticket, decisions, identity.who)
-    except ReplyError as exc:
-        raise AppException(exc.status, exc.message) from exc
-    status, answer, error = await _forward(url, payload, settings)
-    outcome: dict[str, Any] = {"status": status, "body": answer}
-    if error:
-        outcome = {"status": 502, "body": {"type": "error", "message": f"the reply endpoint did not answer - {error}"}}
+    outcome = await _click(row_id, row, decisions, identity.who, settings)
     # the recorder behind the reply endpoint has written the answer by now: read the row as it stands and let
     # the feed carry the change to every device
     _feed.kick()
@@ -1142,7 +1177,7 @@ async def boot() -> None:
              _reader.name, _feed.cursor, EVENTS_PATH, settings.poll_ms, settings.auth)
 
 
-async def close_streams() -> None:
+async def close_streams() -> None:  # NOSONAR - async by contract: the platform awaits its shutdown callbacks
     """The application is stopping (``Platform.on_shutdown``): end every connected device's stream, so the
     host can close its connections and exit within a container manager's grace period; a device reconnects to
     the next instance from its last sequence and misses nothing."""
@@ -1151,7 +1186,7 @@ async def close_streams() -> None:
 
 async def shutdown() -> None:
     global _http
-    for task in list(_streams):
+    for task in _streams:
         task.cancel()
     await _feed.stop()
     if _reader is not None:
@@ -1168,7 +1203,7 @@ def _attach() -> None:
     platform.on_cleanup(shutdown)
 
 
-def _main(argv: list[str]) -> int:
+def _main(_argv: list[str]) -> int:
     # -Dkey=value arguments belong to the configuration, which reads them from sys.argv itself
     _attach()
     platform.run()

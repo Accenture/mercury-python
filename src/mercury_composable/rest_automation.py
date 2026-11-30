@@ -135,15 +135,17 @@ def resolve_location(config: AppConfig, location: str) -> str | None:
     the application file is unknown (an interactive session)."""
     value = location.strip()
     if value.startswith("classpath:"):
-        if config.resources_dir is None:
+        resources_dir = config.resources_dir
+        if resources_dir is None:
             return None
-        return os.path.join(config.resources_dir, value[len("classpath:"):].lstrip("/"))
+        return os.path.join(resources_dir, value[len("classpath:"):].lstrip("/"))
     value = value.removeprefix("file:")
     if os.path.isabs(value):
         return value
-    if config.app_dir is None:
+    app_dir = config.app_dir
+    if app_dir is None:
         return None
-    return os.path.join(config.app_dir, value)
+    return os.path.join(app_dir, value)
 
 
 def load_table(config: AppConfig) -> RoutingTable:
@@ -315,14 +317,14 @@ class RestAutomation:
         self._fallback = list(fallback)
         app.middlewares.append(self.middleware)
 
-    async def startup(self) -> None:
+    async def startup(self) -> None:  # NOSONAR - async by contract: the host awaits it at startup
         """Drop the entries whose service is not registered (the engines' load-time rule, run at
         the end of the boot so an extension's startup registrations count) and announce the table."""
         if self._started:
             return
         self._started = True
         skipped = self.table.retain_available(
-            lambda service: service in BUILT_IN_SERVICES or self.registry.exists(service))
+            lambda name: name in BUILT_IN_SERVICES or self.registry.exists(name))
         for methods, url, service in skipped:
             log.warning("Skip %s %s - Service %s not available", methods, url, service)
         for route in self.table.routes:
@@ -343,22 +345,29 @@ class RestAutomation:
             # the engines: a request for exactly "/" falls back to a declared /index.html entry
             assigned = self.table.find(method, "/index.html")
         if assigned is None:
-            if self.table.path_matches_any_method(path):
-                return _error(405, "Method not allowed")
-            if request.match_info.route in self._fallback:
-                if method in ("GET", "HEAD"):
-                    served = await self._static(request, path)
-                    if served is not None:
-                        return served
-                if path != "/":
-                    # nothing claims the path: the engines' 404, in their header shape
-                    return _error(404, "Resource not found")
-            return await handler(request)
+            return await self._unclaimed(request, handler, method, path)
         if method == "OPTIONS":
             return self._preflight(assigned.info)
         if assigned.info.service in BUILT_IN_SERVICES:
             return await self._builtin(request, assigned)
         return await self._process(request, assigned)
+
+    async def _unclaimed(self, request: web.Request, handler: Handler, method: str,
+                         path: str) -> web.StreamResponse:
+        """A path no entry claims: a known path under a wrong method is 405; where the host's
+        own routes claim nothing specific either, a static file or the engines' 404; else the
+        host's handler."""
+        if self.table.path_matches_any_method(path):
+            return _error(405, "Method not allowed")
+        if request.match_info.route in self._fallback:
+            if method in ("GET", "HEAD"):
+                served = await self._static(request, path)
+                if served is not None:
+                    return served
+            if path != "/":
+                # nothing claims the path: the engines' 404, in their header shape
+                return _error(404, "Resource not found")
+        return await handler(request)
 
     @staticmethod
     def _preflight(info: RouteInfo) -> web.Response:
@@ -389,6 +398,38 @@ class RestAutomation:
             headers = info.headers.request.apply(headers)
         trace_header = (info.trace_id_header or self.trace_header).lower()
         cid_header = (info.correlation_id_header or self.cid_header).lower()
+        trace_id, parent_span, cid = self._resolve_ids(info, headers, trace_header, cid_header)
+        headers.setdefault(X_TTL, str(info.timeout_seconds * 1000))
+        query_text = request.query_string
+        query = parse_query(query_text)
+        cookies = parse_cookies(headers.pop("cookie", None))
+        accept = headers.get("accept")
+        parsed, files = await self._read_body(request, info, method, query, headers)
+        http_request = (AsyncHttpRequest().set_method(method).set_url(path)
+                        .set_remote_ip(request.remote or "unknown")
+                        .set_secure(headers.get("x-forwarded-proto") == "https")
+                        .set_target_host(headers.get("host", ""))
+                        .set_timeout_seconds(info.timeout_seconds))
+        for name, value in headers.items():
+            http_request.set_header(name, value)
+        for name, value in assigned.path_params.items():
+            http_request.set_path_parameter(name, value)
+        for name, value in query.items():
+            http_request.set_query_parameter(name, value)
+        self._set_body(http_request, parsed, files)
+        if query_text:
+            http_request.set_query_string(query_text)
+        for name, value in cookies.items():
+            http_request.set_cookie(name, value)
+        trace_path = f"{method} {path}?{query_text}" if query_text else f"{method} {path}"
+        edge = _RestEdge(self.bus, trace_id, trace_path, parent_span) if trace_id else None
+        return _Prepared(http_request, cid, cid_header, trace_id, trace_path, accept, edge,
+                         method == "HEAD")
+
+    def _resolve_ids(self, info: RouteInfo, headers: dict[str, str], trace_header: str,
+                     cid_header: str) -> tuple[str | None, str | None, str]:
+        """The trace id, the caller's span and the correlation id of a request; the correlation
+        id is stamped on the headers under its own name."""
         # a well-formed standard traceparent wins; the custom name is read only when it is absent
         traceparent = parse_traceparent(headers.get(TRACEPARENT))
         if traceparent is None:
@@ -407,12 +448,13 @@ class RestAutomation:
         if not cid:
             cid = trace_id if (cid_header == trace_header and trace_id) else uuid.uuid4().hex
         headers[cid_header] = cid
-        headers.setdefault(X_TTL, str(info.timeout_seconds * 1000))
-        query_text = request.query_string
-        query = parse_query(query_text)
-        cookies = parse_cookies(headers.pop("cookie", None))
-        accept = headers.get("accept")
-        files: list[UploadedFile] = []
+        return trace_id, parent_span, cid
+
+    async def _read_body(self, request: web.Request, info: RouteInfo, method: str,
+                         query: dict[str, str | list[str]],
+                         headers: dict[str, str]) -> tuple[ParsedBody, list[UploadedFile]]:
+        """The body by its declared content type, with the files of an upload; the fields of a
+        form, and the text fields of an upload, join the query parameters in ``query``."""
         declared = (base_content_type(headers.get("content-type")) or "").lower()
         if info.upload and method == "POST" and declared == MULTIPART_FORM_DATA:
             # the engines' upload, bounded: the files' bytes ride the request map, a form's text
@@ -420,37 +462,24 @@ class RestAutomation:
             files, fields = await self._read_multipart(request)
             for name, value in fields.items():
                 query[name] = value
-            parsed = ParsedBody("upload", None)
-        else:
-            parsed = parse_body(headers.get("content-type"), await request.read())
-            if parsed.kind == "form":
-                for name, value in parsed.value.items():
-                    query[name] = value
-        http_request = (AsyncHttpRequest().set_method(method).set_url(path)
-                        .set_remote_ip(request.remote or "unknown")
-                        .set_secure(headers.get("x-forwarded-proto") == "https")
-                        .set_target_host(headers.get("host", ""))
-                        .set_timeout_seconds(info.timeout_seconds))
-        for name, value in headers.items():
-            http_request.set_header(name, value)
-        for name, value in assigned.path_params.items():
-            http_request.set_path_parameter(name, value)
-        for name, value in query.items():
-            http_request.set_query_parameter(name, value)
+            return ParsedBody("upload", None), files
+        parsed = parse_body(headers.get("content-type"), await request.read())
+        if parsed.kind == "form":
+            for name, value in parsed.value.items():
+                query[name] = value
+        return parsed, []
+
+    @staticmethod
+    def _set_body(http_request: AsyncHttpRequest, parsed: ParsedBody,
+                  files: list[UploadedFile]) -> None:
+        """The body on the request model: the files of an upload, else the parsed value - none
+        for a form, whose fields are query parameters."""
         if parsed.kind == "upload":
             for uploaded in files:
                 http_request.add_file(uploaded.name, uploaded.content_type, uploaded.content,
                                       uploaded.tag)
         else:
             http_request.set_body(None if parsed.kind == "form" else parsed.value)
-        if query_text:
-            http_request.set_query_string(query_text)
-        for name, value in cookies.items():
-            http_request.set_cookie(name, value)
-        trace_path = f"{method} {path}?{query_text}" if query_text else f"{method} {path}"
-        edge = _RestEdge(self.bus, trace_id, trace_path, parent_span) if trace_id else None
-        return _Prepared(http_request, cid, cid_header, trace_id, trace_path, accept, edge,
-                         method == "HEAD")
 
     async def _read_multipart(self, request: web.Request) -> tuple[list[UploadedFile], dict[str, str]]:
         """The parts of a multipart body: a part with a filename is a file (its field name the
@@ -470,30 +499,40 @@ class RestAutomation:
                 if not isinstance(part, BodyPartReader):
                     continue
                 if part.filename:
-                    chunks: list[bytes] = []
-                    while True:
-                        chunk = await part.read_chunk(65536)
-                        if not chunk:
-                            break
-                        total += len(chunk)
-                        if total > self.upload_max_bytes:
-                            raise AppException(413, f"Upload exceeds {self.upload_max_bytes} bytes")
-                        chunks.append(chunk)
-                    content = b"".join(chunks)
+                    content, total = await self._read_file(part, total)
                     content_type = part.headers.get("Content-Type", "application/octet-stream")
                     files.append(UploadedFile(part.filename, content_type, len(content),
                                               part.name or "file", content))
                 else:
-                    text = await part.text()
-                    total += len(text)
-                    if total > self.upload_max_bytes:
-                        raise AppException(413, f"Upload exceeds {self.upload_max_bytes} bytes")
+                    text, total = await self._read_field(part, total)
                     fields[part.name or ""] = text
         except AppException:
             raise
         except (ValueError, LookupError, AssertionError) as e:
             raise AppException(400, f"Invalid multipart body - {e}") from None
         return files, fields
+
+    async def _read_file(self, part: BodyPartReader, total: int) -> tuple[bytes, int]:
+        """A file part's bytes, read in chunks so the bound holds while they arrive; ``total`` is
+        the size of the upload before this part and comes back with it counted."""
+        chunks: list[bytes] = []
+        while True:
+            chunk = await part.read_chunk(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > self.upload_max_bytes:
+                raise AppException(413, f"Upload exceeds {self.upload_max_bytes} bytes")
+            chunks.append(chunk)
+        return b"".join(chunks), total
+
+    async def _read_field(self, part: BodyPartReader, total: int) -> tuple[str, int]:
+        """A text field of the form, counted against the same bound as the files."""
+        text = await part.text()
+        total += len(text)
+        if total > self.upload_max_bytes:
+            raise AppException(413, f"Upload exceeds {self.upload_max_bytes} bytes")
+        return text, total
 
     @staticmethod
     def _event(to: str, prepared: _Prepared) -> EventEnvelope:
@@ -585,20 +624,31 @@ class RestAutomation:
                     # owns the round-trip record from here
                     return await self._stream(request, info, prepared, first, marker, sink_route)
                 self.bus.close_sink(sink_route)
-                if marker == EXCEPTION:
-                    status = first.get_status() if first.has_error() else 500
-                    raise AppException(status, _stream_error_message(first))
-                # a single-shot reply (a marked segment taken as the whole reply - the first
-                # event completes the exchange, the engines' rule)
-                first.headers = {k: v for k, v in first.headers.items()
-                                 if k.lower() not in (X_EVENT_STREAM, X_EVENT_NAME)}
-                reply = first
+                reply = self._single_shot(first, marker)
             else:
                 reply = await self._rpc(info.service, service, prepared, info.timeout_ms)
         except AppException as e:
             if edge is not None:
                 edge.record(e.status, e.message)
             return _error(e.status, e.message)
+        return self._respond(info, prepared, reply)
+
+    @staticmethod
+    def _single_shot(first: EventEnvelope, marker: str | None) -> EventEnvelope:
+        """An interceptor's first event as the whole reply; an ``exception`` segment is the
+        failure it carries."""
+        if marker == EXCEPTION:
+            status = first.get_status() if first.has_error() else 500
+            raise AppException(status, _stream_error_message(first))
+        # a single-shot reply (a marked segment taken as the whole reply - the first event
+        # completes the exchange, the engines' rule)
+        first.headers = {k: v for k, v in first.headers.items()
+                         if k.lower() not in (X_EVENT_STREAM, X_EVENT_NAME)}
+        return first
+
+    @staticmethod
+    def _respond(info: RouteInfo, prepared: _Prepared, reply: EventEnvelope) -> web.Response:
+        """The reply as the HTTP response under the engines' mapping, recorded on the edge."""
         mapped = map_response(status=reply.get_status(), reply_headers=reply.headers,
                               body=reply.body, accept=prepared.accept, is_head=prepared.is_head,
                               transform=info.headers.response if info.headers else None,
@@ -608,8 +658,8 @@ class RestAutomation:
         for name, value in mapped.headers:
             response.headers.add(name, value)
         response.omit_content_type = not any(name == "content-type" for name, _ in mapped.headers)
-        if edge is not None:
-            edge.record(mapped.status, None)
+        if prepared.edge is not None:
+            prepared.edge.record(mapped.status, None)
         return response
 
     async def _stream(self, request: web.Request, info: RouteInfo, prepared: _Prepared,
@@ -619,25 +669,7 @@ class RestAutomation:
         ends at ``eof``, fails in band at an ``exception`` or when the producer idles past the
         allowance (the entry's timeout, or the head's ``x-ttl`` in seconds)."""
         queue = self.bus._sinks.get(sink_route)
-        headers: dict[str, str] = {}
-        cookies: list[str] = []
-        content_type: str | None = None
-        idle_ms = info.timeout_ms
-        for name, value in first.headers.items():
-            key = name.lower()
-            if key in (X_EVENT_STREAM, X_EVENT_NAME, "x-stream-id"):
-                continue
-            if key == X_TTL:
-                with contextlib.suppress(ValueError):
-                    seconds = int(value.strip())
-                    if seconds > 0:
-                        idle_ms = seconds * 1000
-            elif key == "content-type":
-                content_type = value.lower()
-            elif key == "set-cookie":
-                cookies.extend(c.strip() for c in value.split("|"))
-            else:
-                headers[key] = value
+        headers, cookies, head_type, idle_ms = self._stream_head(first, info.timeout_ms)
         if info.headers is not None:
             headers = info.headers.response.apply(headers)
         if not any(name.lower() == prepared.cid_header for name in headers):
@@ -645,17 +677,11 @@ class RestAutomation:
         if info.cors is not None:
             for name, value in info.cors.headers:
                 headers[name.lower()] = value
-        content_type = content_type or negotiate_stream_type(prepared.accept)
+        content_type = head_type or negotiate_stream_type(prepared.accept)
         sse = content_type.startswith("text/event-stream")
         if sse:
             headers.setdefault("cache-control", "no-cache")
-        response = web.StreamResponse(status=first.get_status())
-        for name, value in headers.items():
-            response.headers[name] = value
-        for cookie in cookies:
-            if cookie:
-                response.headers.add("Set-Cookie", cookie)
-        response.headers["content-type"] = content_type
+        response = self._stream_response(first.get_status(), headers, cookies, content_type)
         status, error = first.get_status(), None
         try:
             await response.prepare(request)
@@ -671,6 +697,46 @@ class RestAutomation:
             prepared.edge.record(status, error)
         return response
 
+    @staticmethod
+    def _stream_head(first: EventEnvelope,
+                     idle_ms: int) -> tuple[dict[str, str], list[str], str | None, int]:
+        """The head segment's headers by their role: the lines for the response, the cookies, the
+        content type and the idle allowance - ``idle_ms`` unless the head carries a positive
+        ``x-ttl`` in seconds. The streaming handles never reach the wire."""
+        headers: dict[str, str] = {}
+        cookies: list[str] = []
+        content_type: str | None = None
+        for name, value in first.headers.items():
+            key = name.lower()
+            if key in (X_EVENT_STREAM, X_EVENT_NAME, "x-stream-id"):
+                continue
+            if key == X_TTL:
+                with contextlib.suppress(ValueError):
+                    seconds = int(value.strip())
+                    if seconds > 0:
+                        idle_ms = seconds * 1000
+            elif key == "content-type":
+                content_type = value.lower()
+            elif key == "set-cookie":
+                cookies.extend(c.strip() for c in value.split("|"))
+            else:
+                headers[key] = value
+        return headers, cookies, content_type, idle_ms
+
+    @staticmethod
+    def _stream_response(status: int, headers: dict[str, str], cookies: list[str],
+                         content_type: str) -> web.StreamResponse:
+        """The streamed response before its head is sent: the status, the header lines, one
+        ``Set-Cookie`` per cookie and the content type last."""
+        response = web.StreamResponse(status=status)
+        for name, value in headers.items():
+            response.headers[name] = value
+        for cookie in cookies:
+            if cookie:
+                response.headers.add("Set-Cookie", cookie)
+        response.headers["content-type"] = content_type
+        return response
+
     async def _render(self, response: web.StreamResponse, queue: asyncio.Queue[EventEnvelope],
                       first: EventEnvelope, first_marker: str, sse: bool,
                       idle_ms: int) -> tuple[int, str | None]:
@@ -683,40 +749,76 @@ class RestAutomation:
                 event, marker = pending
                 pending = None
             else:
-                waited = await self._next(response, queue, idle_ms, ping_ms)
-                if waited is None:
-                    seconds = idle_ms // 1000
-                    message = f"Timeout for {seconds} seconds"
-                    if sse:
-                        await response.write(sse_frame("error", compact_json(error_body(408, message))))
-                    return 408, message
-                found = stream_signal(waited)
-                if found is None:
-                    log.warning("Single-shot reply dropped - its streaming response has already started")
-                    continue
-                if found not in (DATA, EOF, EXCEPTION):
-                    log.warning("Dropping event - invalid %s signal", X_EVENT_STREAM)
-                    continue
-                event, marker = waited, found
+                segment = await self._next_marked(response, queue, idle_ms, ping_ms)
+                if segment is None:
+                    return await self._write_timeout(response, sse, idle_ms)
+                event, marker = segment
             if marker == DATA:
-                if sse:
-                    if event.body is not None:
-                        await response.write(sse_frame(stream_event_name(event), stream_text(event.body)))
-                else:
-                    chunk = _chunk_bytes(event.body)
-                    if chunk:
-                        await response.write(chunk)
+                await self._write_data(response, event, sse)
             elif marker == EOF:
-                if sse:
-                    text = stream_text(event.body) if event.body is not None else "{}"
-                    await response.write(sse_frame("done", text))
+                await self._write_done(response, event, sse)
                 return head_status, None
             else:
-                status = event.get_status() if event.has_error() else 500
-                message = _stream_error_message(event)
-                if sse:
-                    await response.write(sse_frame("error", compact_json(error_body(status, message))))
-                return status, message
+                return await self._write_failure(response, event, sse)
+
+    async def _next_marked(self, response: web.StreamResponse, queue: asyncio.Queue[EventEnvelope],
+                           idle_ms: int, ping_ms: int) -> tuple[EventEnvelope, str] | None:
+        """The next segment that carries a stream signal, with that signal; None at expiry. A
+        single-shot reply and an unknown signal are dropped, and the wait starts again."""
+        while True:
+            waited = await self._next(response, queue, idle_ms, ping_ms)
+            if waited is None:
+                return None
+            found = stream_signal(waited)
+            if found is None:
+                log.warning(
+                    "Single-shot reply dropped - its streaming response has already started")
+                continue
+            if found not in (DATA, EOF, EXCEPTION):
+                log.warning("Dropping event - invalid %s signal", X_EVENT_STREAM)
+                continue
+            return waited, found
+
+    @staticmethod
+    async def _write_timeout(response: web.StreamResponse, sse: bool,
+                             idle_ms: int) -> tuple[int, str]:
+        """The producer idled past the allowance: the ``error`` frame under SSE, and a 408 as the
+        stream's outcome."""
+        seconds = idle_ms // 1000
+        message = f"Timeout for {seconds} seconds"
+        if sse:
+            await response.write(sse_frame("error", compact_json(error_body(408, message))))
+        return 408, message
+
+    @staticmethod
+    async def _write_data(response: web.StreamResponse, event: EventEnvelope, sse: bool) -> None:
+        """A data segment: an SSE frame under its event name, else its bytes as a chunk; a
+        segment without a body writes nothing."""
+        if sse:
+            if event.body is not None:
+                await response.write(sse_frame(stream_event_name(event), stream_text(event.body)))
+        else:
+            chunk = _chunk_bytes(event.body)
+            if chunk:
+                await response.write(chunk)
+
+    @staticmethod
+    async def _write_done(response: web.StreamResponse, event: EventEnvelope, sse: bool) -> None:
+        """The ``eof`` segment: the ``done`` frame under SSE, nothing in a chunked stream."""
+        if sse:
+            text = stream_text(event.body) if event.body is not None else "{}"
+            await response.write(sse_frame("done", text))
+
+    @staticmethod
+    async def _write_failure(response: web.StreamResponse, event: EventEnvelope,
+                             sse: bool) -> tuple[int, str]:
+        """An ``exception`` segment: the ``error`` frame under SSE, and the segment's status and
+        message as the stream's outcome."""
+        status = event.get_status() if event.has_error() else 500
+        message = _stream_error_message(event)
+        if sse:
+            await response.write(sse_frame("error", compact_json(error_body(status, message))))
+        return status, message
 
     @staticmethod
     async def _next(response: web.StreamResponse, queue: asyncio.Queue[EventEnvelope],
@@ -765,13 +867,18 @@ class RestAutomation:
         except TimeoutError:
             return _error(408, f"Timeout for {ttl_ms} ms")
         if not response.prepared:
-            if info.cors is not None:
-                for name, value in info.cors.headers:
-                    response.headers[name] = value
-            if info.headers is not None:
-                for name, value in info.headers.response.add:
-                    response.headers[name] = value
+            self._entry_headers(response, info)
         return response
+
+    @staticmethod
+    def _entry_headers(response: web.StreamResponse, info: RouteInfo) -> None:
+        """The entry's CORS headers and added response headers on a built-in's response."""
+        if info.cors is not None:
+            for name, value in info.cors.headers:
+                response.headers[name] = value
+        if info.headers is not None:
+            for name, value in info.headers.response.add:
+                response.headers[name] = value
 
     async def _builtin_call(self, request: web.Request, service: str) -> web.StreamResponse:
         if service == EVENT_API_SERVICE:
@@ -794,27 +901,10 @@ class RestAutomation:
         static_filter = config.filter
         if static_filter is not None and matched_element(static_filter.path_list, path) \
                 and not matched_element(static_filter.exclusion_list, path):
-            service = self.registry.get(static_filter.service)
-            if service is None:
-                log.warning("Static content filter %s ignored because it does not exist",
-                            static_filter.service)
-            else:
-                try:
-                    filtered = await self._run_filter(request, service, path)
-                    filter_headers = list(filtered.headers.items())
-                    if filtered.get_status() != 200:
-                        kind, payload = envelope_payload(filtered)
-                        response = web.Response(status=filtered.get_status(), body=payload)
-                        response.headers.popall("Content-Type", None)
-                        for name, value in filter_headers:
-                            response.headers[name] = value
-                        if kind is not None and "Content-Type" not in response.headers:
-                            response.headers["Content-Type"] = kind
-                        return response
-                except (AppException, DeliveryTimeout) as e:
-                    # the Rust port's resilient divergence: log and serve the file anyway
-                    log.error("Unable to filter static content HTTP-GET %s - %s",
-                              static_filter.service, e)
+            filter_headers, passed_through = await self._apply_filter(request, path,
+                                                                      static_filter.service)
+            if passed_through is not None:
+                return passed_through
         response = static.response(file)
         for name, value in filter_headers:
             response.headers[name] = value
@@ -822,6 +912,34 @@ class RestAutomation:
             for name, value in NO_CACHE_HEADERS:
                 response.headers[name] = value
         return response
+
+    async def _apply_filter(self, request: web.Request, path: str,
+                            route: str) -> tuple[list[tuple[str, str]], web.Response | None]:
+        """The static-content filter over one request: its headers, which ride the file's
+        response, and its own reply as the response when its status is not 200. A filter that is
+        not registered is ignored; one that fails is logged and the file is served anyway."""
+        filter_headers: list[tuple[str, str]] = []
+        service = self.registry.get(route)
+        if service is None:
+            log.warning("Static content filter %s ignored because it does not exist", route)
+            return filter_headers, None
+        try:
+            filtered = await self._run_filter(request, service, path)
+            filter_headers = list(filtered.headers.items())
+            if filtered.get_status() != 200:
+                kind, payload = envelope_payload(filtered)
+                response = web.Response(status=filtered.get_status(), body=payload)
+                response.headers.popall("Content-Type", None)
+                for name, value in filter_headers:
+                    response.headers[name] = value
+                if kind is not None and "Content-Type" not in response.headers:
+                    response.headers["Content-Type"] = kind
+                return filter_headers, response
+        except (AppException, DeliveryTimeout) as e:
+            # the Rust port's resilient divergence: log and serve the file anyway - one line, as the
+            # engines log it, without a traceback
+            log.error("Unable to filter static content HTTP-GET %s - %s", route, e)
+        return filter_headers, None
 
     async def _run_filter(self, request: web.Request, service: ServiceDef,
                           path: str) -> EventEnvelope:

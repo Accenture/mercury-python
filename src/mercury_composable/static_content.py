@@ -38,6 +38,7 @@ OCTET_STREAM = "application/octet-stream"
 
 # the engines' minimalist table (platform-core's built-in types and its mime-types.yml) plus what a
 # web bundle ships; the text types carry their charset, as the host's own responses do
+_IMAGE_JPEG = "image/jpeg"
 CONTENT_TYPES: dict[str, str] = {
     "html": "text/html; charset=utf-8",
     "htm": "text/html; charset=utf-8",
@@ -52,9 +53,9 @@ CONTENT_TYPES: dict[str, str] = {
     "svg": "image/svg+xml",
     "svgz": "image/svg+xml",
     "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-    "jpe": "image/jpeg",
+    "jpg": _IMAGE_JPEG,
+    "jpeg": _IMAGE_JPEG,
+    "jpe": _IMAGE_JPEG,
     "gif": "image/gif",
     "webp": "image/webp",
     "ico": "image/vnd.microsoft.icon",
@@ -92,9 +93,10 @@ def resolve_folder(config: AppConfig) -> str | None:
     elif value.startswith(FILE_PREFIX):
         value = value[len(FILE_PREFIX):]
     if not os.path.isabs(value):
-        if config.app_dir is None:
+        app_dir = config.app_dir
+        if app_dir is None:
             return None
-        value = os.path.join(config.app_dir, value)
+        value = os.path.join(app_dir, value)
     return os.path.normpath(value)
 
 
@@ -130,7 +132,8 @@ class StaticContent:
         except OSError:
             return None
 
-    def response(self, file: str) -> web.FileResponse:
+    @staticmethod
+    def response(file: str) -> web.FileResponse:
         """The file with its type and its caching: html ``no-cache``, everything with an ETag
         (aiohttp's FileResponse answers If-None-Match with 304 and serves HEAD without a body)."""
         kind = content_type(os.path.basename(file))
