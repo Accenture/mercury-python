@@ -86,11 +86,34 @@ is in memory, and when the record's database does not answer at start (the write
 | `kind` | `approval` (a call needs `approved`) or `question` (an ask row) | `advice` |
 | `graph_id`, `description`, `correlation_id`, `summary` | required text | required text |
 | `node` | optional: the loop node that waits | optional |
-| `turn` | required, a whole number: the turn that waits | optional: the turn it follows |
+| `turn` | required, a whole number from 0 to 2147483647 (below): the turn that waits | optional: the turn it follows |
 | `calls` | required: the approval block as the loop returned it | refused |
-| `ttl` | required: the suspend node's time to live (`30m`, `12h`, `2d`, or whole seconds) | refused |
+| `ttl` | required: the suspend node's time to live, a duration (`30m`, `12h`, `2d`, or whole seconds; below) | refused |
 | `details` | - | optional text, the body |
-| `requested_at` | optional ISO-8601; the default is now | optional |
+| `requested_at` | optional: an ISO-8601 time with `Z` or an offset (below); the default is now | optional |
+
+A number is read by one rule, the same in both packs and in the LLM helper: a **whole number** is a JSON number with a
+whole value (`2`, or `2.0`, which one runtime cannot tell from it) or text of the ASCII digits 0 to 9, at most
+9007199254740991 - the largest whole number both runtimes hold exactly - with the white space both runtimes' own trim
+takes ignored around it and none inside; a sign, an underscore, a point or an exponent in text and the digits of
+another script spell none. `turn` is a whole number of at most 2147483647 - the largest the record's `turn` column, a
+32-bit `INTEGER`, holds - and the event carries it as the number, however the message wrote it. `ttl` is a
+**duration**, more than zero: a whole number of seconds, or a whole number and, right after it, one of `ms`, `s`, `m`,
+`h`, `d`; a duration is held in milliseconds, at most 9007199254740991 of them, and a wait ends before the year 10000 -
+an expiry that neither pack can write is refused (`ttl must end before the year 10000`). `graph_id` and
+`correlation_id` name the wait in its ticket, whose payload keeps Unicode as it is, in UTF-8: text with a lone
+surrogate - half of a character, which no ticket can carry - is refused, for an advice too (`graph_id must be text
+without a lone surrogate`).
+
+A **time** is read by one reader, the same in both packs: a date `YYYY-MM-DD`, an upper-case `T`, a time `HH:MM` or
+`HH:MM:SS` with a fraction of one to nine digits at most, then `Z` or an offset `+HH:MM` / `-HH:MM`, and nothing
+before or after it - no white space, no time without an offset, no other spelling of ISO 8601. The date is one the
+calendar has, the hour 0 to 23, the minute and the second 0 to 59, the offset at most 23:59, and the year 0001 to
+9999, as written and in UTC; the instant is read to the millisecond, a longer fraction cut. The event keeps
+`requested_at` as the message wrote it, and a time the extension writes - `expires_at`, a row's stamps - is UTC to the
+millisecond (`2026-11-21T09:12:04.118Z`). A required text is missing when it is **blank**: nothing but the white space
+of the number rule, the same 24 characters in both packs. U+FEFF, U+0085 and U+001C to U+001F are not among them -
+one runtime's own trim takes them and the other's does not - so here they are characters of a name.
 
 The function cross-checks `graph_id` against the engine's `x-graph-id` header when one is present. It answers
 `{ticket, link, expires_at, delivered, recorded}` for a wait and `{delivered, recorded}` for an advice, where
@@ -103,7 +126,8 @@ its id as `graph_id` and the stage as `turn`; the record has one shape for an AI
 
 `v1.<payload>.<mac>`: the payload `{"g": graph_id, "c": correlation_id, "t": turn, "k": kind, "e": expiry}` as
 canonical JSON (keys sorted, no spaces, Unicode kept) and its HMAC-SHA256 under `ask.ticket.key`, both base64url without
-padding. Opaque and clean - no question text, no business data, no person - and stateless: the reply endpoint verifies
+padding; the expiry is `expires_at` in whole seconds from 1970-01-01T00:00:00Z, rounded down - before 1970 too.
+Opaque and clean - no question text, no business data, no person - and stateless: the reply endpoint verifies
 it with the key alone, so every channel works without a store. `ask.ticket.previous-key` verifies the tickets issued
 before a rotation. A ticket is accepted as many times as it is presented: single use is the engine's at-most-once
 resume, and the second presentation gets `nothing waiting`. An expired ticket (410) is refused without a call to the
@@ -111,7 +135,11 @@ engine; a malformed one or another version is a 400, one no key signs a 403. A t
 well-formed only with its three parts, the payload and the signature each canonical base64url without padding - the
 alphabet from start to end, no newline, no stray character, no bits left over in the last one - and the signature as
 long as the MAC, so any other spelling is malformed whatever it resembles and a 403 is a well-formed ticket that no
-key signs.
+key signs. The payload has one spelling too: under a valid signature the signed bytes are the canonical JSON of the
+five fields and nothing else - a graph id and a correlation id that are not empty and hold no lone surrogate, a turn
+from 0, a wait's kind, an expiry, the two numbers whole and no larger in size than 9007199254740991 - so a float for a
+whole number, an escape the canonical form does not write, a key twice, a space, another order of the keys or bytes
+that are not UTF-8 are malformed whoever signed them.
 
 ## The reply page and endpoint
 
@@ -168,8 +196,14 @@ The writes are order-independent, so `question.audit` may run several instances 
 upserted unless the row holds a newer `requested_at` (an older message landing late never overwrites a newer one), an
 advice is appended, and an answer applies while the row is open or when the engine accepted the decision - the first
 accepted decision stands, a late `nothing waiting` never overwrites it. The sweeper (`ask.audit.sweep`) marks open
-waits past their expiry `expired`. A question joins its transcript (the LLM helper's `transcript` table) by
-`correlation_id` and `graph_id`. Rows are never deleted here; `schema/purge.sql` is the installation's retention.
+waits past their expiry `expired`. Two times are compared as the instants they name, in the memory store as in
+PostgreSQL: a `requested_at` written at an offset or to the minute is in its place, whatever its text sorts as. A
+question joins its transcript (the LLM helper's `transcript` table) by `correlation_id` and `graph_id`. Rows are never
+deleted here; `schema/purge.sql` is the installation's retention.
+`id` and `seq` are `BIGINT`: a row is told by the numbers it has - in the recorder's answer and in its log line - past
+9007199254740991 too. `turn` is a 32-bit `INTEGER`, the reason a message's turn is at most 2147483647. `message`,
+`decisions` and `outcome` are given to the store as compact JSON with every digit of a whole number past
+9007199254740991 - one in a waiting call's input, for instance - in both packs.
 
 **The contract** (`QuestionStore` in `ask_person.py`) is published so a field keeps the record on another database:
 `record(event, now)` (a wait upserted or an advice appended, the row as it stands), `answer(key, decisions, who, state,
@@ -201,11 +235,24 @@ record under the store's read role; it is the backend of the React UI maintained
 | `ask.audit.instances` | `1` | the recorder's workers; more is safe |
 | `ask.audit.timeout` | `5s` | how long a write may take before the hold or the reply goes on without it |
 
+A setting is read by the rule of the message's numbers, whether a YAML file holds the value or a `${NAME:default}`
+reference or a `-D` override gives it as text: `ask.audit.instances`, `.port` and `.timeout.ms` are whole numbers; the
+timeouts and `ask.audit.sweep` are durations - seconds, or `ms`, `s`, `m`, `h`, `d` right after the number - more than
+zero. A setting that sets a timer - a timeout, `ask.audit.sweep`, `.timeout.ms` - takes at most 2147483647 ms (about
+24.8 days), the longest delay both runtimes' timers hold, and `.port` is 1 to 65535. A switch (`ask.enabled`,
+`ask.audit.postgres.ssl`) is `true` or `false`, the boolean or the text in any letter case; no value and an empty one
+are the default; any other value - `yes`, `on`, `1` - stops the boot by the key's name instead of being read as off. So
+does a number or a duration that is not one. A setting's text - a key, a name, a URL, a mode - loses the white space of
+the number rule around it and no other character.
+
 ## Tests
 
 `tests/test_ask_person.py` runs the shared vectors (`tests/vectors/ask-person-vectors.json`: the ticket issued, verified,
-tampered, expired and rotated; the message validated and the event built; the re-advice and the resume requests; the
-outcomes; the row a message becomes, the state an answer leaves and the record's transitions) and drives the function
+tampered, expired and rotated, and the payloads a key holder signed in another spelling; the message validated and the
+event built; the re-advice and the resume requests; the outcomes; the row a message becomes, the state an answer leaves
+and the record's transitions; a number, a duration and a switch as the one rule reads them; a time as the one reader
+reads it, the white space around a text, and whole numbers past 9007199254740991 as the record is given them) and
+drives the function
 and the page in-process: channels that take, refuse and miss the event, the record written before they are told; the
 reply endpoint against a fake engine, the answer recorded with who decided; the two auth modes with a signed token and
 the page's configuration; the PostgreSQL store's statements on a recording fake of the pool, and - gated on

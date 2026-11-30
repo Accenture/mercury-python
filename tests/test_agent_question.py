@@ -1,8 +1,11 @@
 """The agent-question app (extensions/agent-question/agent_question.py).
 
 The shared vectors first (tests/vectors/agent-question-vectors.json): the event the intake accepts or refuses, the
-request the automated click sends, the pages the replay and the history read, and the row id and the cursor a
-request names - digits the record holds, or the 400. Then the app in-process as the reader of
+request the automated click sends, the pages the replay and the history read, the row id and the cursor a
+request names - digits the record holds, or the 400 - what GET /questions asks for, a page size, rows past the
+whole numbers a double holds told by the numbers they have, a number, a duration and a switch read by the one
+rule of both packs, a time read by their one reader and the white space around a text. Then the app in-process as
+the reader of
 the question record the main flow keeps: the intake waking the feed, the replay and the history pages and the stream
 over the host, the transcripts browsed, a decision forwarded to a fake reply endpoint under the app's bearer and the
 row re-read as the recorder left it, the two auth modes with the UI's configuration, the PostgreSQL reader's statements
@@ -150,8 +153,9 @@ def _case(section: str, name: str) -> dict[str, Any]:
 
 def test_the_vector_file_is_the_shared_contract() -> None:
     assert VECTORS["contract"] == "agent-question"
-    assert VECTORS["version"] == 4
-    for section in ("intake_cases", "click_cases", "feed_cases", "row_id_cases", "cursor_cases"):
+    assert VECTORS["version"] == 6
+    for section in ("intake_cases", "click_cases", "feed_cases", "row_id_cases", "cursor_cases", "number_cases",
+                    "switch_cases", "list_cases", "page_size_cases", "exact_cases", "time_cases", "text_cases"):
         assert VECTORS[section], section
 
 
@@ -231,6 +235,164 @@ def test_cursor_cases(name: str) -> None:
         assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
 
 
+@pytest.mark.parametrize("name", _names("number_cases"))
+def test_number_cases(name: str) -> None:
+    """A value read as a whole number and as a duration: the one rule of both packs and of every extension."""
+    case = _case("number_cases", name)
+    assert aq.whole_number(case["value"]) == case["whole"]
+    assert aq.duration_ms(case["value"]) == case["duration_ms"]
+
+
+@pytest.mark.parametrize("name", _names("switch_cases"))
+def test_switch_cases(name: str) -> None:
+    """A switch: true or false, the default for no value and an empty one, and None - refused - for any other."""
+    case = _case("switch_cases", name)
+    on, off = (True, False) if case["switch"] == "default" else (case["switch"], case["switch"])
+    assert aq.switch_value(case["value"], True) is on
+    assert aq.switch_value(case["value"], False) is off
+
+
+@pytest.mark.parametrize("name", _names("list_cases"))
+def test_list_cases(name: str) -> None:
+    """What GET /questions asks for, from its parameters as the request wrote them."""
+    case = _case("list_cases", name)
+    if "paging" in case:
+        paging, cursor, limit = aq.list_query(case["query"])
+        asked = {"paging": paging, "cursor": None if cursor is None else str(cursor), "limit": limit}
+        assert asked == {k: case[k] for k in ("paging", "cursor", "limit")}
+    else:
+        with pytest.raises(aq.AppException) as refused:
+            aq.list_query(case["query"])
+        assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
+
+
+@pytest.mark.parametrize("name", _names("page_size_cases"))
+def test_page_size_cases(name: str) -> None:
+    case = _case("page_size_cases", name)
+    assert aq.page_size(case["limit"], case["default"], case["most"]) == case["size"]
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class _RecordingReader:
+    """A reader that keeps the instant the transcripts were asked for, and holds no conversation."""
+
+    name = "recording"
+
+    def __init__(self) -> None:
+        self.asked: list[str | None] = []
+
+    async def conversations(self, before: str | None, _limit: int, _correlation_id: str | None,
+                            _graph_id: str | None) -> list[dict[str, Any]]:
+        self.asked.append(before)
+        return []
+
+
+@pytest.mark.parametrize("name", _names("time_cases"))
+async def test_time_cases(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A time a caller supplies, by the one reader of both packs: the instant to the millisecond and the text
+    written back for it - which is what the transcripts' before hands the store - or no time at all, the 400."""
+    case = _case("time_cases", name)
+    moment = aq.parse_iso(case["text"])
+    reader = _RecordingReader()
+    monkeypatch.setattr(aq, "_reader", reader)
+    request = aq.AsyncHttpRequest().set_query_parameter("before", case["text"]).to_map()
+    if case["ms"] is None:
+        assert moment is None
+        assert aq._stamp(case["text"]) == case["text"], "a stamp the store gave as text is kept as it came"
+    else:
+        assert (moment - _EPOCH) // timedelta(milliseconds=1) == case["ms"]
+        assert aq._stamp(case["text"]) == case["stamp"]
+    if case["ms"] is None and case["text"]:
+        with pytest.raises(aq.AppException) as refused:
+            await aq.transcript_list({}, request)
+        assert (refused.value.status, refused.value.message) == (400, "before must be an ISO-8601 time")
+        assert reader.asked == []
+    else:
+        # the store is asked by the text written for the instant; an empty before is no cursor
+        reply = await aq.transcript_list({}, request)
+        assert reply.get_status() == 200
+        assert reader.asked == [case["stamp"]]
+
+
+@pytest.mark.parametrize("name", _names("text_cases"))
+def test_text_cases(name: str, configure: Callable[[dict[str, Any]], Any]) -> None:
+    """The white space around a text - the 24 characters of the number rule and no other - and what it decides:
+    a setting's text loses it, and a required text of nothing else is missing, in both packs alike."""
+    case = _case("text_cases", name)
+    assert configure({**BASE, aq.PAGE_TITLE: case["text"]}).page_title == case["trimmed"]
+    event = wait_event(summary=case["text"])
+    if case["blank"]:
+        with pytest.raises(aq.AppException) as refused:
+            aq.validate_event(event)
+        assert (refused.value.status, refused.value.message) == (400, "summary is required")
+    else:
+        assert aq.validate_event(event)["summary"] == case["text"]
+
+
+def test_the_white_space_of_a_number_and_of_a_text_is_the_same_24_characters() -> None:
+    """The white space around a number and the white space a blank text is made of are one set: no character of
+    the basic plane is the one and a character of a name, or the reverse."""
+    event = wait_event()
+
+    def blank(text: str) -> bool:
+        try:
+            aq.validate_event({**event, "summary": text})
+        except aq.AppException:
+            return True
+        return False
+
+    units = [chr(code) for code in range(0x10000)]
+    around_a_number = [ch for ch in units if aq.whole_number(f"{ch}5{ch}") == 5]
+    assert [ch for ch in units if blank(ch)] == around_a_number
+    assert len(around_a_number) == 24
+
+
+def _exact_rows(case: dict[str, Any]) -> list[Any]:
+    """The rows of an exact case as the database gives them - psycopg reads a BIGINT column as an int."""
+    return [
+        aq.row_from_record(_record(
+            id=int(s["id"]), seq=int(s["seq"]), kind=s["kind"], state=s["state"], correlation_id=f"case-{s['id']}",
+            ticket=None if s["kind"] == "advice" else f"t-{s['id']}", link=None))
+        for s in case["rows"]
+    ]  # fmt: skip
+
+
+def _shown(page: dict[str, Any]) -> dict[str, Any]:
+    """A page as a query of an exact case names it: every number as text."""
+    return {"ids": [str(r["id"]) for r in page["rows"]], "seqs": [str(r["seq"]) for r in page["rows"]],
+            "next": None if page["next"] is None else str(page["next"]), "more": page["more"]}
+
+
+async def test_exact_cases_page_rows_by_the_numbers_they_have() -> None:
+    for case in VECTORS["exact_cases"]:
+        rows = _exact_rows(case)
+        reader = aq.MemoryReader()
+        for row in rows:
+            reader.put(row)
+        for query in case["queries"]:
+            if "before" in query:
+                before = None if query["before"] is None else int(query["before"])
+                page = aq.page_before(rows, before, query["limit"])
+                read = await reader.before(before, query["limit"])
+            else:
+                page = aq.page_since(rows, int(query["since"]), query["limit"])
+                read = await reader.since(int(query["since"]), query["limit"])
+            assert _shown(page) == {k: query[k] for k in ("ids", "seqs", "next", "more")}, (case["name"], query)
+            assert [str(r.id) for r in read] == query["ids"], (case["name"], query)
+        assert str(await reader.latest()) == case["latest"]
+
+
+def test_a_whole_float_is_the_whole_number_the_intake_answers_with() -> None:
+    """A turn written as a float with a whole value - all the Node.js twin sees of it - or in ASCII digits is the
+    whole number in the event the intake hands on, so both packs answer the same."""
+    assert type(aq.validate_event(wait_event(turn=2.0))["turn"]) is int
+    assert type(aq.validate_event(wait_event(turn=" 2 "))["turn"]) is int
+    assert json.dumps(aq.validate_event(advice_event(turn=3.0))["turn"]) == "3"
+    assert "turn" not in aq.validate_event({k: v for k, v in advice_event().items() if k != "turn"})
+
+
 # --- configuration and the fresh reader ------------------------------------------------------------
 
 
@@ -270,6 +432,43 @@ BASE: dict[str, Any] = {aq.STORE: "memory", aq.AUTH: "none", aq.REPLY_TOKEN: "",
         ({aq.AUTH: "oauth2"}, "set question.auth.oauth2.issuer or question.auth.oauth2.jwks-url"),
         ({aq.POSTGRES_PREFIX + "port": "db"}, "question.store.postgres.port must be a port number"),
         ({aq.POLL: "0"}, "question.poll must be a duration"),
+        # a switch is true or false: any other value stops the boot instead of being read as on
+        ({aq.POSTGRES_PREFIX + "ssl": "off"}, "question.store.postgres.ssl must be true or false"),
+        ({aq.POSTGRES_PREFIX + "ssl": "no"}, "question.store.postgres.ssl must be true or false"),
+        ({aq.POSTGRES_PREFIX + "ssl": 0}, "question.store.postgres.ssl must be true or false"),
+        # a number is ASCII digits: the digits of another script, a sign and a number past 2**53 - 1 are refused
+        ({aq.POSTGRES_PREFIX + "port": "\u0665\u0664\u0663\u0662"},
+         "question.store.postgres.port must be a port number"),
+        ({aq.POSTGRES_PREFIX + "port": "+5432"}, "question.store.postgres.port must be a port number"),
+        ({aq.POSTGRES_PREFIX + "timeout.ms": "\uff15\uff10\uff10"},
+         "question.store.postgres.timeout.ms must be a whole number of milliseconds > 0"),
+        ({aq.POSTGRES_PREFIX + "timeout.ms": 9007199254740992},
+         "question.store.postgres.timeout.ms must be a whole number of milliseconds > 0"),
+        # a duration is such a number and, right after it, a unit
+        ({aq.POLL: "\u0663s"}, "question.poll must be a duration"),
+        ({aq.POLL: "1 s"}, "question.poll must be a duration"),
+        ({aq.REPLY_TIMEOUT: "1.5m"}, "question.reply.timeout must be a duration"),
+        ({aq.REPLY_TIMEOUT: "9007199254741s"}, "question.reply.timeout must be a duration"),
+        ({aq.POLL: "9" * 5000}, "question.poll must be a duration"),
+        # a setting that sets a timer takes no more than a timer holds in both packs: 2147483647 ms
+        ({aq.POLL: "2147483648ms"}, "question.poll must be a duration"),
+        ({aq.POLL: "25d"}, "question.poll must be a duration"),
+        ({aq.REPLY_TIMEOUT: 2147484}, "question.reply.timeout must be a duration"),
+        ({aq.POSTGRES_PREFIX + "timeout.ms": 2147483648},
+         "question.store.postgres.timeout.ms must be a whole number of milliseconds > 0"),
+        # the host's keep-alive interval is how often a quiet stream looks for its device: the key's own message
+        ({"event.stream.keep.alive": "30d"},
+         "event.stream.keep.alive must be a duration such as 30s, 2m or 500ms (seconds, ms, s, m, h, d), or 0 for none"),
+        ({"event.stream.keep.alive": "2147483648ms"},
+         "event.stream.keep.alive must be a duration such as 30s, 2m or 500ms (seconds, ms, s, m, h, d), or 0 for none"),
+        # a port is 1 to 65535
+        ({aq.POSTGRES_PREFIX + "port": 65536}, "question.store.postgres.port must be a port number"),
+        ({aq.POSTGRES_PREFIX + "port": "70000"}, "question.store.postgres.port must be a port number"),
+        ({aq.POSTGRES_PREFIX + "port": 0}, "question.store.postgres.port must be a port number"),
+        # a setting's text is trimmed by the white space of the number rule: any other character is part of it
+        ({aq.STORE: "\u0085memory"}, "question.store must be memory or postgres"),
+        ({aq.STORE: "memory\ufeff"}, "question.store must be memory or postgres"),
+        ({aq.AUTH: "\u001fnone"}, "question.auth must be one of none, oauth2"),
     ],
 )
 def test_the_boot_fails_by_name(configure: Callable[[dict[str, Any]], Any], values: dict[str, Any], names: str) -> None:
@@ -293,6 +492,73 @@ def test_the_postgres_settings_follow_the_audit_store(configure: Callable[[dict[
     assert settings.poll_ms == 250
     assert settings.reply_timeout_ms == 10_000
     assert settings.oauth2_scopes == "openid profile email"
+
+
+def test_settings_read_a_number_a_duration_and_a_switch_by_the_one_rule(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """The text a ${NAME:default} reference resolves to and the value a YAML file holds are read alike: a switch in
+    any letter case, a whole number or a duration with white space around it, a float with a whole value."""
+    settings = configure({
+        **BASE, aq.POSTGRES_PREFIX + "ssl": "FALSE", aq.POSTGRES_PREFIX + "port": " 6543\n",
+        aq.POSTGRES_PREFIX + "timeout.ms": 2500.0, aq.POLL: " 007s ", aq.REPLY_TIMEOUT: 3.0,
+    })  # fmt: skip
+    assert settings.postgres["sslmode"] == "disable"
+    assert settings.postgres["port"] == 6543
+    assert type(settings.postgres["port"]) is int
+    assert settings.postgres["options"] == "-c statement_timeout=2500"
+    assert settings.poll_ms == 7000
+    assert settings.reply_timeout_ms == 3000
+    on = configure({aq.POSTGRES_PREFIX + "ssl": "True"})
+    assert on.postgres["sslmode"] == "require"
+    default = configure({aq.POSTGRES_PREFIX + "ssl": ""})
+    assert default.postgres["sslmode"] == "require", "an empty value is the default"
+
+
+def test_a_setting_that_sets_a_timer_takes_the_longest_wait_a_timer_holds(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """2147483647 ms is the longest delay the Node.js twin's timers hold, so it is the most such a setting takes in
+    both packs - in any unit - the host's keep-alive among them; and a port is at most 65535."""
+    settings = configure({
+        **BASE, aq.POLL: "2147483647ms", aq.REPLY_TIMEOUT: "24d", aq.POSTGRES_PREFIX + "timeout.ms": "2147483647",
+        aq.POSTGRES_PREFIX + "port": 65535, "event.stream.keep.alive": "2147483s",
+    })  # fmt: skip
+    assert settings.poll_ms == 2_147_483_647
+    assert settings.reply_timeout_ms == 2_073_600_000
+    assert settings.postgres["options"] == "-c statement_timeout=2147483647"
+    assert settings.postgres["port"] == 65535
+    assert configure({aq.POSTGRES_PREFIX + "port": "1"}).postgres["port"] == 1
+    # a keep-alive that is no duration is the host's to refuse, by the same message, when it starts
+    assert configure({"event.stream.keep.alive": "soon"}).poll_ms == 2_147_483_647
+
+
+def test_a_quiet_stream_looks_for_its_device_at_the_keep_alive_a_timer_holds() -> None:
+    """At the host's keep-alive interval; every 30 seconds when the host sends none, and when the interval is
+    longer than a timer holds - where the Node.js twin's timer would fire at once, over and over."""
+    assert aq.look_seconds(1000) == 1.0
+    assert aq.look_seconds(500) == 0.5
+    assert aq.look_seconds(2_147_483_647) == 2147483.647
+    assert aq.look_seconds(0) == 30.0
+    assert aq.look_seconds(2_147_483_648) == 30.0
+    assert aq.look_seconds(2_592_000_000) == 30.0
+
+
+def test_a_setting_s_text_is_trimmed_by_the_white_space_of_the_number_rule(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """A setting's text loses the 24 characters around it and no other, so both packs read the same value from one
+    file: a byte order mark, a next-line character or a separator - white space to one runtime's own trim only - is
+    part of it."""
+    settings = configure({
+        **BASE, aq.STORE: "\u00a0memory\u3000", aq.AUTH: "\u2028none\t", aq.PAGE_TITLE: "\u2003Questions\u205f",
+        aq.REPLY_TOKEN: "\ufefftoken\u0085", aq.OAUTH2_AUDIENCE: "\u001caudience\u001f",
+    })  # fmt: skip
+    assert settings.store == "memory"
+    assert settings.auth == "none"
+    assert settings.page_title == "Questions"
+    assert settings.reply_token == "\ufefftoken\u0085"
+    assert settings.oauth2_audience == "\u001caudience\u001f"
 
 
 # --- the intake and the feed ----------------------------------------------------------------------
@@ -456,6 +722,90 @@ async def test_the_replay_and_the_history_page_the_record(configure: Callable[[d
     assert oldest["more"] is False
     assert (await get_json(f"{host}/questions?since=x"))[0] == 400
     assert (await get_json(f"{host}/questions?before=x"))[0] == 400
+
+
+async def test_the_list_reads_its_numbers_by_the_rule(configure: Callable[[dict[str, Any]], Any], host: str) -> None:
+    """since and before are numbers of the record, limit is a whole number: ASCII digits, or the 400 - the same
+    request gets the same answer from both packs."""
+    configure(BASE)
+    seven_rows()
+    refusal = "since, before and limit must be whole numbers"
+    # another script's three, a sign, a fraction, a space, one past the largest number the record holds
+    for query in ("since=%D9%A3", "before=%D9%A3", "since=%2B3", "since=3.0", "since=%203", "before=3%20",
+                  f"since={2**63}", f"before={2**63}", "limit=%D9%A3", "limit=%2B3", "limit=3.0", "limit=1%200",
+                  f"limit={2**53}", "before=&limit=x"):
+        status, body = await get_json(f"{host}/questions?{query}")
+        assert status == 400, query
+        assert body["message"] == refusal, query
+    status, page = await get_json(f"{host}/questions?since=003&limit=%202%20")
+    assert status == 200
+    assert [r["id"] for r in page["rows"]] == [4, 3], "leading zeros are digits; white space around a limit is ignored"
+    assert page["since"] == 3
+    status, page = await get_json(f"{host}/questions?before={2**63 - 1}&limit={2**53 - 1}")
+    assert status == 200
+    assert len(page["rows"]) == 7, "the largest cursor and the largest limit: every row, a page of the most it takes"
+    reader = aq.reader()
+    reader.put_conversation(conversation(CONVERSATION_A, "2026-11-19T09:00:00.000Z"), [turn(1)])
+    reader.put_conversation(conversation(CONVERSATION_B, "2026-11-19T10:00:00.000Z"), [turn(1)])
+    for query in ("limit=%D9%A1", "limit=%2B1", "limit=1.0", f"limit={2**53}"):
+        status, body = await get_json(f"{host}/transcripts?{query}")
+        assert status == 400, query
+        assert body["message"] == "limit must be a whole number", query
+    status, listed = await get_json(f"{host}/transcripts?limit=%2001%20")
+    assert status == 200
+    assert [c["conversation"] for c in listed["conversations"]] == [CONVERSATION_B]
+
+
+async def test_a_row_past_the_whole_numbers_a_double_holds_is_sent_with_every_digit(
+    configure: Callable[[dict[str, Any]], Any], host: str
+) -> None:
+    """The record's id and seq are BIGINT columns: a page, a stream's event and a refusal tell a row by the
+    numbers it has - the Node.js twin's own numbers would round them, lose a row whose id rounds to another's and
+    put the page in another order."""
+    configure(BASE)
+    case = VECTORS["exact_cases"][0]
+    for row in _exact_rows(case):
+        aq.reader().put(row)
+    async with aiohttp.ClientSession() as http:
+        for query in case["queries"]:
+            asked = f"before={query['before'] or ''}" if "before" in query else f"since={query['since']}"
+            async with http.get(f"{host}/questions?{asked}&limit={query['limit']}") as response:
+                assert response.status == 200, asked
+                page = json.loads(await response.text())  # Python reads every digit of a JSON number
+            assert _shown(page) == {k: query[k] for k in ("ids", "seqs", "next", "more")}, asked
+        async with http.get(f"{host}/questions/events", headers={"last-event-id": "9223372036854775806"}) as response:
+            first = (await asyncio.wait_for(response.content.readline(), 5)).decode()
+            second = (await asyncio.wait_for(response.content.readline(), 5)).decode()
+        assert first == "event: question\n"
+        sent = json.loads(second[len("data: "):])
+        assert (str(sent["id"]), str(sent["seq"])) == ("9007199254740994", "9223372036854775807")
+        body = {"decisions": [{"id": "toolu_01A", "approved": True}]}
+        async with http.post(f"{host}/questions/9007199254740992/decide", json=body) as response:
+            assert response.status == 409
+            assert (await response.json())["message"] == "row 9007199254740992 is an advice - nothing to decide"
+        async with http.post(f"{host}/questions/9007199254740995/decide", json=body) as response:
+            assert response.status == 404
+            assert (await response.json())["message"] == "row 9007199254740995 is not in the record"
+
+
+async def test_health_tells_a_cursor_past_the_whole_numbers_a_double_holds_in_its_digits(
+    configure: Callable[[dict[str, Any]], Any]
+) -> None:
+    """The health reply is rendered by the host, and the Node.js twin's renders no number past 2**53 - 1: the
+    feed's cursor is a number up to there and its digits, as text, beyond - the same reply from both packs."""
+    configure(BASE)
+    put(advice_event(), 1, 2**53 - 1)
+    await aq._feed.poll_once()
+    info = await aq.question_health({"type": "info"}, None)
+    assert info["feed"] == 9007199254740991
+    assert type(info["feed"]) is int
+    for row in _exact_rows(VECTORS["exact_cases"][0]):
+        aq.reader().put(row)
+    await aq._feed.poll_once()
+    info = await aq.question_health({"type": "info"}, None)
+    assert info["feed"] == "9223372036854775807"
+    assert info["rows"] == {"advice": 2, "open": 2, "answered": 1, "expired": 1}
+    assert json.loads(json.dumps(info))["feed"] == "9223372036854775807", "the host's renderer takes the map"
 
 
 async def test_the_stream_replays_then_follows_the_feed_with_keep_alives(
@@ -631,6 +981,27 @@ async def test_a_decision_is_forwarded_and_the_row_is_re_read_as_the_recorder_le
     aq._wakeups.unsubscribe(queue)
 
 
+async def test_a_whole_number_past_a_double_in_a_decision_and_in_a_row_is_sent_with_every_digit(
+    configure: Callable[[dict[str, Any]], Any], reply_endpoint: tuple[FakeReply, str]
+) -> None:
+    """The click forwards the decisions and answers with the row: a whole number past 9007199254740991 goes to the
+    reply endpoint and to the invoker with every digit - the Node.js twin's own JSON refused such a number."""
+    fake, base = reply_endpoint
+    configure({**BASE, aq.REPLY_TOKEN: "channel-app-bearer"})
+    calls = [{"id": "toolu_01A", "name": "transfer_units", "route": "demo.units.transfer", "wait": True,
+              "input": {"units": 2**60 + 1}}]
+    row = put(wait_event(base=base, calls=calls), 1, 1)
+    request = (aq.AsyncHttpRequest().set_method("POST").set_url(f"/questions/{row.id}/decide")
+               .set_path_parameter("id", str(row.id)).set_body({"decisions": [{"id": "toolu_01A", "answer": 2**53 + 1}]}))
+    try:
+        answered = await aq.question_decide({}, request.to_map())
+    finally:
+        await aq.shutdown()
+    assert answered.get_status() == 200
+    assert fake.posts[-1]["body"]["decisions"] == [{"id": "toolu_01A", "answer": 9007199254740993}]
+    assert '"units": 1152921504606846977' in answered.body
+
+
 async def test_the_transcripts_are_browsed_from_the_audit_store(
     configure: Callable[[dict[str, Any]], Any], host: str
 ) -> None:
@@ -663,6 +1034,16 @@ async def test_the_transcripts_are_browsed_from_the_audit_store(
     assert (await get_json(f"{host}/transcripts/{'f' * 32}"))[0] == 404
     assert (await get_json(f"{host}/transcripts/not-a-conversation"))[0] == 400
     assert (await get_json(f"{host}/transcripts?before=yesterday"))[0] == 400
+    # before is a time by the one reader of both packs: at an offset it is the same instant - the plus sign of an
+    # offset is %2B in a URL, where a bare + is a space - and a time without an offset is none
+    status, at_an_offset = await get_json(f"{host}/transcripts?before=2026-11-19T12:00:00%2B01:00&limit=1")
+    assert status == 200
+    assert [c["conversation"] for c in at_an_offset["conversations"]] == [CONVERSATION_B]
+    for text in ("2026-11-19T12:00:00+01:00", "2026-11-19T11:00:00", "2026-11-19T11:00:00z", "2026-11-19%2011:00:00Z",
+                 "2026-11-19T11Z", "20261119T110000Z"):
+        status, refused = await get_json(f"{host}/transcripts?before={text}")
+        assert status == 400, text
+        assert refused["message"] == "before must be an ISO-8601 time", text
     assert (await get_json(f"{host}/transcripts?limit=x"))[0] == 400
 
 
@@ -697,6 +1078,12 @@ async def test_the_oauth2_mode_guards_every_read_and_the_click(
         async with http.get(f"{host}/questions?since=0", headers=bearer) as response:
             assert response.status == 200
             assert [r["id"] for r in (await response.json())["rows"]] == [1]
+        # the token loses the white space of the number rule around it and no other: a next-line character is part
+        # of it in both packs, where this runtime's own trim took it off and let the token pass
+        async with http.get(f"{host}/questions?since=0", headers={"authorization": f"Bearer {token}\u00a0"}) as response:
+            assert response.status == 200
+        async with http.get(f"{host}/questions?since=0", headers={"authorization": f"Bearer {token}\u0085"}) as response:
+            assert response.status == 401
         async with http.get(f"{host}/transcripts", headers=bearer) as response:
             assert response.status == 200
         async with http.post(f"{host}/questions/{row.id}/decide", json={"decisions": decisions, "decided_by": "spoof"},

@@ -146,7 +146,35 @@ AUDIT_INSTANCES = "ask.audit.instances"
 AUDIT_TIMEOUT = "ask.audit.timeout"
 
 MISSING_POSTGRES = "ask.audit is postgres but psycopg is not installed - pip install 'mercury-composable[postgres]'"
-DURATION = re.compile(r"^(\d+)\s*(ms|s|m|h|d)?$")
+# how a number is read, the same in both packs and in every extension: the largest whole number both
+# packs hold exactly (2**53 - 1) - above it the Node.js twin's numbers round, and the twins would read
+# two different numbers from one message
+MAX_WHOLE = 9007199254740991
+# the longest wait both packs' timers hold, in milliseconds (2**31 - 1, about 24.8 days): the Node.js
+# twin's timers keep a delay in 32 bits with a sign and fire at once on a longer one, so a setting
+# that sets a timer takes no more, here as there
+MAX_TIMER_MS = 2147483647
+# the highest port a connection can name
+MAX_PORT = 65535
+# the largest turn the question record holds: its turn column is a 32-bit INTEGER (schema/postgres.sql)
+MAX_TURN = 2147483647
+# the white space ignored around a number and a duration: the characters Python's str.strip() and
+# JavaScript's trim() both take for white space, so neither pack accepts a character the other refuses
+_SPACE = r"[\t-\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+# the same 24 characters as a text, to take off the ends of a text: a required text is blank and a
+# setting's text is trimmed by these and no other. Each runtime's own trim takes a few more - this
+# one's U+001C to U+001F and U+0085, the Node.js twin's U+FEFF - which here are characters of a name
+_SPACES = "\t\n\x0b\x0c\r \xa0\u1680" + "".join(map(chr, range(0x2000, 0x200B))) + "\u2028\u2029\u202f\u205f\u3000"
+# the digits 0 to 9 and no other, by flag: Python's own \d takes the digits of every script
+WHOLE = re.compile(rf"^{_SPACE}*(\d+){_SPACE}*$", re.ASCII)
+DURATION = re.compile(rf"^{_SPACE}*(\d+)(ms|s|m|h|d)?{_SPACE}*$", re.ASCII)
+# a time as both packs read one: a date, an upper-case T, a time to the minute or to the second - the
+# second with a fraction of one to nine digits at most - and Z or an offset in hours and minutes
+ISO_TIME = re.compile(
+    r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,9}))?)?(?:Z|([+-])(\d\d):(\d\d))", re.ASCII
+)
+# where the whole seconds of an expiry are counted from
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 # the base64url alphabet without padding - a ticket part outside it is malformed, never decoded leniently
 BASE64URL = re.compile(r"^[A-Za-z0-9_-]+$")
 UNIT_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000}
@@ -180,34 +208,122 @@ class ReplyError(Exception):
 # --- durations and times ----------------------------------------------------------------------
 
 
+def _number_text(value: Any) -> str | None:
+    """What a number is read from: a string as written, or the digits of a JSON number with a
+    whole value - an integer, or a float, which the Node.js twin cannot tell from one. None for
+    anything else: a boolean, a fraction, a number beyond MAX_WHOLE."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or abs(value) > MAX_WHOLE:
+        return None
+    return str(value)
+
+
+def _digits(digits: str) -> int | None:
+    """The whole number a run of ASCII digits spells, or None above MAX_WHOLE - told by the count
+    of its digits first, so a run of any length is judged without being converted."""
+    significant = digits.lstrip("0")
+    if len(significant) > len(str(MAX_WHOLE)):
+        return None
+    number = int(significant or "0")
+    return number if number <= MAX_WHOLE else None
+
+
+def whole_number(value: Any) -> int | None:
+    """The whole number a value spells - a JSON number with a whole value, or ASCII digits with
+    white space around them at most - up to MAX_WHOLE; None when it spells none: a sign, an
+    underscore, a point or an exponent in text, a digit of another script."""
+    text = _number_text(value)
+    match = WHOLE.fullmatch(text) if text is not None else None
+    return _digits(match.group(1)) if match else None
+
+
 def duration_ms(value: Any) -> int | None:
     """Milliseconds from a whole number of seconds or a duration such as 500ms, 30m, 12h or
-    2d; None when the value is neither."""
+    2d - such a number and, right after it, one of ms, s, m, h, d - up to MAX_WHOLE
+    milliseconds; None when the value is neither."""
+    text = _number_text(value)
+    match = DURATION.fullmatch(text) if text is not None else None
+    count = _digits(match.group(1)) if match else None
+    if match is None or count is None:
+        return None
+    ms = count * UNIT_MS[match.group(2) or "s"]
+    return ms if ms <= MAX_WHOLE else None
+
+
+def switch_value(value: Any, default: bool) -> bool | None:
+    """What a switch is set to: the boolean, or the text true or false in any letter case; no
+    value and an empty one are the default. None for any other value - it is never read as off."""
+    if value is None or value == "":
+        return default
     if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value * 1000 if value >= 0 else None
-    if not isinstance(value, str):
-        return None
-    match = DURATION.fullmatch(value.strip())
-    if not match:
-        return None
-    unit = match.group(2) or "s"
-    return int(match.group(1)) * UNIT_MS[unit]
+        return value
+    lowered = value.lower() if isinstance(value, str) else ""
+    return lowered == "true" if lowered in ("true", "false") else None
+
+
+def _trimmed(text: str) -> str:
+    """A text without the white space around it - the 24 characters of the number rule, the same in
+    both packs, where str.strip() alone takes a few more. A blank text leaves nothing."""
+    return text.strip(_SPACES)
 
 
 def parse_iso(text: str) -> datetime | None:
-    """An ISO-8601 time with an offset or ``Z``, as a UTC datetime; None when it is not one."""
-    candidate = text.strip()
-    if candidate.endswith(("Z", "z")):
-        candidate = candidate[:-1] + "+00:00"
-    try:
-        value = datetime.fromisoformat(candidate)
-    except ValueError:
+    """An ISO-8601 time with an offset or ``Z``, as a UTC datetime; None when it is not one. One
+    reader in both packs: a date ``YYYY-MM-DD``, an upper-case ``T``, a time ``HH:MM`` or
+    ``HH:MM:SS`` - the second with a fraction of one to nine digits at most - then ``Z`` or
+    ``+HH:MM`` / ``-HH:MM``, and nothing before or after it; a date the calendar has, in the years
+    0001 to 9999 as written and in UTC. The instant is read to the millisecond: a longer fraction
+    is cut, never rounded."""
+    match = ISO_TIME.fullmatch(text)
+    if match is None:
         return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=UTC)
-    return value.astimezone(UTC)
+    year, month, day, hour, minute = (int(part) for part in match.group(1, 2, 3, 4, 5))
+    second, fraction, sign = match.group(6, 7, 8)
+    offset_hours, offset_minutes = (int(part or 0) for part in match.group(9, 10))
+    if offset_hours > 23 or offset_minutes > 59:
+        return None
+    offset = timedelta(hours=offset_hours, minutes=offset_minutes)
+    millisecond = int((fraction or "").ljust(3, "0")[:3])
+    try:
+        # datetime refuses a date the calendar does not have and a time the clock does not
+        written = datetime(year, month, day, hour, minute, int(second or 0), millisecond * 1000, tzinfo=UTC)
+        return written + offset if sign == "-" else written - offset
+    # a ValueError is the date or the time; an OverflowError the instant, outside the years in UTC
+    except (ValueError, OverflowError):
+        return None
+
+
+def _utc_stamp(moment: datetime) -> str:
+    """The text both packs write for an instant: UTC, to the millisecond, the year in four digits -
+    spelled out here, since strftime leaves a year before 1000 unpadded on some platforms."""
+    utc = (moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)).astimezone(UTC)
+    return (
+        f"{utc.year:04d}-{utc.month:02d}-{utc.day:02d}T{utc.hour:02d}:{utc.minute:02d}:{utc.second:02d}"
+        f".{utc.microsecond // 1000:03d}Z"
+    )
+
+
+def _earlier(left: str, right: str) -> bool:
+    """True when a time is before another: by their instants, as the reference store compares two
+    stamps - so a time written at an offset or to the minute is in its place - and by their texts
+    when one of them is no time."""
+    first, second = parse_iso(left), parse_iso(right)
+    if first is None or second is None:
+        return left < right
+    return first < second
+
+
+def _expiry_of(requested_at: str, ttl_ms: int) -> datetime | None:
+    """When a wait expires - ``requested_at`` plus its ``ttl`` - or None when that is not before
+    the year 10000: a time neither pack can write."""
+    requested = parse_iso(requested_at) or datetime.now(UTC)
+    try:
+        return requested + timedelta(milliseconds=ttl_ms)
+    except OverflowError:
+        return None
 
 
 # --- configuration ----------------------------------------------------------------------------
@@ -241,16 +357,16 @@ class Settings:
 def _text(config: AppConfig, key: str, default: str = "") -> str:
     """A text setting; an unset key (or one cleared to None) takes the default."""
     value = config.get(key)
-    return default if value is None else str(value).strip()
+    return default if value is None else _trimmed(str(value))
 
 
 def _flag(config: AppConfig, key: str, default: bool) -> bool:
-    value = config.get(key)
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    return str(value).strip().lower() in ("true", "yes", "on", "1")
+    """A switch of the configuration, or an AskError naming the key: a value that is neither true
+    nor false stops the boot instead of leaving the switch off."""
+    switch = switch_value(config.get(key), default)
+    if switch is None:
+        raise AskError(f"{key} must be true or false")
+    return switch
 
 
 def _names(value: Any) -> list[str]:
@@ -258,7 +374,7 @@ def _names(value: Any) -> list[str]:
     if value is None:
         return []
     items = value if isinstance(value, list) else str(value).split(",")
-    return [str(item).strip() for item in items if str(item).strip()]
+    return [name for name in (_trimmed(str(item)) for item in items) if name]
 
 
 def _pairs(value: Any, key_name: str, value_name: str, setting: str) -> dict[str, str]:
@@ -271,45 +387,49 @@ def _pairs(value: Any, key_name: str, value_name: str, setting: str) -> dict[str
         for item in value:
             if not isinstance(item, Mapping) or not item.get(key_name) or not item.get(value_name):
                 raise AskError(f"{setting} entries need {key_name} and {value_name}")
-            result[str(item[key_name]).strip()] = str(item[value_name]).strip()
+            result[_trimmed(str(item[key_name]))] = _trimmed(str(item[value_name]))
         return result
     for part in str(value).split(","):
-        if not part.strip():
+        if not _trimmed(part):
             continue
-        key, sep, target = part.partition("=")
-        if not sep or not key.strip() or not target.strip():
+        key, sep, target = (_trimmed(piece) for piece in part.partition("="))
+        if not sep or not key or not target:
             raise AskError(f"{setting} takes {key_name}={value_name} pairs")
-        result[key.strip()] = target.strip()
+        result[key] = target
     return result
 
 
 def _timeout(config: AppConfig, key: str, default: str) -> int:
+    """A setting that sets a timer: a duration of more than nothing and of no more than a timer
+    holds in both packs."""
     value = config.get(key)
     ms = duration_ms(default if value is None else value)
-    if ms is None or ms <= 0:
+    if ms is None or ms <= 0 or ms > MAX_TIMER_MS:
         raise AskError(f"{key} must be {DURATION_RULE} > 0")
     return ms
 
 
-def _whole(config: AppConfig, key: str, default: int, minimum: int) -> int:
-    """A whole number >= ``minimum`` (a count of instances, a number of milliseconds)."""
+def _whole(config: AppConfig, key: str, default: int, minimum: int, maximum: int = MAX_WHOLE) -> int:
+    """A whole number >= ``minimum`` (a count of instances, a number of milliseconds) and, for a
+    key that sets a timer, of no more than a timer holds."""
     value = config.get(key)
-    text = str(default if value is None else value).strip()
-    if not text.isdigit() or int(text) < minimum:
+    number = whole_number(default if value is None else value)
+    if number is None or number < minimum or number > maximum:
         raise AskError(f"{key} must be a whole number >= {minimum}")
-    return int(text)
+    return number
 
 
 def _audit_postgres(config: AppConfig, timeout_ms: int) -> dict[str, Any]:
     """The connection keys of the question record's PostgreSQL store - the transcript audit
     store's keys under the ``ask.audit.postgres.`` prefix; the password a reference, never logged."""
-    port_text = _text(config, AUDIT_POSTGRES_PREFIX + "port", "5432")
-    if not port_text.isdigit() or int(port_text) <= 0:
+    port_value = config.get(AUDIT_POSTGRES_PREFIX + "port")
+    port = whole_number(5432 if port_value is None else port_value)
+    if port is None or not 1 <= port <= MAX_PORT:
         raise AskError(f"{AUDIT_POSTGRES_PREFIX}port must be a port number")
-    ssl = _text(config, AUDIT_POSTGRES_PREFIX + "ssl", "true").lower() != "false"
+    ssl = _flag(config, AUDIT_POSTGRES_PREFIX + "ssl", True)
     settings: dict[str, Any] = {
         "host": _text(config, AUDIT_POSTGRES_PREFIX + "host", "127.0.0.1"),
-        "port": int(port_text),
+        "port": port,
         "dbname": _text(config, AUDIT_POSTGRES_PREFIX + "database", "mercury"),
         "user": _text(config, AUDIT_POSTGRES_PREFIX + "username") or None,
         "password": _text(config, AUDIT_POSTGRES_PREFIX + "password") or None,
@@ -347,7 +467,7 @@ def load_settings(config: AppConfig) -> Settings:
     reply_url = _text(config, REPLY_URL).rstrip("/")
     auth = _text(config, REPLY_AUTH, "none").lower()
     audit = _text(config, AUDIT, "memory").lower()
-    postgres_timeout_ms = _whole(config, AUDIT_POSTGRES_PREFIX + "timeout.ms", 5000, 1)
+    postgres_timeout_ms = _whole(config, AUDIT_POSTGRES_PREFIX + "timeout.ms", 5000, 1, MAX_TIMER_MS)
     settings = Settings(
         enabled=enabled,
         channels=tuple(_names(config.get(CHANNELS))),
@@ -435,6 +555,18 @@ def canonical_json(value: Any) -> str:
     return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
 
 
+def _carried(text: Any) -> bool:
+    """True for text a ticket's payload can carry: not empty, and every character one UTF-8 can
+    write - a lone surrogate is half of a character, and the canonical form keeps Unicode as it is."""
+    if not isinstance(text, str) or not text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _mac(payload: bytes, key: bytes) -> bytes:
     return hmac.new(key, payload, hashlib.sha256).digest()
 
@@ -450,22 +582,41 @@ def issue_ticket(payload: Mapping[str, Any], key: bytes) -> str:
     return f"{TICKET_VERSION}.{_b64u(encoded)}.{_b64u(_mac(encoded, key))}"
 
 
+def _whole_json(value: Any) -> bool:
+    """True for a JSON integer both packs hold exactly - never a boolean, a float or text."""
+    return isinstance(value, int) and not isinstance(value, bool) and abs(value) <= MAX_WHOLE
+
+
 def _payload_is_valid(payload: Any) -> bool:
+    """A wait's payload: the five fields and no other - a graph id and a correlation id a ticket
+    can carry, a turn from 0, a wait's kind and an expiry, the numbers integers both packs hold."""
     if not isinstance(payload, dict) or set(payload) != {"g", "c", "t", "k", "e"}:
         return False
     graph_id, cid, turn, kind, expiry = (payload[k] for k in ("g", "c", "t", "k", "e"))
     return (
-        isinstance(graph_id, str)
-        and bool(graph_id)
-        and isinstance(cid, str)
-        and bool(cid)
-        and isinstance(turn, int)
-        and not isinstance(turn, bool)
+        _carried(graph_id)
+        and _carried(cid)
+        and _whole_json(turn)
         and turn >= 0
         and kind in WAIT_KINDS
-        and isinstance(expiry, int)
-        and not isinstance(expiry, bool)
+        and _whole_json(expiry)
     )
+
+
+def _payload_of(payload_bytes: bytes) -> dict[str, Any] | None:
+    """The payload a signed part spells, or None when it spells none: the bytes are the canonical
+    JSON of a wait's payload and nothing else - a payload has one spelling, as the ticket's parts
+    have, so a float for a whole number, a key twice, a space, an escape the canonical form does
+    not write or bytes that are not UTF-8 are refused whoever signed them."""
+    try:
+        payload = json.loads(payload_bytes.decode("utf-8"))
+    # the JSON decoder's own error and a UnicodeDecodeError are both ValueErrors; nesting too deep
+    # for the decoder is its RecursionError
+    except (ValueError, RecursionError):
+        return None
+    if not _payload_is_valid(payload):
+        return None
+    return payload if canonical_json(payload).encode("utf-8") == payload_bytes else None
 
 
 # what the invoker sees when a ticket's parts, their encoding or the payload cannot be read - the
@@ -478,7 +629,9 @@ def verify_ticket(ticket: str, keys: Sequence[bytes], now: float) -> dict[str, A
     malformed or of another version, 403 when no key signs it, 410 when it has expired. A ticket
     is well-formed when it has the three parts, its payload and its signature are canonical
     base64url without padding and the signature is as long as the MAC; one that is not is
-    malformed whatever it resembles, so a 403 is a well-formed ticket that no key signs."""
+    malformed whatever it resembles, so a 403 is a well-formed ticket that no key signs. The
+    payload under a valid signature is the canonical JSON of a wait's five fields or it is
+    malformed too."""
     parts = ticket.split(".")
     if len(parts) != 3 or not all(parts):
         raise TicketError(400, _TICKET_MALFORMED)
@@ -491,11 +644,8 @@ def verify_ticket(ticket: str, keys: Sequence[bytes], now: float) -> dict[str, A
         raise TicketError(400, _TICKET_MALFORMED)
     if not any(hmac.compare_digest(_mac(payload_bytes, key), mac) for key in keys):
         raise TicketError(403, "Ticket signature is invalid")
-    try:
-        payload = json.loads(payload_bytes.decode("utf-8"))
-    except ValueError as exc:  # the JSON decoder's own error and a UnicodeDecodeError are both ValueErrors
-        raise TicketError(400, _TICKET_MALFORMED) from exc
-    if not _payload_is_valid(payload):
+    payload = _payload_of(payload_bytes)
+    if payload is None:
         raise TicketError(400, _TICKET_MALFORMED)
     if payload["e"] < now:
         raise TicketError(410, "Ticket expired")
@@ -522,12 +672,14 @@ class Message:
 
 
 def _required_text(body: Mapping[str, Any], name: str) -> str:
+    """A text the message must carry: blank - nothing but the white space of the number rule - is
+    as good as missing, by the same characters in both packs."""
     value = body.get(name)
     if value is None:
         raise AppException(400, f"{name} is required")
     if not isinstance(value, str):
         raise AppException(400, f"{name} must be text")
-    if not value.strip():
+    if not _trimmed(value):
         raise AppException(400, f"{name} is required")
     return value
 
@@ -541,14 +693,47 @@ def _optional_text(body: Mapping[str, Any], name: str) -> str | None:
     return value
 
 
+def _ticket_text(body: Mapping[str, Any], name: str) -> str:
+    """A required text that names the wait in its ticket - the graph id, the correlation id - or
+    an AppException(400): a lone surrogate is half of a character, which no ticket can carry."""
+    value = _required_text(body, name)
+    if not _carried(value):
+        raise AppException(400, f"{name} must be text without a lone surrogate")
+    return value
+
+
 def _turn(value: Any, required: bool) -> int | None:
     if value is None:
         if required:
             raise AppException(400, "turn is required for an approval or a question")
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    turn = whole_number(value)
+    if turn is None or turn > MAX_TURN:  # a turn the record's column cannot hold is no turn
         raise AppException(400, "turn must be a whole number >= 0")
-    return value
+    return turn
+
+
+# a wait whose expiry - requested_at plus ttl - is a time neither pack can write
+_TTL_ENDS_TOO_LATE = "ttl must end before the year 10000"
+
+
+def _ttl_ms(body: Mapping[str, Any], requested_at: str) -> int:
+    """A wait's ttl in milliseconds - a duration of more than nothing, which ends before the year
+    10000 - or an AppException(400) naming the rule."""
+    if "ttl" not in body:
+        raise AppException(400, "ttl is required for an approval or a question")
+    ttl_ms = duration_ms(body["ttl"])
+    if ttl_ms is None or ttl_ms <= 0:
+        raise AppException(400, f"ttl must be {DURATION_RULE} > 0")
+    if _expiry_of(requested_at, ttl_ms) is None:
+        raise AppException(400, _TTL_ENDS_TOO_LATE)
+    return ttl_ms
+
+
+def _as_sent(ttl: Any) -> Any:
+    """A wait's ttl as the event carries it: as the message wrote it, but a float with a whole
+    value as that whole number - all the Node.js twin sees of one, so both packs send the same."""
+    return int(ttl) if isinstance(ttl, float) else ttl
 
 
 def validate_message(body: Any) -> Message:
@@ -559,9 +744,9 @@ def validate_message(body: Any) -> Message:
     kind = body.get("kind")
     if kind not in KINDS:
         raise AppException(400, "kind must be one of approval, question, advice")
-    graph_id = _required_text(body, "graph_id")
+    graph_id = _ticket_text(body, "graph_id")
     description = _required_text(body, "description")
-    correlation_id = _required_text(body, "correlation_id")
+    correlation_id = _ticket_text(body, "correlation_id")
     summary = _required_text(body, "summary")
     node = _optional_text(body, "node")
     requested_at_text = _optional_text(body, "requested_at")
@@ -594,11 +779,7 @@ def validate_message(body: Any) -> Message:
                    for call in calls)
     ):
         raise AppException(400, "calls must be a non-empty list of the waiting calls, each with an id")
-    if "ttl" not in body:
-        raise AppException(400, "ttl is required for an approval or a question")
-    ttl_ms = duration_ms(body["ttl"])
-    if ttl_ms is None or ttl_ms <= 0:
-        raise AppException(400, f"ttl must be {DURATION_RULE} > 0")
+    ttl_ms = _ttl_ms(body, requested_at)
     return Message(
         kind=kind,
         graph_id=graph_id,
@@ -609,7 +790,7 @@ def validate_message(body: Any) -> Message:
         node=node,
         turn=turn,
         calls=[dict(call) for call in calls],
-        ttl=body["ttl"],
+        ttl=_as_sent(body["ttl"]),
         ttl_ms=ttl_ms,
         details=None,
     )
@@ -621,7 +802,8 @@ def ticket_payload(message: Message, expires_at: datetime) -> dict[str, Any]:
         "c": message.correlation_id,
         "t": message.turn,
         "k": message.kind,
-        "e": int(expires_at.timestamp()),
+        # the expiry in whole seconds, the floor - before 1970 too, where int() would cut toward zero
+        "e": (expires_at - _EPOCH) // timedelta(seconds=1),
     }
 
 
@@ -647,10 +829,11 @@ def build_event(message: Message, key: bytes, reply_url: str) -> dict[str, Any]:
         event["ttl"] = message.ttl
     event["requested_at"] = message.requested_at
     if message.kind in WAIT_KINDS and message.ttl_ms is not None:
-        requested = parse_iso(message.requested_at) or datetime.now(UTC)
-        expires_at = requested + timedelta(milliseconds=message.ttl_ms)
+        expires_at = _expiry_of(message.requested_at, message.ttl_ms)
+        if expires_at is None:  # a message validate_message did not see
+            raise AppException(400, _TTL_ENDS_TOO_LATE)
         ticket = issue_ticket(ticket_payload(message, expires_at), key)
-        event["expires_at"] = iso_utc(expires_at)
+        event["expires_at"] = _utc_stamp(expires_at)
         event["ticket"] = ticket
         event["link"] = f"{reply_url.rstrip('/')}/ask/{ticket}"
     return event
@@ -893,7 +1076,7 @@ class MemoryQuestionStore:
         key = wait_key(event)
         existing = self._rows.get(self._keys[key]) if key is not None and key in self._keys else None
         if existing is not None:
-            if fields["requested_at"] < existing.requested_at:
+            if _earlier(fields["requested_at"], existing.requested_at):
                 return existing  # an older message landing late never overwrites a newer row
             row = replace(existing, seq=self._bump(), **fields)
         else:
@@ -923,7 +1106,7 @@ class MemoryQuestionStore:
         changed: list[Row] = []
         # no copy: a change replaces the value under the key being visited, and adds or removes none
         for row in self._rows.values():
-            if row.state == "open" and row.kind in WAIT_KINDS and row.expires_at and row.expires_at < now:
+            if row.state == "open" and row.kind in WAIT_KINDS and row.expires_at and _earlier(row.expires_at, now):
                 row = replace(row, seq=self._bump(), state="expired", updated_at=now)
                 self._rows[row.id] = row
                 changed.append(row)
@@ -990,9 +1173,9 @@ def _stamp(value: Any) -> str | None:
     if value is None:
         return None
     if isinstance(value, datetime):
-        return iso_utc(value)
+        return _utc_stamp(value)
     parsed = parse_iso(str(value))
-    return iso_utc(parsed) if parsed else str(value)
+    return _utc_stamp(parsed) if parsed else str(value)
 
 
 def _json(value: Any) -> Any:
@@ -1279,7 +1462,15 @@ class Identity:
 def _bearer(request: AsyncHttpRequest) -> str | None:
     value = request.header("authorization") or ""
     scheme, _, token = value.partition(" ")
-    return token.strip() if scheme.lower() == "bearer" and token.strip() else None
+    token = _trimmed(token)
+    return token if scheme.lower() == "bearer" and token else None
+
+
+def _same_secret(left: str, right: str) -> bool:
+    """Two secrets compared in constant time, as the bytes UTF-8 writes them - as the Node.js twin
+    compares them: hmac.compare_digest alone refuses text past ASCII, and a bearer is whatever a
+    request carries."""
+    return hmac.compare_digest(left.encode("utf-8", "surrogatepass"), right.encode("utf-8", "surrogatepass"))
 
 
 class OAuth2Verifier:
@@ -1372,7 +1563,7 @@ async def identify(
     access token (the page obtains one by Authorization Code with PKCE, a channel app's device
     through its own UI)."""
     bearer = _bearer(request)
-    if allow_app and settings.app_token and bearer and hmac.compare_digest(bearer, settings.app_token):
+    if allow_app and settings.app_token and bearer and _same_secret(bearer, settings.app_token):
         return Identity(decided_by or "channel", "app")
     if settings.auth == "none":
         return Identity(decided_by or "anonymous", "none")
@@ -1621,7 +1812,8 @@ async def _engine(request: EngineRequest, timeout_ms: int) -> tuple[int, dict[st
             request.url,
             json=request.body,
             headers=headers,
-            timeout=aiohttp.ClientTimeout(total=timeout_ms / 1000 + 1),
+            # a second more than the engine's own allowance, and never more than a timer holds
+            timeout=aiohttp.ClientTimeout(total=min(timeout_ms + 1000, MAX_TIMER_MS) / 1000),
         ) as response:
             text = await response.text()
             return map_outcome(response.status, text, None)

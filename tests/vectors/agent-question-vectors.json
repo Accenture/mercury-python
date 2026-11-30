@@ -1,7 +1,7 @@
 {
   "contract": "agent-question",
-  "version": 4,
-  "description": "The agent-question app's shared vectors (RFC-0014, build plan steps 3 and 10): the pure half of extensions/agent-question, run by mercury-python and mercury-nodejs against the same file. Version 3 (round 4): the app reads the question record the main flow keeps and writes nothing - the row a message becomes, the state an answer leaves and the record's transitions moved to the ask-person vectors (version 2). intake_cases pin the event the intake accepts (what it answers the main flow) or the exact 400 that refuses it. click_cases pin the request the automated click sends to the reply endpoint the link names. feed_cases pin the pages the replay and the history read over a fixed set of rows: since(seq, limit) - the rows whose sequence passed the cursor, oldest first, with the cursor to continue from - and before(seq, limit) - the rows before the cursor, newest first, with the cursor of the older page (every row when the cursor is null); more says a page was full. Version 4 (the numbers a request names): row_id_cases pin the row a decision names in /questions/{id}/decide, and cursor_cases where a device's stream starts - its Last-Event-ID, else its since parameter, else the beginning. Each is one to nineteen ASCII digits from start to end and no larger than 9223372036854775807, the largest number the record's BIGINT id and seq columns hold; anything else is the exact 400. The number read is given as text, since a JSON number past 2^53 is not exact in every reader.",
+  "version": 6,
+  "description": "The agent-question app's shared vectors (RFC-0014, build plan steps 3 and 10): the pure half of extensions/agent-question, run by mercury-python and mercury-nodejs against the same file. Version 3 (round 4): the app reads the question record the main flow keeps and writes nothing - the row a message becomes, the state an answer leaves and the record's transitions moved to the ask-person vectors (version 2). intake_cases pin the event the intake accepts (what it answers the main flow) or the exact 400 that refuses it. click_cases pin the request the automated click sends to the reply endpoint the link names. feed_cases pin the pages the replay and the history read over a fixed set of rows: since(seq, limit) - the rows whose sequence passed the cursor, oldest first, with the cursor to continue from - and before(seq, limit) - the rows before the cursor, newest first, with the cursor of the older page (every row when the cursor is null); more says a page was full. Version 4 (the numbers a request names): row_id_cases pin the row a decision names in /questions/{id}/decide, and cursor_cases where a device's stream starts - its Last-Event-ID, else its since parameter, else the beginning. Each is one to nineteen ASCII digits from start to end and no larger than 9223372036854775807, the largest number the record's BIGINT id and seq columns hold; anything else is the exact 400. The number read is given as text, since a JSON number past 2^53 is not exact in every reader. Version 5 (one rule for a number, a duration and a switch; a row told by the number it has). number_cases and switch_cases are the ask-person vectors' (version 4), read by this app's own readers: a whole number, a duration in milliseconds, a switch. intake_cases gain a turn in each spelling the rule reads - the answer carries the whole number - and in spellings it refuses. list_cases pin what GET /questions asks for, from its parameters as the request wrote them: whether it pages back (before is named, though empty), the cursor - since and before are numbers of the record, read as a row id is, digits from start to end - and the page size, a whole number held between 1 and 1000; or the exact 400. page_size_cases pin a page size against a default and a most, as the transcripts' limit is read. exact_cases pin rows whose id and sequence are past 9007199254740991, with every id, sequence and cursor given as text, since a JSON number that large is not exact in every reader: the rows as the database holds them and the queries as feed_cases have them; a page holds the rows by the numbers they have, in their order, with the cursor to continue from, and what a client is sent carries every digit. Version 6 (one reader of a time; a turn the record holds; blank by one rule). time_cases and text_cases are the ask-person vectors' (version 5), read by this app's own readers: a time a caller supplies - the transcripts' before, an event's requested_at and expires_at - as the instant in milliseconds from 1970-01-01T00:00:00Z and the text both packs write for it, or null where the text is no time; and the white space around a text, the 24 characters of the number rule. intake_cases gain a requested_at and an expires_at in the spellings the rule reads and in spellings it refuses, the exact 400; a turn up to 2147483647, the largest the record's INTEGER column holds, and the 400 past it (the largest turn of version 5 was 9007199254740991); required texts that are blank, and texts of characters that are not white space.",
   "intake_cases": [
     {
       "name": "an approval",
@@ -408,6 +408,1769 @@
       },
       "status": 400,
       "error": "details must be text"
+    },
+    {
+      "name": "a turn written as a float with a whole value is that turn",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2.0,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a turn written in ASCII digits is that turn",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "2",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a turn with white space around its digits",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "\t2 ",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a turn of zero",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 0,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 0
+      }
+    },
+    {
+      "name": "the largest turn",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2147483647,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2147483647
+      }
+    },
+    {
+      "name": "an advice's turn written in ASCII digits",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "3",
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "turn": 3
+      }
+    },
+    {
+      "name": "a turn one past the largest",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2147483648,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a negative turn",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": -1,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn with a fraction",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2.5,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn in Arabic-Indic digits",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "٢",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn with a plus sign",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "+2",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn with a point in text",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "2.0",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn of empty text",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "an advice's turn with a fraction",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 3.5,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a requested_at at an offset",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T10:12:04.118+01:00",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a requested_at to the minute",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a requested_at with a fraction of nine digits",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118999999Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "an expires_at at an offset",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T10:12:04.118+01:00",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "an expires_at in the last second of the year 9999",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "9999-12-31T23:59:59.999Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "an advice's requested_at at an offset",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T10:40:12.004+01:00"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "an advice with an expires_at that is no time: an advice has no expiry, and none is read",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z",
+        "expires_at": "never"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "a requested_at that is a word",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "yesterday",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at without an offset",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at with a lower-case z",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at with a space for the T",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19 09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at with white space around it",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": " 2026-11-19T09:12:04.118Z\n",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at on the 30th of February",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-02-30T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at to the hour",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at of empty text",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an advice's requested_at in the basic format",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "20261119T094012Z"
+      },
+      "status": 400,
+      "error": "requested_at must be an ISO-8601 time"
+    },
+    {
+      "name": "a requested_at that is a number is not text",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": 1795079524,
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "requested_at must be text"
+    },
+    {
+      "name": "an expires_at that is a word",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "tomorrow",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at without an offset",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at with a lower-case t",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21t09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at at hour 24",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T24:00:00Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at in the year 10000",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "10000-01-01T00:00:00.000Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at in the year 0000 at an offset that puts the instant in the year 0001",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "0000-12-31T23:30:00-01:00",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at as JavaScript writes the year 10000",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "+010000-01-01T00:00:00.000Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "calls that are empty are told before an expires_at that is no time",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "tomorrow",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "calls must be a non-empty list for an approval or a question"
+    },
+    {
+      "name": "an expires_at that is no time is told before a requested_at that is none",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "yesterday",
+        "expires_at": "tomorrow",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "an expires_at that is no time is told before details that are not text",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "tomorrow",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac",
+        "details": 5
+      },
+      "status": 400,
+      "error": "expires_at must be an ISO-8601 time"
+    },
+    {
+      "name": "details that are not text are told before a requested_at that is no time",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "yesterday",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac",
+        "details": 5
+      },
+      "status": 400,
+      "error": "details must be text"
+    },
+    {
+      "name": "graph_id of a no-break space",
+      "event": {
+        "kind": "approval",
+        "graph_id": " ",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "graph_id is required"
+    },
+    {
+      "name": "description of an ideographic space",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "　",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "description is required"
+    },
+    {
+      "name": "correlation_id of the line and the paragraph separator",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "  ",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "correlation_id is required"
+    },
+    {
+      "name": "summary of every white-space character",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "\t\n\u000b\f\r                  　",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "summary is required"
+    },
+    {
+      "name": "graph_id of a byte order mark, a character of a name",
+      "event": {
+        "kind": "approval",
+        "graph_id": "﻿",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "﻿",
+        "turn": 2
+      }
+    },
+    {
+      "name": "correlation_id of a next-line character, a character of a name",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "description of a file separator, a character of a name",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "\u001c",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "an advice's summary of a unit separator, a character of a name",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2,
+        "node": "decide",
+        "summary": "\u001f",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "turn": 2
+      }
+    },
+    {
+      "name": "the largest turn, in ASCII digits",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "2147483647",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "turn": 2147483647
+      }
+    },
+    {
+      "name": "an advice's turn, the largest",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2147483647,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z"
+      },
+      "accepted": {
+        "accepted": true,
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "turn": 2147483647
+      }
+    },
+    {
+      "name": "a turn one past the largest, in ASCII digits",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": "2147483648",
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn of 4294967296",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 4294967296,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn of the largest whole number",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 9007199254740991,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "a turn one past the largest whole number",
+      "event": {
+        "kind": "approval",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 9007199254740992,
+        "node": "assist",
+        "summary": "A refund waits for the supervisor's decision",
+        "calls": [
+          {
+            "id": "toolu_01A",
+            "name": "issue_refund",
+            "route": "demo.refund.issue",
+            "wait": true,
+            "input": {
+              "order_id": "ORD-1002",
+              "amount": 174.0,
+              "reason": "Shipment lost in transit"
+            }
+          }
+        ],
+        "ttl": "2d",
+        "requested_at": "2026-11-19T09:12:04.118Z",
+        "expires_at": "2026-11-21T09:12:04.118Z",
+        "ticket": "v1.payload.mac",
+        "link": "https://ask.example.test/ask/v1.payload.mac"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
+    },
+    {
+      "name": "an advice's turn one past the largest",
+      "event": {
+        "kind": "advice",
+        "graph_id": "order-assistant",
+        "description": "Customer-support assistant: a refund waits for a supervisor",
+        "correlation_id": "order-1002-case",
+        "turn": 2147483648,
+        "node": "decide",
+        "summary": "The supervisor's decision was received; the assistant continues",
+        "details": "The assistant runs the decided call and answers the customer",
+        "requested_at": "2026-11-19T09:40:12.004Z"
+      },
+      "status": 400,
+      "error": "turn must be a whole number >= 0"
     }
   ],
   "click_cases": [
@@ -1217,6 +2980,3368 @@
       "last_event_id": null,
       "since": "9223372036854775807",
       "cursor": "9223372036854775807"
+    }
+  ],
+  "number_cases": [
+    {
+      "name": "ASCII digits",
+      "value": "512",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "a single digit",
+      "value": "1",
+      "whole": 1,
+      "duration_ms": 1000
+    },
+    {
+      "name": "zero as text",
+      "value": "0",
+      "whole": 0,
+      "duration_ms": 0
+    },
+    {
+      "name": "leading zeros",
+      "value": "007",
+      "whole": 7,
+      "duration_ms": 7000
+    },
+    {
+      "name": "forty leading zeros",
+      "value": "00000000000000000000000000000000000000001",
+      "whole": 1,
+      "duration_ms": 1000
+    },
+    {
+      "name": "spaces around",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "a tab and a newline around",
+      "value": "\t512\n",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "no-break spaces around",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "an ideographic space before",
+      "value": "　512",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "a line separator before",
+      "value": " 512",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "a space inside",
+      "value": "5 12",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a byte order mark before",
+      "value": "﻿512",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a byte order mark after",
+      "value": "512﻿",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a next-line character after",
+      "value": "512",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a file separator before",
+      "value": "\u001c512",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a unit separator after",
+      "value": "512\u001f",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a zero-width space before",
+      "value": "​512",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "empty text",
+      "value": "",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "blank text",
+      "value": " ",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a plus sign",
+      "value": "+5",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a minus sign",
+      "value": "-5",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an underscore",
+      "value": "5_0",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a point in text",
+      "value": "5.0",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an exponent in text",
+      "value": "5e2",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "hexadecimal text",
+      "value": "0x10",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a word",
+      "value": "five",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an Arabic-Indic digit",
+      "value": "٣",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "Arabic-Indic digits",
+      "value": "٥١٢",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "ASCII then Arabic-Indic",
+      "value": "5٣",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "fullwidth digits",
+      "value": "５１２",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a Devanagari digit",
+      "value": "५",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a mathematical bold digit",
+      "value": "𝟓",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "superscript two",
+      "value": "²",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "ASCII then superscript",
+      "value": "5²",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "subscript two",
+      "value": "₂",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a circled digit",
+      "value": "①",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a vulgar fraction",
+      "value": "½",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a Roman numeral",
+      "value": "Ⅷ",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an ideographic number",
+      "value": "五",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the largest whole number as text",
+      "value": "9007199254740991",
+      "whole": 9007199254740991,
+      "duration_ms": null
+    },
+    {
+      "name": "one above the largest as text",
+      "value": "9007199254740992",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "twenty nines",
+      "value": "99999999999999999999",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "four hundred nines",
+      "value": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "five thousand nines",
+      "value": "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a number",
+      "value": 512,
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "zero",
+      "value": 0,
+      "whole": 0,
+      "duration_ms": 0
+    },
+    {
+      "name": "a negative number",
+      "value": -5,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the largest whole number",
+      "value": 9007199254740991,
+      "whole": 9007199254740991,
+      "duration_ms": null
+    },
+    {
+      "name": "one above the largest",
+      "value": 9007199254740992,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a number of twenty nines",
+      "value": 99999999999999999999,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a float with a whole value",
+      "value": 16000.0,
+      "whole": 16000,
+      "duration_ms": 16000000
+    },
+    {
+      "name": "float zero",
+      "value": 0.0,
+      "whole": 0,
+      "duration_ms": 0
+    },
+    {
+      "name": "negative zero",
+      "value": -0.0,
+      "whole": 0,
+      "duration_ms": 0
+    },
+    {
+      "name": "a negative float with a whole value",
+      "value": -1.0,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a float with a fraction",
+      "value": 2.5,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a float just above a whole value",
+      "value": 5.000000000000001,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the largest whole number as a float",
+      "value": 9007199254740991.0,
+      "whole": 9007199254740991,
+      "duration_ms": null
+    },
+    {
+      "name": "a float above the largest",
+      "value": 1e+16,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a huge float",
+      "value": 1e+300,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "true",
+      "value": true,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "false",
+      "value": false,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "null",
+      "value": null,
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a list",
+      "value": [
+        5
+      ],
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a map",
+      "value": {
+        "value": 5
+      },
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "minutes",
+      "value": "30m",
+      "whole": null,
+      "duration_ms": 1800000
+    },
+    {
+      "name": "hours",
+      "value": "12h",
+      "whole": null,
+      "duration_ms": 43200000
+    },
+    {
+      "name": "days",
+      "value": "2d",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "seconds",
+      "value": "45s",
+      "whole": null,
+      "duration_ms": 45000
+    },
+    {
+      "name": "zero days",
+      "value": "0d",
+      "whole": null,
+      "duration_ms": 0
+    },
+    {
+      "name": "spaces around a duration",
+      "value": " 2d ",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "a space before the unit",
+      "value": "2 d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an upper-case unit",
+      "value": "2D",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an unknown unit",
+      "value": "2w",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "two units",
+      "value": "1d12h",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a fraction of an hour",
+      "value": "1.5h",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a unit alone",
+      "value": "d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "Arabic-Indic hours",
+      "value": "٣h",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "fullwidth hours",
+      "value": "１２h",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a fullwidth unit",
+      "value": "2ｄ",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a byte order mark before a duration",
+      "value": "﻿2d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a next-line character after a duration",
+      "value": "2d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "days past the most milliseconds",
+      "value": "104249991374d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a day more past the most milliseconds",
+      "value": "104249991375d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "twenty nines of days",
+      "value": "99999999999999999999d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a range of pages",
+      "value": "1-3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages and ranges",
+      "value": "1-3,7",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages in the order named",
+      "value": "7,1-3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages with spaces",
+      "value": " 2 - 3 , 1 ",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages with no-break spaces",
+      "value": "1 - 3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "two pages without a comma",
+      "value": "1 3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a space inside a page of a range",
+      "value": "1 0-12",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "line breaks around a hyphen",
+      "value": "1\n-\n3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages with a byte order mark",
+      "value": "1﻿-3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "pages with a next-line character",
+      "value": "1-3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an Arabic-Indic page",
+      "value": "1-٣",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "fullwidth pages",
+      "value": "１-３",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a fullwidth hyphen",
+      "value": "1－3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an en dash",
+      "value": "1–3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a range from page zero",
+      "value": "0-3",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a range to the largest page",
+      "value": "1-9007199254740991",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a range beyond the largest page",
+      "value": "1-9007199254740992",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "milliseconds",
+      "value": "500ms",
+      "whole": null,
+      "duration_ms": 500
+    },
+    {
+      "name": "zero milliseconds",
+      "value": "0ms",
+      "whole": null,
+      "duration_ms": 0
+    },
+    {
+      "name": "leading zeros and a unit",
+      "value": "007m",
+      "whole": null,
+      "duration_ms": 420000
+    },
+    {
+      "name": "spaces around milliseconds",
+      "value": " 250ms ",
+      "whole": null,
+      "duration_ms": 250
+    },
+    {
+      "name": "a space before ms",
+      "value": "500 ms",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "an upper-case ms",
+      "value": "500MS",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "ms alone",
+      "value": "ms",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "ms then s",
+      "value": "5mss",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a unit before the number",
+      "value": "s5",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a minus sign and a unit",
+      "value": "-5s",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "a float and a unit",
+      "value": "5.0s",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the most milliseconds",
+      "value": "9007199254740991ms",
+      "whole": null,
+      "duration_ms": 9007199254740991
+    },
+    {
+      "name": "one millisecond more",
+      "value": "9007199254740992ms",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the most seconds",
+      "value": "9007199254740s",
+      "whole": null,
+      "duration_ms": 9007199254740000
+    },
+    {
+      "name": "one second more",
+      "value": "9007199254741s",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the most seconds without a unit",
+      "value": "9007199254740",
+      "whole": 9007199254740,
+      "duration_ms": 9007199254740000
+    },
+    {
+      "name": "one second more without a unit",
+      "value": "9007199254741",
+      "whole": 9007199254741,
+      "duration_ms": null
+    },
+    {
+      "name": "the most seconds as a number",
+      "value": 9007199254740,
+      "whole": 9007199254740,
+      "duration_ms": 9007199254740000
+    },
+    {
+      "name": "one second more as a number",
+      "value": 9007199254741,
+      "whole": 9007199254741,
+      "duration_ms": null
+    },
+    {
+      "name": "the most seconds as a float",
+      "value": 9007199254740.0,
+      "whole": 9007199254740,
+      "duration_ms": 9007199254740000
+    },
+    {
+      "name": "the most minutes",
+      "value": "150119987579m",
+      "whole": null,
+      "duration_ms": 9007199254740000
+    },
+    {
+      "name": "one minute more",
+      "value": "150119987580m",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the most hours",
+      "value": "2501999792h",
+      "whole": null,
+      "duration_ms": 9007199251200000
+    },
+    {
+      "name": "one hour more",
+      "value": "2501999793h",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "the most days",
+      "value": "104249991d",
+      "whole": null,
+      "duration_ms": 9007199222400000
+    },
+    {
+      "name": "one day more",
+      "value": "104249992d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "five thousand nines of seconds",
+      "value": "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999s",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+0009 around a number, white space in both runtimes",
+      "value": "\t512\t",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+000A around a number, white space in both runtimes",
+      "value": "\n512\n",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+000B around a number, white space in both runtimes",
+      "value": "\u000b512\u000b",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+000C around a number, white space in both runtimes",
+      "value": "\f512\f",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+000D around a number, white space in both runtimes",
+      "value": "\r512\r",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+0020 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+00A0 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+1680 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2000 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2001 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2002 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2003 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2004 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2005 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2006 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2007 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2008 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2009 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+200A around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2028 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+2029 around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+202F around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+205F around a number, white space in both runtimes",
+      "value": " 512 ",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+3000 around a number, white space in both runtimes",
+      "value": "　512　",
+      "whole": 512,
+      "duration_ms": 512000
+    },
+    {
+      "name": "U+0009 around a duration, white space in both runtimes",
+      "value": "\t2d\t",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "U+00A0 around a duration, white space in both runtimes",
+      "value": " 2d ",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "U+2029 around a duration, white space in both runtimes",
+      "value": " 2d ",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "U+3000 around a duration, white space in both runtimes",
+      "value": "　2d　",
+      "whole": null,
+      "duration_ms": 172800000
+    },
+    {
+      "name": "U+001C around a number, white space in neither or in one runtime",
+      "value": "\u001c512\u001c",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+001D around a number, white space in neither or in one runtime",
+      "value": "\u001d512\u001d",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+001E around a number, white space in neither or in one runtime",
+      "value": "\u001e512\u001e",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+001F around a number, white space in neither or in one runtime",
+      "value": "\u001f512\u001f",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+0085 around a number, white space in neither or in one runtime",
+      "value": "512",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+180E around a number, white space in neither or in one runtime",
+      "value": "᠎512᠎",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+200B around a number, white space in neither or in one runtime",
+      "value": "​512​",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+200C around a number, white space in neither or in one runtime",
+      "value": "‌512‌",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+200D around a number, white space in neither or in one runtime",
+      "value": "‍512‍",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+2060 around a number, white space in neither or in one runtime",
+      "value": "⁠512⁠",
+      "whole": null,
+      "duration_ms": null
+    },
+    {
+      "name": "U+FEFF around a number, white space in neither or in one runtime",
+      "value": "﻿512﻿",
+      "whole": null,
+      "duration_ms": null
+    }
+  ],
+  "switch_cases": [
+    {
+      "name": "the boolean true",
+      "value": true,
+      "switch": true
+    },
+    {
+      "name": "the boolean false",
+      "value": false,
+      "switch": false
+    },
+    {
+      "name": "the text true",
+      "value": "true",
+      "switch": true
+    },
+    {
+      "name": "the text false",
+      "value": "false",
+      "switch": false
+    },
+    {
+      "name": "TRUE in upper case",
+      "value": "TRUE",
+      "switch": true
+    },
+    {
+      "name": "FALSE in upper case",
+      "value": "FALSE",
+      "switch": false
+    },
+    {
+      "name": "True with a capital",
+      "value": "True",
+      "switch": true
+    },
+    {
+      "name": "False with a capital",
+      "value": "False",
+      "switch": false
+    },
+    {
+      "name": "tRuE in mixed case",
+      "value": "tRuE",
+      "switch": true
+    },
+    {
+      "name": "fAlSe in mixed case",
+      "value": "fAlSe",
+      "switch": false
+    },
+    {
+      "name": "no value",
+      "value": null,
+      "switch": "default"
+    },
+    {
+      "name": "an empty value",
+      "value": "",
+      "switch": "default"
+    },
+    {
+      "name": "a blank value",
+      "value": " ",
+      "switch": null
+    },
+    {
+      "name": "a space before true",
+      "value": " true",
+      "switch": null
+    },
+    {
+      "name": "a space after true",
+      "value": "true ",
+      "switch": null
+    },
+    {
+      "name": "a newline after false",
+      "value": "false\n",
+      "switch": null
+    },
+    {
+      "name": "yes",
+      "value": "yes",
+      "switch": null
+    },
+    {
+      "name": "no",
+      "value": "no",
+      "switch": null
+    },
+    {
+      "name": "on",
+      "value": "on",
+      "switch": null
+    },
+    {
+      "name": "off",
+      "value": "off",
+      "switch": null
+    },
+    {
+      "name": "the text 1",
+      "value": "1",
+      "switch": null
+    },
+    {
+      "name": "the text 0",
+      "value": "0",
+      "switch": null
+    },
+    {
+      "name": "the letter t",
+      "value": "t",
+      "switch": null
+    },
+    {
+      "name": "the letter f",
+      "value": "f",
+      "switch": null
+    },
+    {
+      "name": "enabled",
+      "value": "enabled",
+      "switch": null
+    },
+    {
+      "name": "maybe",
+      "value": "maybe",
+      "switch": null
+    },
+    {
+      "name": "truefalse",
+      "value": "truefalse",
+      "switch": null
+    },
+    {
+      "name": "the number 1",
+      "value": 1,
+      "switch": null
+    },
+    {
+      "name": "the number 0",
+      "value": 0,
+      "switch": null
+    },
+    {
+      "name": "the number 1.0",
+      "value": 1.0,
+      "switch": null
+    },
+    {
+      "name": "a list holding true",
+      "value": [
+        true
+      ],
+      "switch": null
+    },
+    {
+      "name": "an empty list",
+      "value": [],
+      "switch": null
+    },
+    {
+      "name": "a map",
+      "value": {
+        "value": true
+      },
+      "switch": null
+    },
+    {
+      "name": "fullwidth true",
+      "value": "ｔｒｕｅ",
+      "switch": null
+    },
+    {
+      "name": "true with a Cyrillic e",
+      "value": "truе",
+      "switch": null
+    },
+    {
+      "name": "true with a dotted capital I after it",
+      "value": "trueİ",
+      "switch": null
+    }
+  ],
+  "list_cases": [
+    {
+      "name": "nothing named: the replay from the beginning",
+      "query": {},
+      "paging": false,
+      "cursor": "0",
+      "limit": 200
+    },
+    {
+      "name": "since a cursor",
+      "query": {
+        "since": "5"
+      },
+      "paging": false,
+      "cursor": "5",
+      "limit": 200
+    },
+    {
+      "name": "an empty since is the beginning",
+      "query": {
+        "since": ""
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 200
+    },
+    {
+      "name": "since zero",
+      "query": {
+        "since": "0"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 200
+    },
+    {
+      "name": "since with leading zeros",
+      "query": {
+        "since": "007"
+      },
+      "paging": false,
+      "cursor": "7",
+      "limit": 200
+    },
+    {
+      "name": "since a number past the whole numbers a double holds exactly",
+      "query": {
+        "since": "9007199254740993"
+      },
+      "paging": false,
+      "cursor": "9007199254740993",
+      "limit": 200
+    },
+    {
+      "name": "since the largest number the record holds",
+      "query": {
+        "since": "9223372036854775807"
+      },
+      "paging": false,
+      "cursor": "9223372036854775807",
+      "limit": 200
+    },
+    {
+      "name": "since one past the largest number the record holds",
+      "query": {
+        "since": "9223372036854775808"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since twenty digits",
+      "query": {
+        "since": "00000000000000000007"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since in Arabic-Indic digits",
+      "query": {
+        "since": "٣"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since in fullwidth digits",
+      "query": {
+        "since": "３"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since a superscript digit",
+      "query": {
+        "since": "³"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with a space before and after",
+      "query": {
+        "since": " 5 "
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with a newline after",
+      "query": {
+        "since": "5\n"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with a plus sign",
+      "query": {
+        "since": "+5"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with a minus sign",
+      "query": {
+        "since": "-5"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with a fraction",
+      "query": {
+        "since": "5.0"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with an exponent",
+      "query": {
+        "since": "5e0"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since with an underscore",
+      "query": {
+        "since": "5_0"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "since a word",
+      "query": {
+        "since": "x"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "before, empty: the newest page",
+      "query": {
+        "before": ""
+      },
+      "paging": true,
+      "cursor": null,
+      "limit": 200
+    },
+    {
+      "name": "before a cursor",
+      "query": {
+        "before": "5",
+        "limit": "3"
+      },
+      "paging": true,
+      "cursor": "5",
+      "limit": 3
+    },
+    {
+      "name": "before zero",
+      "query": {
+        "before": "0"
+      },
+      "paging": true,
+      "cursor": "0",
+      "limit": 200
+    },
+    {
+      "name": "before a number past the whole numbers a double holds exactly",
+      "query": {
+        "before": "9007199254740993"
+      },
+      "paging": true,
+      "cursor": "9007199254740993",
+      "limit": 200
+    },
+    {
+      "name": "before the largest number the record holds",
+      "query": {
+        "before": "9223372036854775807"
+      },
+      "paging": true,
+      "cursor": "9223372036854775807",
+      "limit": 200
+    },
+    {
+      "name": "before one past the largest number the record holds",
+      "query": {
+        "before": "9223372036854775808"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "before in Arabic-Indic digits",
+      "query": {
+        "before": "٣"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "before with a space around",
+      "query": {
+        "before": " 5 "
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "before a word",
+      "query": {
+        "before": "x"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "before is read, and since is not, when both are named",
+      "query": {
+        "before": "5",
+        "since": "2"
+      },
+      "paging": true,
+      "cursor": "5",
+      "limit": 200
+    },
+    {
+      "name": "an empty before is the newest page though since is named",
+      "query": {
+        "before": "",
+        "since": "2"
+      },
+      "paging": true,
+      "cursor": null,
+      "limit": 200
+    },
+    {
+      "name": "a since that is no number is not read when the request pages back",
+      "query": {
+        "before": "5",
+        "since": "x"
+      },
+      "paging": true,
+      "cursor": "5",
+      "limit": 200
+    },
+    {
+      "name": "a before that is no number is refused though since is one",
+      "query": {
+        "before": "x",
+        "since": "2"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit",
+      "query": {
+        "since": "5",
+        "limit": "1"
+      },
+      "paging": false,
+      "cursor": "5",
+      "limit": 1
+    },
+    {
+      "name": "an empty limit is the default",
+      "query": {
+        "limit": ""
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 200
+    },
+    {
+      "name": "a limit of zero is one row",
+      "query": {
+        "limit": "0"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 1
+    },
+    {
+      "name": "a limit past the most a page takes",
+      "query": {
+        "limit": "5000"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 1000
+    },
+    {
+      "name": "the largest whole number as a limit",
+      "query": {
+        "limit": "9007199254740991"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 1000
+    },
+    {
+      "name": "a limit one past the largest whole number",
+      "query": {
+        "limit": "9007199254740992"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit of twenty nines",
+      "query": {
+        "limit": "99999999999999999999"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit with white space around it",
+      "query": {
+        "limit": " 3\t"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 3
+    },
+    {
+      "name": "a limit with leading zeros",
+      "query": {
+        "limit": "007"
+      },
+      "paging": false,
+      "cursor": "0",
+      "limit": 7
+    },
+    {
+      "name": "a limit in Arabic-Indic digits",
+      "query": {
+        "limit": "٣"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit with a plus sign",
+      "query": {
+        "limit": "+3"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit with a minus sign",
+      "query": {
+        "limit": "-3"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit with a fraction",
+      "query": {
+        "limit": "3.0"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit with a space inside",
+      "query": {
+        "limit": "1 0"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit that is a word",
+      "query": {
+        "limit": "x"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a limit that is no number is refused when the request pages back",
+      "query": {
+        "before": "",
+        "limit": "x"
+      },
+      "status": 400,
+      "error": "since, before and limit must be whole numbers"
+    },
+    {
+      "name": "a parameter the entry does not know is not read",
+      "query": {
+        "since": "5",
+        "order": "x"
+      },
+      "paging": false,
+      "cursor": "5",
+      "limit": 200
+    }
+  ],
+  "page_size_cases": [
+    {
+      "name": "no limit is the default",
+      "limit": null,
+      "default": 50,
+      "most": 200,
+      "size": 50
+    },
+    {
+      "name": "an empty limit is the default",
+      "limit": "",
+      "default": 50,
+      "most": 200,
+      "size": 50
+    },
+    {
+      "name": "a limit",
+      "limit": "7",
+      "default": 50,
+      "most": 200,
+      "size": 7
+    },
+    {
+      "name": "a limit of zero is one",
+      "limit": "0",
+      "default": 50,
+      "most": 200,
+      "size": 1
+    },
+    {
+      "name": "a limit past the most",
+      "limit": "500",
+      "default": 50,
+      "most": 200,
+      "size": 200
+    },
+    {
+      "name": "the most",
+      "limit": "200",
+      "default": 50,
+      "most": 200,
+      "size": 200
+    },
+    {
+      "name": "one past the most",
+      "limit": "201",
+      "default": 50,
+      "most": 200,
+      "size": 200
+    },
+    {
+      "name": "the largest whole number",
+      "limit": "9007199254740991",
+      "default": 50,
+      "most": 200,
+      "size": 200
+    },
+    {
+      "name": "one past the largest whole number",
+      "limit": "9007199254740992",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "four hundred nines",
+      "limit": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "white space around it",
+      "limit": " 7\n",
+      "default": 50,
+      "most": 200,
+      "size": 7
+    },
+    {
+      "name": "leading zeros",
+      "limit": "007",
+      "default": 50,
+      "most": 200,
+      "size": 7
+    },
+    {
+      "name": "Arabic-Indic digits",
+      "limit": "٧",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "fullwidth digits",
+      "limit": "７",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a plus sign",
+      "limit": "+7",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a minus sign",
+      "limit": "-7",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a fraction",
+      "limit": "7.0",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "an exponent",
+      "limit": "7e0",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "an underscore",
+      "limit": "7_0",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a space inside",
+      "limit": "7 0",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a word",
+      "limit": "seven",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a blank",
+      "limit": " ",
+      "default": 50,
+      "most": 200,
+      "size": null
+    },
+    {
+      "name": "a byte order mark before",
+      "limit": "﻿7",
+      "default": 50,
+      "most": 200,
+      "size": null
+    }
+  ],
+  "exact_cases": [
+    {
+      "name": "five rows whose ids and sequences are past the whole numbers a double holds exactly",
+      "rows": [
+        {
+          "id": "9007199254740993",
+          "seq": "9223372036854775806",
+          "kind": "approval",
+          "state": "open"
+        },
+        {
+          "id": "9007199254740992",
+          "seq": "9007199254740993",
+          "kind": "advice",
+          "state": null
+        },
+        {
+          "id": "9223372036854775807",
+          "seq": "9007199254740992",
+          "kind": "question",
+          "state": "open"
+        },
+        {
+          "id": "7",
+          "seq": "9007199254740991",
+          "kind": "approval",
+          "state": "answered"
+        },
+        {
+          "id": "9007199254740994",
+          "seq": "9223372036854775807",
+          "kind": "approval",
+          "state": "expired"
+        }
+      ],
+      "queries": [
+        {
+          "since": "0",
+          "limit": 10,
+          "ids": [
+            "7",
+            "9223372036854775807",
+            "9007199254740992",
+            "9007199254740993",
+            "9007199254740994"
+          ],
+          "seqs": [
+            "9007199254740991",
+            "9007199254740992",
+            "9007199254740993",
+            "9223372036854775806",
+            "9223372036854775807"
+          ],
+          "next": "9223372036854775807",
+          "more": false
+        },
+        {
+          "since": "9007199254740991",
+          "limit": 2,
+          "ids": [
+            "9223372036854775807",
+            "9007199254740992"
+          ],
+          "seqs": [
+            "9007199254740992",
+            "9007199254740993"
+          ],
+          "next": "9007199254740993",
+          "more": true
+        },
+        {
+          "since": "9007199254740992",
+          "limit": 2,
+          "ids": [
+            "9007199254740992",
+            "9007199254740993"
+          ],
+          "seqs": [
+            "9007199254740993",
+            "9223372036854775806"
+          ],
+          "next": "9223372036854775806",
+          "more": true
+        },
+        {
+          "since": "9223372036854775806",
+          "limit": 5,
+          "ids": [
+            "9007199254740994"
+          ],
+          "seqs": [
+            "9223372036854775807"
+          ],
+          "next": "9223372036854775807",
+          "more": false
+        },
+        {
+          "since": "9223372036854775807",
+          "limit": 5,
+          "ids": [],
+          "seqs": [],
+          "next": "9223372036854775807",
+          "more": false
+        },
+        {
+          "before": null,
+          "limit": 2,
+          "ids": [
+            "9007199254740994",
+            "9007199254740993"
+          ],
+          "seqs": [
+            "9223372036854775807",
+            "9223372036854775806"
+          ],
+          "next": "9223372036854775806",
+          "more": true
+        },
+        {
+          "before": "9223372036854775807",
+          "limit": 2,
+          "ids": [
+            "9007199254740993",
+            "9007199254740992"
+          ],
+          "seqs": [
+            "9223372036854775806",
+            "9007199254740993"
+          ],
+          "next": "9007199254740993",
+          "more": true
+        },
+        {
+          "before": "9223372036854775806",
+          "limit": 2,
+          "ids": [
+            "9007199254740992",
+            "9223372036854775807"
+          ],
+          "seqs": [
+            "9007199254740993",
+            "9007199254740992"
+          ],
+          "next": "9007199254740992",
+          "more": true
+        },
+        {
+          "before": "9007199254740993",
+          "limit": 5,
+          "ids": [
+            "9223372036854775807",
+            "7"
+          ],
+          "seqs": [
+            "9007199254740992",
+            "9007199254740991"
+          ],
+          "next": "9007199254740991",
+          "more": false
+        },
+        {
+          "before": "9007199254740992",
+          "limit": 5,
+          "ids": [
+            "7"
+          ],
+          "seqs": [
+            "9007199254740991"
+          ],
+          "next": "9007199254740991",
+          "more": false
+        },
+        {
+          "before": "9007199254740991",
+          "limit": 5,
+          "ids": [],
+          "seqs": [],
+          "next": null,
+          "more": false
+        }
+      ],
+      "latest": "9223372036854775807"
+    }
+  ],
+  "time_cases": [
+    {
+      "name": "a time in UTC to the second",
+      "text": "2026-11-20T10:00:00Z",
+      "ms": 1795168800000,
+      "stamp": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "name": "a time in UTC to the millisecond",
+      "text": "2026-11-20T10:00:00.123Z",
+      "ms": 1795168800123,
+      "stamp": "2026-11-20T10:00:00.123Z"
+    },
+    {
+      "name": "a time in UTC to the minute",
+      "text": "2026-11-20T10:00Z",
+      "ms": 1795168800000,
+      "stamp": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "name": "a fraction of one digit",
+      "text": "2026-11-20T10:00:00.1Z",
+      "ms": 1795168800100,
+      "stamp": "2026-11-20T10:00:00.100Z"
+    },
+    {
+      "name": "a fraction of two digits",
+      "text": "2026-11-20T10:00:00.12Z",
+      "ms": 1795168800120,
+      "stamp": "2026-11-20T10:00:00.120Z"
+    },
+    {
+      "name": "a fraction of six digits is cut after the third",
+      "text": "2026-11-20T10:00:00.123456Z",
+      "ms": 1795168800123,
+      "stamp": "2026-11-20T10:00:00.123Z"
+    },
+    {
+      "name": "a fraction of nine digits is cut after the third",
+      "text": "2026-11-20T10:00:00.123456789Z",
+      "ms": 1795168800123,
+      "stamp": "2026-11-20T10:00:00.123Z"
+    },
+    {
+      "name": "a fraction that would round up is cut",
+      "text": "2026-11-20T10:00:00.9996Z",
+      "ms": 1795168800999,
+      "stamp": "2026-11-20T10:00:00.999Z"
+    },
+    {
+      "name": "a fraction of nine nines",
+      "text": "2026-11-20T23:59:59.999999999Z",
+      "ms": 1795219199999,
+      "stamp": "2026-11-20T23:59:59.999Z"
+    },
+    {
+      "name": "a fraction of zeros",
+      "text": "2026-11-20T10:00:00.000Z",
+      "ms": 1795168800000,
+      "stamp": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "name": "an offset ahead of UTC",
+      "text": "2026-11-20T10:00:00+01:00",
+      "ms": 1795165200000,
+      "stamp": "2026-11-20T09:00:00.000Z"
+    },
+    {
+      "name": "an offset behind UTC",
+      "text": "2026-11-20T10:00:00-08:00",
+      "ms": 1795197600000,
+      "stamp": "2026-11-20T18:00:00.000Z"
+    },
+    {
+      "name": "an offset of half an hour",
+      "text": "2026-11-20T10:00:00+05:30",
+      "ms": 1795149000000,
+      "stamp": "2026-11-20T04:30:00.000Z"
+    },
+    {
+      "name": "an offset of three quarters of an hour",
+      "text": "2026-11-20T10:00:00.5+05:45",
+      "ms": 1795148100500,
+      "stamp": "2026-11-20T04:15:00.500Z"
+    },
+    {
+      "name": "the largest offset ahead of UTC",
+      "text": "2026-11-20T10:00:00+23:59",
+      "ms": 1795082460000,
+      "stamp": "2026-11-19T10:01:00.000Z"
+    },
+    {
+      "name": "the largest offset behind UTC",
+      "text": "2026-11-20T10:00:00-23:59",
+      "ms": 1795255140000,
+      "stamp": "2026-11-21T09:59:00.000Z"
+    },
+    {
+      "name": "an offset of plus nothing",
+      "text": "2026-11-20T10:00:00+00:00",
+      "ms": 1795168800000,
+      "stamp": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "name": "an offset of minus nothing",
+      "text": "2026-11-20T10:00:00-00:00",
+      "ms": 1795168800000,
+      "stamp": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "name": "to the minute at an offset",
+      "text": "2026-11-20T10:00+01:00",
+      "ms": 1795165200000,
+      "stamp": "2026-11-20T09:00:00.000Z"
+    },
+    {
+      "name": "an offset that crosses midnight into the year before",
+      "text": "2026-01-01T00:30:00+01:00",
+      "ms": 1767223800000,
+      "stamp": "2025-12-31T23:30:00.000Z"
+    },
+    {
+      "name": "an offset that crosses midnight into the year after",
+      "text": "2026-12-31T23:30:00-01:00",
+      "ms": 1798763400000,
+      "stamp": "2027-01-01T00:30:00.000Z"
+    },
+    {
+      "name": "an offset that crosses the 29th of February",
+      "text": "2024-03-01T00:00:00+00:01",
+      "ms": 1709251140000,
+      "stamp": "2024-02-29T23:59:00.000Z"
+    },
+    {
+      "name": "midnight",
+      "text": "2026-11-20T00:00:00Z",
+      "ms": 1795132800000,
+      "stamp": "2026-11-20T00:00:00.000Z"
+    },
+    {
+      "name": "the last second of a day",
+      "text": "2026-11-20T23:59:59Z",
+      "ms": 1795219199000,
+      "stamp": "2026-11-20T23:59:59.000Z"
+    },
+    {
+      "name": "the 29th of February of a leap year",
+      "text": "2024-02-29T12:00:00Z",
+      "ms": 1709208000000,
+      "stamp": "2024-02-29T12:00:00.000Z"
+    },
+    {
+      "name": "the 29th of February of the year 2000",
+      "text": "2000-02-29T12:00:00Z",
+      "ms": 951825600000,
+      "stamp": "2000-02-29T12:00:00.000Z"
+    },
+    {
+      "name": "the 29th of February of the year 0004",
+      "text": "0004-02-29T12:00:00Z",
+      "ms": -62035848000000,
+      "stamp": "0004-02-29T12:00:00.000Z"
+    },
+    {
+      "name": "the 31st of January",
+      "text": "2026-01-31T12:00:00Z",
+      "ms": 1769860800000,
+      "stamp": "2026-01-31T12:00:00.000Z"
+    },
+    {
+      "name": "the 30th of April",
+      "text": "2026-04-30T12:00:00Z",
+      "ms": 1777550400000,
+      "stamp": "2026-04-30T12:00:00.000Z"
+    },
+    {
+      "name": "the 31st of December",
+      "text": "2026-12-31T12:00:00Z",
+      "ms": 1798718400000,
+      "stamp": "2026-12-31T12:00:00.000Z"
+    },
+    {
+      "name": "the first instant of 1970",
+      "text": "1970-01-01T00:00:00Z",
+      "ms": 0,
+      "stamp": "1970-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "an instant before 1970",
+      "text": "1969-12-31T23:59:59.250Z",
+      "ms": -750,
+      "stamp": "1969-12-31T23:59:59.250Z"
+    },
+    {
+      "name": "a year before 1000",
+      "text": "0999-12-31T23:59:59Z",
+      "ms": -30610224001000,
+      "stamp": "0999-12-31T23:59:59.000Z"
+    },
+    {
+      "name": "a year of two significant digits",
+      "text": "0033-04-03T15:00:00+02:00",
+      "ms": -61117758000000,
+      "stamp": "0033-04-03T13:00:00.000Z"
+    },
+    {
+      "name": "the first instant both packs write",
+      "text": "0001-01-01T00:00:00Z",
+      "ms": -62135596800000,
+      "stamp": "0001-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "the last instant both packs write",
+      "text": "9999-12-31T23:59:59.999Z",
+      "ms": 253402300799999,
+      "stamp": "9999-12-31T23:59:59.999Z"
+    },
+    {
+      "name": "the last instant, with a longer fraction",
+      "text": "9999-12-31T23:59:59.999999999Z",
+      "ms": 253402300799999,
+      "stamp": "9999-12-31T23:59:59.999Z"
+    },
+    {
+      "name": "the first instant, written at an offset",
+      "text": "0001-01-01T00:01:00+00:01",
+      "ms": -62135596800000,
+      "stamp": "0001-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "the last instant, written at an offset",
+      "text": "9999-12-31T23:58:59.999-00:01",
+      "ms": 253402300799999,
+      "stamp": "9999-12-31T23:59:59.999Z"
+    },
+    {
+      "name": "the first instant, written a day later at the largest offset",
+      "text": "0001-01-01T23:59:00+23:59",
+      "ms": -62135596800000,
+      "stamp": "0001-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "the last instant, written a day earlier at the largest offset",
+      "text": "9999-12-31T00:00:59.999-23:59",
+      "ms": 253402300799999,
+      "stamp": "9999-12-31T23:59:59.999Z"
+    },
+    {
+      "name": "no offset",
+      "text": "2026-11-20T10:00:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "no offset, to the minute",
+      "text": "2026-11-20T10:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "no offset, with a fraction",
+      "text": "2026-11-20T10:00:00.123",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a date alone",
+      "text": "2026-11-20",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a time alone",
+      "text": "10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a lower-case t",
+      "text": "2026-11-20t10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a lower-case z",
+      "text": "2026-11-20T10:00:00z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a space for the T",
+      "text": "2026-11-20 10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an underscore for the T",
+      "text": "2026-11-20_10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a space before",
+      "text": " 2026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a space after",
+      "text": "2026-11-20T10:00:00Z ",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a newline after",
+      "text": "2026-11-20T10:00:00Z\n",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a carriage return and a newline after",
+      "text": "2026-11-20T10:00:00Z\r\n",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a tab before",
+      "text": "\t2026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a no-break space after",
+      "text": "2026-11-20T10:00:00Z ",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a byte order mark before",
+      "text": "﻿2026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a next-line character after",
+      "text": "2026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a NUL after",
+      "text": "2026-11-20T10:00:00Z\u0000",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a space before the offset",
+      "text": "2026-11-20T10:00:00 +01:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a space before the Z",
+      "text": "2026-11-20T10:00:00 Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the basic format",
+      "text": "20261120T100000Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the basic format of the time alone",
+      "text": "2026-11-20T100000Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a week date",
+      "text": "2026-W47-5",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a week date with a time",
+      "text": "2026-W47-5T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an ordinal date",
+      "text": "2026-324T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the hour alone",
+      "text": "2026-11-20T10Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a comma for the point",
+      "text": "2026-11-20T10:00:00,5Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fraction of the minute",
+      "text": "2026-11-20T10:00.5Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a point without digits",
+      "text": "2026-11-20T10:00:00.Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fraction of ten digits",
+      "text": "2026-11-20T10:00:00.1234567891Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset in hours alone",
+      "text": "2026-11-20T10:00:00+01",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset without its colon",
+      "text": "2026-11-20T10:00:00+0100",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset with seconds",
+      "text": "2026-11-20T10:00:00+01:00:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset of one digit an hour",
+      "text": "2026-11-20T10:00:00+1:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset without a sign",
+      "text": "2026-11-20T10:00:0001:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a zone's name after the offset",
+      "text": "2026-11-20T10:00:00+01:00[Europe/Paris]",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a Z and an offset",
+      "text": "2026-11-20T10:00:00Z+01:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "two Zs",
+      "text": "2026-11-20T10:00:00ZZ",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "UTC for the Z",
+      "text": "2026-11-20T10:00:00UTC",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "GMT after a space",
+      "text": "2026-11-20T10:00:00 GMT",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a date of the HTTP kind",
+      "text": "Fri, 20 Nov 2026 10:00:00 GMT",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a date with slashes",
+      "text": "2026/11/20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a date with points",
+      "text": "2026.11.20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the day before the month",
+      "text": "20-11-2026T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a time with points",
+      "text": "2026-11-20T10.00.00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the seconds from 1970 in digits",
+      "text": "1795168800",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the milliseconds from 1970 in digits",
+      "text": "1795168800000",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a word",
+      "text": "yesterday",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the word now",
+      "text": "now",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "empty text",
+      "text": "",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a T alone",
+      "text": "T",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "two times",
+      "text": "2026-11-20T10:00:00Z2026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a time and a word",
+      "text": "2026-11-20T10:00:00Z tomorrow",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 30th of February",
+      "text": "2026-02-30T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 29th of February of a common year",
+      "text": "2026-02-29T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 29th of February of the year 1900",
+      "text": "1900-02-29T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 29th of February of the year 2100",
+      "text": "2100-02-29T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 31st of April",
+      "text": "2026-04-31T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the 31st of November",
+      "text": "2026-11-31T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a month of nothing",
+      "text": "2026-00-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a thirteenth month",
+      "text": "2026-13-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a day of nothing",
+      "text": "2026-11-00T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a 32nd day",
+      "text": "2026-11-32T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "hour 24, minute nothing",
+      "text": "2026-11-20T24:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "hour 24",
+      "text": "2026-11-20T24:30:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "hour 25",
+      "text": "2026-11-20T25:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "minute 60",
+      "text": "2026-11-20T10:60:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "second 60, a leap second",
+      "text": "2026-12-31T23:59:60Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "second 61",
+      "text": "2026-11-20T10:00:61Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset of 24 hours",
+      "text": "2026-11-20T10:00:00+24:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset with 60 minutes",
+      "text": "2026-11-20T10:00:00+01:60",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an offset of 99 hours",
+      "text": "2026-11-20T10:00:00-99:59",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the year nothing",
+      "text": "0000-01-01T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the last day of the year nothing",
+      "text": "0000-12-31T23:59:59Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "the year nothing, at an offset that puts the instant in the year 0001",
+      "text": "0000-12-31T23:30:00-01:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a year of five digits",
+      "text": "10000-01-01T00:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a year of six digits with a sign",
+      "text": "+002026-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a year before nothing",
+      "text": "-0001-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a year of two digits",
+      "text": "26-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a year of three digits",
+      "text": "999-12-31T23:59:59Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a month of one digit",
+      "text": "2026-1-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a day of one digit",
+      "text": "2026-11-2T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an hour of one digit",
+      "text": "2026-11-20T9:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a minute of one digit",
+      "text": "2026-11-20T10:0:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a second of one digit",
+      "text": "2026-11-20T10:00:0Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an instant an offset puts before the year 0001",
+      "text": "0001-01-01T00:00:00+00:01",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an instant an offset puts a day before the year 0001",
+      "text": "0001-01-01T23:58:59.999+23:59",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an instant an offset puts past the year 9999",
+      "text": "9999-12-31T23:59:59-00:01",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an instant an offset puts a day past the year 9999",
+      "text": "9999-12-31T00:01:00-23:59",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "Arabic-Indic digits in the year",
+      "text": "٢٠٢٦-11-20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an Arabic-Indic digit in the second",
+      "text": "2026-11-20T10:00:0٠Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "fullwidth digits in the day",
+      "text": "2026-11-２０T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fullwidth digit in the fraction",
+      "text": "2026-11-20T10:00:00.１Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fullwidth digit in the offset",
+      "text": "2026-11-20T10:00:00+0１:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fullwidth colon",
+      "text": "2026-11-20T10：00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fullwidth T",
+      "text": "2026-11-20Ｔ10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a fullwidth Z",
+      "text": "2026-11-20T10:00:00Ｚ",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a minus sign of the mathematical kind in the offset",
+      "text": "2026-11-20T10:00:00−01:00",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "an en dash in the date",
+      "text": "2026–11–20T10:00:00Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a superscript digit",
+      "text": "2026-11-20T10:00:0²Z",
+      "ms": null,
+      "stamp": null
+    },
+    {
+      "name": "a lone surrogate after",
+      "text": "2026-11-20T10:00:00Z\ud800",
+      "ms": null,
+      "stamp": null
+    }
+  ],
+  "text_cases": [
+    {
+      "name": "empty text",
+      "text": "",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "a name",
+      "text": "order-assistant",
+      "trimmed": "order-assistant",
+      "blank": false
+    },
+    {
+      "name": "a name with a space inside",
+      "text": "order assistant",
+      "trimmed": "order assistant",
+      "blank": false
+    },
+    {
+      "name": "U+0009 alone, white space in both runtimes",
+      "text": "\t",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+0009 around a name, white space in both runtimes",
+      "text": "\tname\t",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+000A alone, white space in both runtimes",
+      "text": "\n",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+000A around a name, white space in both runtimes",
+      "text": "\nname\n",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+000B alone, white space in both runtimes",
+      "text": "\u000b",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+000B around a name, white space in both runtimes",
+      "text": "\u000bname\u000b",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+000C alone, white space in both runtimes",
+      "text": "\f",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+000C around a name, white space in both runtimes",
+      "text": "\fname\f",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+000D alone, white space in both runtimes",
+      "text": "\r",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+000D around a name, white space in both runtimes",
+      "text": "\rname\r",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+0020 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+0020 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+00A0 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+00A0 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+1680 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+1680 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2000 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2000 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2001 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2001 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2002 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2002 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2003 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2003 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2004 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2004 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2005 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2005 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2006 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2006 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2007 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2007 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2008 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2008 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2009 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2009 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+200A alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+200A around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2028 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2028 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+2029 alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+2029 around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+202F alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+202F around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+205F alone, white space in both runtimes",
+      "text": " ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+205F around a name, white space in both runtimes",
+      "text": " name ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+3000 alone, white space in both runtimes",
+      "text": "　",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "U+3000 around a name, white space in both runtimes",
+      "text": "　name　",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+001C alone, a character of a name",
+      "text": "\u001c",
+      "trimmed": "\u001c",
+      "blank": false
+    },
+    {
+      "name": "U+001C around a name, a character of a name",
+      "text": "\u001cname\u001c",
+      "trimmed": "\u001cname\u001c",
+      "blank": false
+    },
+    {
+      "name": "U+001D alone, a character of a name",
+      "text": "\u001d",
+      "trimmed": "\u001d",
+      "blank": false
+    },
+    {
+      "name": "U+001D around a name, a character of a name",
+      "text": "\u001dname\u001d",
+      "trimmed": "\u001dname\u001d",
+      "blank": false
+    },
+    {
+      "name": "U+001E alone, a character of a name",
+      "text": "\u001e",
+      "trimmed": "\u001e",
+      "blank": false
+    },
+    {
+      "name": "U+001E around a name, a character of a name",
+      "text": "\u001ename\u001e",
+      "trimmed": "\u001ename\u001e",
+      "blank": false
+    },
+    {
+      "name": "U+001F alone, a character of a name",
+      "text": "\u001f",
+      "trimmed": "\u001f",
+      "blank": false
+    },
+    {
+      "name": "U+001F around a name, a character of a name",
+      "text": "\u001fname\u001f",
+      "trimmed": "\u001fname\u001f",
+      "blank": false
+    },
+    {
+      "name": "U+0085 alone, a character of a name",
+      "text": "",
+      "trimmed": "",
+      "blank": false
+    },
+    {
+      "name": "U+0085 around a name, a character of a name",
+      "text": "name",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "U+FEFF alone, a character of a name",
+      "text": "﻿",
+      "trimmed": "﻿",
+      "blank": false
+    },
+    {
+      "name": "U+FEFF around a name, a character of a name",
+      "text": "﻿name﻿",
+      "trimmed": "﻿name﻿",
+      "blank": false
+    },
+    {
+      "name": "U+180E alone, a character of a name",
+      "text": "᠎",
+      "trimmed": "᠎",
+      "blank": false
+    },
+    {
+      "name": "U+180E around a name, a character of a name",
+      "text": "᠎name᠎",
+      "trimmed": "᠎name᠎",
+      "blank": false
+    },
+    {
+      "name": "U+200B alone, a character of a name",
+      "text": "​",
+      "trimmed": "​",
+      "blank": false
+    },
+    {
+      "name": "U+200B around a name, a character of a name",
+      "text": "​name​",
+      "trimmed": "​name​",
+      "blank": false
+    },
+    {
+      "name": "U+200C alone, a character of a name",
+      "text": "‌",
+      "trimmed": "‌",
+      "blank": false
+    },
+    {
+      "name": "U+200C around a name, a character of a name",
+      "text": "‌name‌",
+      "trimmed": "‌name‌",
+      "blank": false
+    },
+    {
+      "name": "U+200D alone, a character of a name",
+      "text": "‍",
+      "trimmed": "‍",
+      "blank": false
+    },
+    {
+      "name": "U+200D around a name, a character of a name",
+      "text": "‍name‍",
+      "trimmed": "‍name‍",
+      "blank": false
+    },
+    {
+      "name": "U+2060 alone, a character of a name",
+      "text": "⁠",
+      "trimmed": "⁠",
+      "blank": false
+    },
+    {
+      "name": "U+2060 around a name, a character of a name",
+      "text": "⁠name⁠",
+      "trimmed": "⁠name⁠",
+      "blank": false
+    },
+    {
+      "name": "U+0000 alone, a character of a name",
+      "text": "\u0000",
+      "trimmed": "\u0000",
+      "blank": false
+    },
+    {
+      "name": "U+0000 around a name, a character of a name",
+      "text": "\u0000name\u0000",
+      "trimmed": "\u0000name\u0000",
+      "blank": false
+    },
+    {
+      "name": "U+007F alone, a character of a name",
+      "text": "",
+      "trimmed": "",
+      "blank": false
+    },
+    {
+      "name": "U+007F around a name, a character of a name",
+      "text": "name",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "every white-space character and nothing else",
+      "text": "\t\n\u000b\f\r                  　",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "every white-space character around a name",
+      "text": "\t\n\u000b\f\r                  　name\t\n\u000b\f\r                  　",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "white space before a name only",
+      "text": " \t name",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "white space after a name only",
+      "text": "name\r\n",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "white space inside a name is kept",
+      "text": " order assistant　",
+      "trimmed": "order assistant",
+      "blank": false
+    },
+    {
+      "name": "a byte order mark inside white space",
+      "text": " ﻿ ",
+      "trimmed": "﻿",
+      "blank": false
+    },
+    {
+      "name": "white space inside two byte order marks",
+      "text": "﻿ ﻿",
+      "trimmed": "﻿ ﻿",
+      "blank": false
+    },
+    {
+      "name": "a next-line character after white space",
+      "text": "name ",
+      "trimmed": "name ",
+      "blank": false
+    },
+    {
+      "name": "a unit separator before white space",
+      "text": "\u001f name",
+      "trimmed": "\u001f name",
+      "blank": false
+    },
+    {
+      "name": "fifty spaces",
+      "text": "                                                  ",
+      "trimmed": "",
+      "blank": true
+    },
+    {
+      "name": "a name between fifty spaces",
+      "text": "                                                  name                                                  ",
+      "trimmed": "name",
+      "blank": false
+    },
+    {
+      "name": "a lone surrogate between spaces",
+      "text": " \ud800 ",
+      "trimmed": "\ud800",
+      "blank": false
     }
   ]
 }
