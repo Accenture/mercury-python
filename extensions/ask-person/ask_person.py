@@ -415,6 +415,20 @@ def _b64u_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(padded.encode("ascii"))
 
 
+def _part_bytes(text: str) -> bytes | None:
+    """The bytes of a ticket's payload or signature part, or None when the part is not canonical
+    base64url without padding: the alphabet from start to end, and the one spelling the encoder
+    gives its bytes - a part that ends in a newline, carries a character too many or leaves bits
+    over in its last character is refused, never read as the ticket it resembles."""
+    if not BASE64URL.fullmatch(text):
+        return None
+    try:
+        data = _b64u_decode(text)
+    except ValueError:  # base64's own error: a length no encoding has
+        return None
+    return data if _b64u(data) == text else None
+
+
 def canonical_json(value: Any) -> str:
     """The canonical JSON a ticket's payload is signed as: keys sorted, no spaces, Unicode kept -
     the same rule as the MCP binding's schema digest."""
@@ -423,6 +437,10 @@ def canonical_json(value: Any) -> str:
 
 def _mac(payload: bytes, key: bytes) -> bytes:
     return hmac.new(key, payload, hashlib.sha256).digest()
+
+
+# an HMAC-SHA256 is 32 bytes: a signature part of another length is malformed, never compared
+_MAC_BYTES = 32
 
 
 def issue_ticket(payload: Mapping[str, Any], key: bytes) -> str:
@@ -457,20 +475,20 @@ _TICKET_MALFORMED = "Ticket is malformed"
 
 def verify_ticket(ticket: str, keys: Sequence[bytes], now: float) -> dict[str, Any]:
     """The payload of a ticket this process issued, or a TicketError: 400 when the ticket is
-    malformed or of another version, 403 when no key signs it, 410 when it has expired."""
+    malformed or of another version, 403 when no key signs it, 410 when it has expired. A ticket
+    is well-formed when it has the three parts, its payload and its signature are canonical
+    base64url without padding and the signature is as long as the MAC; one that is not is
+    malformed whatever it resembles, so a 403 is a well-formed ticket that no key signs."""
     parts = ticket.split(".")
     if len(parts) != 3 or not all(parts):
         raise TicketError(400, _TICKET_MALFORMED)
     version, encoded, signature = parts
     if version != TICKET_VERSION:
         raise TicketError(400, f"Ticket version {version} is not supported")
-    if not BASE64URL.match(encoded) or not BASE64URL.match(signature):
+    payload_bytes = _part_bytes(encoded)
+    mac = _part_bytes(signature)
+    if payload_bytes is None or mac is None or len(mac) != _MAC_BYTES:
         raise TicketError(400, _TICKET_MALFORMED)
-    try:
-        payload_bytes = _b64u_decode(encoded)
-        mac = _b64u_decode(signature)
-    except ValueError as exc:  # base64's own error and a UnicodeEncodeError are both ValueErrors
-        raise TicketError(400, _TICKET_MALFORMED) from exc
     if not any(hmac.compare_digest(_mac(payload_bytes, key), mac) for key in keys):
         raise TicketError(403, "Ticket signature is invalid")
     try:

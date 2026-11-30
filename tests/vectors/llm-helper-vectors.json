@@ -1,7 +1,7 @@
 {
   "contract": "llm-helper",
   "version": 1,
-  "description": "One contract, two function hosts. mercury-python and mercury-nodejs ship this file byte-identical and run every case against their own fake of the Anthropic SDK, so the two helpers cannot drift apart. A case's config may name llm.backend, and the harness then installs its fake under that backend's shape (bedrock: no server-side fallbacks, the messages namespace, and the model id by surface - llm.aws.api mantle, the default, prefixes a bare id with anthropic.; runtime sends every id as written). A case names the route, the config keys in force, the request body and what the fake provider does; the expectation is the exact SDK call (namespace, parameters, options), then either the reply map or the error (status and message fragments) for llm.chat, or the head, the segments in order, the terminal metadata (a subset) or the in-band error for llm.stream.",
+  "description": "One contract, two function hosts. mercury-python and mercury-nodejs ship this file byte-identical and run every case against their own fake of the Anthropic SDK, so the two helpers cannot drift apart. A case's config may name llm.backend, and the harness then installs its fake under that backend's shape (bedrock: no server-side fallbacks, the messages namespace, and the model id by surface - llm.aws.api mantle, the default, prefixes a bare id with anthropic.; runtime sends every id as written). A case names the route, the config keys in force, the request body and what the fake provider does; the expectation is the exact SDK call (namespace, parameters, options), then either the reply map or the error (status and message fragments) for llm.chat, or the head, the segments in order, the terminal metadata (a subset) or the in-band error for llm.stream. numbers states how a number is read, the same in both packs: its own description gives the rule and what the harness checks.",
   "provider_kinds": {
     "message": "succeeds: deltas are the token batches; text is the final message text (default: the deltas joined); usage, model, stop_reason, request_id (the request-id response header), stop_details",
     "status": "an HTTP error from the API: status, type, message, request_id; after = the number of deltas delivered before it is raised (0: at open), deltas = those batches",
@@ -9,6 +9,823 @@
     "timeout": "the SDK's own timeout error",
     "credential": "the SDK found no credential (it raises a bare TypeError before sending anything)",
     "hang": "never answers - the helper's own deadline must fire"
+  },
+  "numbers": {
+    "description": "How a number is read, the same in both packs: one list of values, each read as a whole number, as a duration and as the pages of a PDF. whole is the whole number the value spells, duration the seconds it spells, pages the ranges [first, last] it names, in the order named; null where it spells none, and \"absent\" for a null, which is a field left out. The rule: a whole number is a JSON number with a whole value (16000, or 16000.0, which one runtime cannot tell from it) or a string of the ASCII digits 0 to 9, up to 9007199254740991, the largest whole number both runtimes hold exactly; a duration is such a number of seconds, or ASCII digits and one of s, m, h, d, up to that many seconds; pages are numbers from 1 and ranges of them, joined by commas. The white space both runtimes' own trim takes (tab to carriage return, space, no-break space and the other space separators, the line and paragraph separators) is ignored around a whole number and a duration and anywhere in pages; any other character spells nothing - a sign, an underscore, a point, a digit of another script, a byte order mark. The harness reads each value as params.max_tokens (minimum 1) of llm.chat and, when it is a string, as the setting llm.max.retries (minimum 0): the SDK call carries the number, or the request is refused before any provider call. It reads it as the ttl (minimum 1) and as the retention (minimum 0) of a first loop turn on the memory store: the stored record lives that many seconds, or carries that retention, or the turn is refused before any provider call and no record is stored. It reads it as attachments[0].pages through the request check, which decides the shape before any file is read. A field refuses a number below its minimum as it refuses a value that spells none: status 400 and the text of refusals for its kind, {name} being the field and {minimum} its minimum.",
+    "refusals": {
+      "whole": "{name} must be a whole number >= {minimum}",
+      "duration": "{name} must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d) >= {minimum}",
+      "pages": "{name} must name pages from 1, such as 13 or 1-3,7"
+    },
+    "probes": [
+      {
+        "name": "ascii-digits",
+        "value": "512",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "a-single-digit",
+        "value": "1",
+        "whole": 1,
+        "duration": 1,
+        "pages": [
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "name": "zero-as-text",
+        "value": "0",
+        "whole": 0,
+        "duration": 0,
+        "pages": null
+      },
+      {
+        "name": "leading-zeros",
+        "value": "007",
+        "whole": 7,
+        "duration": 7,
+        "pages": [
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "name": "forty-leading-zeros",
+        "value": "00000000000000000000000000000000000000001",
+        "whole": 1,
+        "duration": 1,
+        "pages": [
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "name": "spaces-around",
+        "value": " 512 ",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "a-tab-and-a-newline-around",
+        "value": "\t512\n",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "no-break-spaces-around",
+        "value": "\u00a0512\u00a0",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "an-ideographic-space-before",
+        "value": "\u3000512",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "a-line-separator-before",
+        "value": "\u2028512",
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "a-space-inside",
+        "value": "5 12",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "a-byte-order-mark-before",
+        "value": "\ufeff512",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-byte-order-mark-after",
+        "value": "512\ufeff",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-next-line-character-after",
+        "value": "512\u0085",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-file-separator-before",
+        "value": "\u001c512",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-unit-separator-after",
+        "value": "512\u001f",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-zero-width-space-before",
+        "value": "\u200b512",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "empty-text",
+        "value": "",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "blank-text",
+        "value": " ",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-plus-sign",
+        "value": "+5",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-minus-sign",
+        "value": "-5",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-underscore",
+        "value": "5_0",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-point-in-text",
+        "value": "5.0",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-exponent-in-text",
+        "value": "5e2",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "hexadecimal-text",
+        "value": "0x10",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-word",
+        "value": "five",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-arabic-indic-digit",
+        "value": "\u0663",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "arabic-indic-digits",
+        "value": "\u0665\u0661\u0662",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "ascii-then-arabic-indic",
+        "value": "5\u0663",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "fullwidth-digits",
+        "value": "\uff15\uff11\uff12",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-devanagari-digit",
+        "value": "\u096b",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-mathematical-bold-digit",
+        "value": "\ud835\udfd3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "superscript-two",
+        "value": "\u00b2",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "ascii-then-superscript",
+        "value": "5\u00b2",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "subscript-two",
+        "value": "\u2082",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-circled-digit",
+        "value": "\u2460",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-vulgar-fraction",
+        "value": "\u00bd",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-roman-numeral",
+        "value": "\u2167",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-ideographic-number",
+        "value": "\u4e94",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "the-largest-whole-number-as-text",
+        "value": "9007199254740991",
+        "whole": 9007199254740991,
+        "duration": 9007199254740991,
+        "pages": [
+          [
+            9007199254740991,
+            9007199254740991
+          ]
+        ]
+      },
+      {
+        "name": "one-above-the-largest-as-text",
+        "value": "9007199254740992",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "twenty-nines",
+        "value": "99999999999999999999",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "four-hundred-nines",
+        "value": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "five-thousand-nines",
+        "value": "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-number",
+        "value": 512,
+        "whole": 512,
+        "duration": 512,
+        "pages": [
+          [
+            512,
+            512
+          ]
+        ]
+      },
+      {
+        "name": "zero",
+        "value": 0,
+        "whole": 0,
+        "duration": 0,
+        "pages": null
+      },
+      {
+        "name": "a-negative-number",
+        "value": -5,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "the-largest-whole-number",
+        "value": 9007199254740991,
+        "whole": 9007199254740991,
+        "duration": 9007199254740991,
+        "pages": [
+          [
+            9007199254740991,
+            9007199254740991
+          ]
+        ]
+      },
+      {
+        "name": "one-above-the-largest",
+        "value": 9007199254740992,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-number-of-twenty-nines",
+        "value": 99999999999999999999,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-float-with-a-whole-value",
+        "value": 16000.0,
+        "whole": 16000,
+        "duration": 16000,
+        "pages": [
+          [
+            16000,
+            16000
+          ]
+        ]
+      },
+      {
+        "name": "float-zero",
+        "value": 0.0,
+        "whole": 0,
+        "duration": 0,
+        "pages": null
+      },
+      {
+        "name": "negative-zero",
+        "value": -0.0,
+        "whole": 0,
+        "duration": 0,
+        "pages": null
+      },
+      {
+        "name": "a-negative-float-with-a-whole-value",
+        "value": -1.0,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-float-with-a-fraction",
+        "value": 2.5,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-float-just-above-a-whole-value",
+        "value": 5.000000000000001,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "the-largest-whole-number-as-a-float",
+        "value": 9007199254740991.0,
+        "whole": 9007199254740991,
+        "duration": 9007199254740991,
+        "pages": [
+          [
+            9007199254740991,
+            9007199254740991
+          ]
+        ]
+      },
+      {
+        "name": "a-float-above-the-largest",
+        "value": 1e+16,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-huge-float",
+        "value": 1e+300,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "true",
+        "value": true,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "false",
+        "value": false,
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "null",
+        "value": null,
+        "whole": "absent",
+        "duration": "absent",
+        "pages": "absent"
+      },
+      {
+        "name": "a-list",
+        "value": [
+          5
+        ],
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-map",
+        "value": {
+          "value": 5
+        },
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "minutes",
+        "value": "30m",
+        "whole": null,
+        "duration": 1800,
+        "pages": null
+      },
+      {
+        "name": "hours",
+        "value": "12h",
+        "whole": null,
+        "duration": 43200,
+        "pages": null
+      },
+      {
+        "name": "days",
+        "value": "2d",
+        "whole": null,
+        "duration": 172800,
+        "pages": null
+      },
+      {
+        "name": "seconds",
+        "value": "45s",
+        "whole": null,
+        "duration": 45,
+        "pages": null
+      },
+      {
+        "name": "zero-days",
+        "value": "0d",
+        "whole": null,
+        "duration": 0,
+        "pages": null
+      },
+      {
+        "name": "spaces-around-a-duration",
+        "value": " 2d ",
+        "whole": null,
+        "duration": 172800,
+        "pages": null
+      },
+      {
+        "name": "a-space-before-the-unit",
+        "value": "2 d",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-upper-case-unit",
+        "value": "2D",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-unknown-unit",
+        "value": "2w",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "two-units",
+        "value": "1d12h",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-fraction-of-an-hour",
+        "value": "1.5h",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-unit-alone",
+        "value": "d",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "arabic-indic-hours",
+        "value": "\u0663h",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "fullwidth-hours",
+        "value": "\uff11\uff12h",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-fullwidth-unit",
+        "value": "2\uff44",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-byte-order-mark-before-a-duration",
+        "value": "\ufeff2d",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-next-line-character-after-a-duration",
+        "value": "2d\u0085",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "the-most-days",
+        "value": "104249991374d",
+        "whole": null,
+        "duration": 9007199254713600,
+        "pages": null
+      },
+      {
+        "name": "one-day-more",
+        "value": "104249991375d",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "twenty-nines-of-days",
+        "value": "99999999999999999999d",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-range-of-pages",
+        "value": "1-3",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
+        "name": "pages-and-ranges",
+        "value": "1-3,7",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            1,
+            3
+          ],
+          [
+            7,
+            7
+          ]
+        ]
+      },
+      {
+        "name": "pages-in-the-order-named",
+        "value": "7,1-3",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            7,
+            7
+          ],
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
+        "name": "pages-with-spaces",
+        "value": " 2 - 3 , 1 ",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            2,
+            3
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      },
+      {
+        "name": "pages-with-no-break-spaces",
+        "value": "1\u00a0-\u00a03",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            1,
+            3
+          ]
+        ]
+      },
+      {
+        "name": "pages-with-a-byte-order-mark",
+        "value": "1\ufeff-3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "pages-with-a-next-line-character",
+        "value": "1\u0085-3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-arabic-indic-page",
+        "value": "1-\u0663",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "fullwidth-pages",
+        "value": "\uff11-\uff13",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-fullwidth-hyphen",
+        "value": "1\uff0d3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "an-en-dash",
+        "value": "1\u20133",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-range-from-page-zero",
+        "value": "0-3",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      },
+      {
+        "name": "a-range-to-the-largest-page",
+        "value": "1-9007199254740991",
+        "whole": null,
+        "duration": null,
+        "pages": [
+          [
+            1,
+            9007199254740991
+          ]
+        ]
+      },
+      {
+        "name": "a-range-beyond-the-largest-page",
+        "value": "1-9007199254740992",
+        "whole": null,
+        "duration": null,
+        "pages": null
+      }
+    ]
   },
   "cases": [
     {

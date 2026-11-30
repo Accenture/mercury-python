@@ -429,6 +429,23 @@ def _parse_methods(index: int, raw_methods: Any) -> list[str]:
     return methods
 
 
+def _parse_flag(index: int, entry: Mapping[str, Any], key: str) -> bool:
+    """A boolean of an entry - ``tracing``, ``stream``, ``upload`` - read as the Java engine reads
+    it: ``true`` turns it on, the boolean or the text in any letter case, which is what a
+    ``${NAME:default}`` reference resolves to; ``false``, no value and an empty one leave it off.
+    The engine reads any other value as off without a word, which is how a flag meant to be on
+    stays off - so here it fails the load, by the entry and the flag."""
+    value = _lookup(entry, key)
+    if value is None or value == "":
+        return False
+    if isinstance(value, bool):
+        return value
+    lowered = value.lower() if isinstance(value, str) else ""
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    raise AppException(400, f"rest[{index}] '{key}' must be true or false")
+
+
 def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str, CorsInfo],
                  header_blocks: Mapping[str, HeaderInfo]) -> RouteInfo:
     service = _parse_service(index, entry)
@@ -453,9 +470,9 @@ def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str,
         timeout_ms=parse_timeout(_lookup(entry, "timeout")),
         cors=cors, headers=headers,
         authentication=_text(_lookup(entry, "authentication")),
-        tracing=_lookup(entry, "tracing") is True,
-        stream=_lookup(entry, "stream") is True,
-        upload=_lookup(entry, "upload") is True,
+        tracing=_parse_flag(index, entry, "tracing"),
+        stream=_parse_flag(index, entry, "stream"),
+        upload=_parse_flag(index, entry, "upload"),
         trace_id_header=_text(_lookup(entry, "trace.id.header")),
         correlation_id_header=_text(_lookup(entry, "correlation.id.header")),
         traceparent_header=_text(_lookup(entry, "traceparent.header")),

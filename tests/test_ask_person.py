@@ -100,7 +100,7 @@ def _case(section: str, name: str) -> dict[str, Any]:
 
 def test_the_vector_file_is_the_shared_contract() -> None:
     assert VECTORS["contract"] == "ask-person"
-    assert VECTORS["version"] == 2
+    assert VECTORS["version"] == 3
     for section in ("ticket_cases", "verify_cases", "message_cases", "readvice_cases", "reply_cases",
                     "outcome_cases", "record_cases", "answer_cases", "transition_cases"):
         assert VECTORS[section], section
@@ -239,6 +239,42 @@ def test_requested_at_defaults_to_now_and_the_expiry_follows_the_ttl() -> None:
     payload = ask.verify_ticket(event["ticket"], [KEY.encode()], time.time())
     assert payload == {"g": "order-assistant", "c": "order-1002-case", "t": 2, "k": "approval", "e": int(expires)}
     assert event["link"] == f"{REPLY_URL}/ask/{event['ticket']}"
+
+
+_BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def _verifies(ticket: str, now: int) -> bool:
+    try:
+        ask.verify_ticket(ticket, [KEY.encode()], now)
+    except ask.TicketError:
+        return False
+    return True
+
+
+def _respelled(part: str) -> list[str]:
+    """The texts one character away from a ticket part at its end: a character more, a character fewer, and
+    the last character replaced - among them every spelling a lenient decoder reads as the part itself."""
+    more = [part + extra for extra in [*_BASE64URL, "=", "\n"]]
+    other = [part[:-1] + last for last in _BASE64URL if last != part[-1]]
+    return [*more, part[:-1], *other]
+
+
+def test_a_ticket_has_one_spelling() -> None:
+    """For a payload part of every length base64url without padding can have, the ticket as issued verifies
+    and no other spelling of its payload or its signature does."""
+    now = 1795089600
+    lengths: set[int] = set()
+    for size in range(1, 13):
+        payload = {"g": "order-assistant", "c": "c" * size, "t": 2, "k": "approval", "e": now + 3600}
+        ticket = ask.issue_ticket(payload, KEY.encode())
+        version, encoded, signature = ticket.split(".")
+        lengths.add(len(encoded) % 4)
+        assert ask.verify_ticket(ticket, [KEY.encode()], now) == payload
+        others = [f"{version}.{part}.{signature}" for part in _respelled(encoded)]
+        others += [f"{version}.{encoded}.{part}" for part in _respelled(signature)]
+        assert [other for other in others if _verifies(other, now)] == [], f"a correlation id of {size} characters"
+    assert lengths == {0, 2, 3}
 
 
 # --- configuration ----------------------------------------------------------------------------------

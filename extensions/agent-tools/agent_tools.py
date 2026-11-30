@@ -46,17 +46,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import fnmatch
 import io
 import ipaddress
 import json
+import os
 import re
 import socket
+import stat
 import sys
 import urllib.robotparser
 import zipfile
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -780,27 +781,223 @@ def decode_utf8(data: bytes, *, truncated: bool) -> str | None:
     return None
 
 
-def _modified(stat: Any) -> str:
-    moment = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
+def _modified(info: os.stat_result) -> str:
+    moment = datetime.fromtimestamp(info.st_mtime, tz=UTC)
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _entry(shown: str, resolved: Path) -> dict[str, Any]:
+def _entry(shown: str, info: os.stat_result) -> dict[str, Any]:
     """One entry of a listing: its path, what it is, its size when it is a file and when it was
     last modified."""
-    stat = resolved.stat()
-    if resolved.is_dir():
+    if stat.S_ISDIR(info.st_mode):
         kind = "directory"
-    elif resolved.is_file():
+    elif stat.S_ISREG(info.st_mode):
         kind = "file"
     else:
         kind = "other"
     return {
         "path": shown,
         "type": kind,
-        "bytes": stat.st_size if kind == "file" else 0,
-        "modified": _modified(stat),
+        "bytes": info.st_size if kind == "file" else 0,
+        "modified": _modified(info),
     }
+
+
+# One item of the pattern a name is matched against: ``*`` any run of characters, ``?`` any one
+# character, any other character itself, or a class - whether it is negated, and its members as
+# ranges.
+_Item = str | tuple[bool, list[tuple[str, str]]]
+
+
+def _match_run(
+    pattern: Sequence[Any], subject: Sequence[Any], star: str, holds: Callable[[Any, Any], bool]
+) -> bool:
+    """Whether a pattern holds a subject from end to end: an item of the pattern holds one item
+    of the subject, and the star any run of them. A mismatch goes back to the last star only,
+    which then takes one item more, so the time is bounded by the two lengths multiplied -
+    however many stars the pattern has."""
+    at = taken = 0
+    star_at = star_taken = -1
+    while taken < len(subject):
+        if at < len(pattern) and pattern[at] == star:
+            star_at, star_taken = at + 1, taken
+            at += 1
+        elif at < len(pattern) and holds(pattern[at], subject[taken]):
+            at += 1
+            taken += 1
+        elif star_at >= 0:
+            star_taken += 1
+            at, taken = star_at, star_taken
+        else:
+            return False
+    while at < len(pattern) and pattern[at] == star:
+        at += 1
+    return at == len(pattern)
+
+
+def _holds_char(item: _Item, char: str) -> bool:
+    """Whether one item of a name's pattern holds a character: ``?`` any, a class by its
+    ranges, a character itself."""
+    if isinstance(item, str):
+        return item in ("?", char)
+    negated, members = item
+    return any(low <= char <= high for low, high in members) != negated
+
+
+def _match_name(items: Sequence[_Item], name: str) -> bool:
+    """Whether the items of one segment hold one name - a file's, a folder's or a host's."""
+    return _match_run(items, name, "*", _holds_char)
+
+
+@dataclass(frozen=True)
+class Glob:
+    """A compiled glob: its segments - ``**`` for any run of folders, else the items a name is
+    matched against; how many of them stand before the first ``**``; how deep the walk goes
+    (``None`` for a recursive pattern); and whether the pattern names folders only."""
+
+    segments: tuple[str | list[_Item], ...]
+    lead: int
+    depth: int | None
+    folders_only: bool
+
+    def test(self, relative: str) -> bool:
+        return _match_run(self.segments, relative.split("/"), "**", _match_name)
+
+    def enters(self, name: str, level: int) -> bool:
+        """Whether the walk goes into a folder it found at a level, counted from 1: only where
+        the pattern can still match something beneath it. Above the first ``**`` the folder's
+        name must match the segment at its level, and a segment must be left for what it
+        holds; beneath the first ``**`` every folder is entered."""
+        if level > self.lead:
+            return self.depth is None
+        return level != self.depth and _match_name(self.segments[level - 1], name)
+
+
+def _class_members(body: str) -> list[tuple[str, str]]:
+    """The members of a glob's class as ranges, a single character as a range of one; a range
+    written backwards holds nothing."""
+    members: list[tuple[str, str]] = []
+    index = 0
+    while index < len(body):
+        ranged = body.startswith("-", index + 1) and index + 2 < len(body)
+        low, high = body[index], body[index + 2 if ranged else index]
+        index += 3 if ranged else 1
+        if low <= high:
+            members.append((low, high))
+    return members
+
+
+def _glob_class(segment: str, at: int) -> tuple[_Item, int]:
+    """The ``[...]`` of a glob that starts at an index of a segment, as an item, with the index
+    of its ``]``; a ``[`` that never closes is itself, and ends where it stands. A ``!`` first
+    negates the class and a ``]`` first is a member of it."""
+    negated = segment.startswith("!", at + 1)
+    start = at + 2 if negated else at + 1
+    close = segment.find("]", start + 1)
+    if close < 0:
+        return "[", at
+    return (negated, _class_members(segment[start:close])), close
+
+
+def _glob_segment(segment: str) -> list[_Item]:
+    """One segment of a glob - or a host pattern - as the items a name is matched against:
+    ``*`` any run of characters, ``?`` one character, ``[...]`` a class, anything else itself."""
+    items: list[_Item] = []
+    index = 0
+    while index < len(segment):
+        char = segment[index]
+        if char == "[":
+            item, index = _glob_class(segment, index)
+            items.append(item)
+        elif char != "*" or items[-1:] != ["*"]:
+            # a run of stars is one
+            items.append(char)
+        index += 1
+    return items
+
+
+def _glob_segments(parts: list[str]) -> list[str | list[_Item]]:
+    """The segments of a glob, compiled: ``**`` stays as it is, a run of them as one, and any
+    other segment becomes its items."""
+    segments: list[str | list[_Item]] = []
+    for part in parts:
+        if part != "**":
+            segments.append(_glob_segment(part))
+        elif segments[-1:] != ["**"]:
+            segments.append(part)
+    return segments
+
+
+def compile_glob(pattern: str) -> Glob:
+    """A glob pattern - ``*`` within a name, ``?`` one character, ``[...]`` a class, ``**`` any
+    number of folders and, at the end of the pattern, everything beneath; a slash at the end for
+    folders only - compiled to a matcher over slash-separated relative paths, with the depth the
+    walk needs. The grammar is this function's, the same in the Node.js twin, so the entries
+    never depend on a runtime's own glob, and the match is made item by item, never by an
+    expression that could try a pattern of many stars in every way."""
+    if pattern.startswith(("/", "\\")) or _DRIVE.match(pattern) or not pattern.strip():
+        raise AppException(400, "glob is not a valid pattern (a pattern is relative to path)")
+    parts = [part for part in pattern.split("/") if part and part != "."]
+    if ".." in parts:
+        raise AppException(400, "glob is not a valid pattern (no .. in a pattern)")
+    if not parts:
+        raise AppException(400, "glob is not a valid pattern (it names no entry)")
+    segments = _glob_segments(parts)
+    recursive = "**" in segments
+    return Glob(
+        tuple(segments),
+        segments.index("**") if recursive else len(segments),
+        None if recursive else len(segments),
+        pattern.endswith("/"),
+    )
+
+
+def _is_folder(entry: os.DirEntry[str]) -> bool:
+    """Whether a directory entry is a folder itself - a link to one is not, and neither is an
+    entry that cannot be asked."""
+    try:
+        return entry.is_dir(follow_symlinks=False)
+    except OSError:
+        return False
+
+
+def _scan_entry(
+    entry: os.DirEntry[str],
+    here: tuple[str, str, int],
+    glob: Glob,
+    found: list[Path],
+    queue: deque[tuple[str, str, int]],
+) -> bool:
+    """One entry of a walk, in the directory the walk is at: it joins ``found`` when the glob
+    matches it, and the queue when it is a directory the glob reaches into. True when the scan
+    limit is passed."""
+    _directory, relative_dir, level = here
+    relative = f"{relative_dir}/{entry.name}" if relative_dir else entry.name
+    if glob.test(relative):
+        found.append(Path(entry.path))
+    if len(found) > SCAN_LIMIT:
+        return True
+    if _is_folder(entry) and glob.enters(entry.name, level):
+        queue.append((entry.path, relative, level + 1))
+    return False
+
+
+def _glob_walk(base: Path, glob: Glob) -> list[Path]:
+    """Every entry under a directory that matches a compiled glob, bounded by the scan limit; a
+    symbolic link is an entry, never descended into."""
+    found: list[Path] = []
+    queue: deque[tuple[str, str, int]] = deque([(str(base), "", 1)])
+    while queue and len(found) <= SCAN_LIMIT:
+        here = queue.popleft()
+        try:
+            with os.scandir(here[0]) as listing:
+                entries = list(listing)
+        except OSError:
+            continue
+        for entry in entries:
+            if _scan_entry(entry, here, glob, found, queue):
+                break
+    return found
 
 
 def _search_matcher(pattern: str, *, regex: bool, case_sensitive: bool) -> re.Pattern[str]:
@@ -824,6 +1021,18 @@ def _text_bytes(resolved: Path) -> bytes | None:
     if binary_kind(data[:8192]) is not None:
         return None
     return data
+
+
+# the end of a line of text: a line feed, with the carriage return before it
+_LINE_END = re.compile(r"\r?\n")
+
+
+def _lines_of(data: bytes) -> list[str]:
+    """The lines of a text file; the newline that ends the file starts no line."""
+    lines = _LINE_END.split(data.decode("utf-8", errors="replace"))
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _match_lines(
@@ -888,44 +1097,64 @@ class FileTools:
         return resolved, relative
 
     def _inside(self, entry: Path) -> Path | None:
-        """The resolved target of a directory entry when it stays inside the workspace, else None."""
+        """The resolved target of a directory entry when it is there and stays inside the
+        workspace, else None."""
         try:
-            resolved = entry.resolve()
+            resolved = entry.resolve(strict=True)
         except (OSError, RuntimeError):
             return None
         if resolved != self.root and self.root not in resolved.parents:
             return None
         return resolved
 
+    def _exposed_entry(
+        self, entry: Path, *, files_only: bool, folders_only: bool
+    ) -> tuple[str, Path, os.stat_result] | None:
+        """A walked entry as the workspace shows it - its relative path, its real path and what
+        it is - or None for one that is hidden, escapes the workspace, is gone, or is not of the
+        kind that counts."""
+        try:
+            relative = entry.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
+        if not self.sandbox.hidden and _is_hidden(relative):
+            return None
+        resolved = self._inside(entry)
+        if resolved is None:
+            return None
+        try:
+            info = resolved.stat()
+        except OSError:
+            return None
+        if files_only and not stat.S_ISREG(info.st_mode):
+            return None
+        if folders_only and not stat.S_ISDIR(info.st_mode):
+            return None
+        return relative, resolved, info
+
     def _walk(
         self, base: Path, pattern: str | None, *, files_only: bool
-    ) -> tuple[list[tuple[str, Path]], bool]:
-        """The entries under a directory, sorted by their workspace-relative path, as (relative,
-        resolved) pairs; hidden entries and entries that escape the workspace are left out. The
-        second value says the walk hit the scan bound."""
-        try:
-            candidates = base.glob(pattern) if pattern else base.iterdir()
-        except (ValueError, NotImplementedError) as exc:
-            raise AppException(400, f"glob is not a valid pattern ({exc})") from exc
-        found: list[tuple[str, Path]] = []
+    ) -> tuple[list[tuple[str, Path, os.stat_result]], bool]:
+        """The entries under a directory, sorted by their workspace-relative path, each with its
+        real path and what it is; hidden entries, entries that escape the workspace and entries
+        that are gone are left out. The second value says the walk hit the scan bound."""
+        folders_only = False
+        candidates: Iterable[Path]
+        if pattern:
+            glob = compile_glob(pattern)
+            folders_only = glob.folders_only
+            candidates = _glob_walk(base, glob)
+        else:
+            candidates = base.iterdir()
+        found: list[tuple[str, Path, os.stat_result]] = []
         bounded = False
-        try:
-            for entry in candidates:
-                if len(found) >= SCAN_LIMIT:
-                    bounded = True
-                    break
-                try:
-                    relative = entry.relative_to(self.root).as_posix()
-                except ValueError:
-                    continue
-                if not self.sandbox.hidden and _is_hidden(relative):
-                    continue
-                resolved = self._inside(entry)
-                if resolved is None or (files_only and not resolved.is_file()):
-                    continue
-                found.append((relative, resolved))
-        except (ValueError, NotImplementedError) as exc:
-            raise AppException(400, f"glob is not a valid pattern ({exc})") from exc
+        for entry in candidates:
+            if len(found) >= SCAN_LIMIT:
+                bounded = True
+                break
+            exposed = self._exposed_entry(entry, files_only=files_only, folders_only=folders_only)
+            if exposed is not None:
+                found.append(exposed)
         found.sort(key=lambda item: item[0])
         return found, bounded
 
@@ -941,6 +1170,16 @@ class FileTools:
                 else f"directory not found: {relative}",
             )
         return base
+
+    def _file_above(self, target: Path) -> str | None:
+        """The workspace-relative path of the file a path runs through where a folder must be,
+        or None when every folder above the path is one or is yet to be made."""
+        for parent in target.parents:
+            if parent.is_dir():
+                return None
+            if parent.exists():
+                return parent.relative_to(self.root).as_posix()
+        return None
 
     def read(self, _headers: dict[str, str], body: Body) -> Any:
         args = _arguments(body, FILE_READ_ROW)
@@ -991,6 +1230,9 @@ class FileTools:
             raise AppException(
                 409, f"{relative} exists - mode overwrite replaces it, append extends it"
             )
+        above = self._file_above(target)
+        if above is not None:
+            raise AppException(400, f"{above} is not a directory")
         target.parent.mkdir(parents=True, exist_ok=True)
         flags = {"create": "xb", "overwrite": "wb", "append": "ab"}[mode]
         try:
@@ -1013,8 +1255,8 @@ class FileTools:
         base = self._directory(path)
         found, bounded = self._walk(base, pattern or None, files_only=False)
         entries: list[dict[str, Any]] = []
-        for shown, resolved in found[:max_entries]:
-            entries.append(_entry(shown, resolved))
+        for shown, _resolved, info in found[:max_entries]:
+            entries.append(_entry(shown, info))
         truncated = bounded or len(found) > max_entries
         log.info("file.list 200 %d entries%s", len(entries), _CUT_MARK if truncated else "")
         return {"entries": entries, "truncated": truncated}
@@ -1037,16 +1279,21 @@ class FileTools:
         matches: list[dict[str, Any]] = []
         searched = 0
         truncated = bounded
-        for shown, resolved in found:
+        for shown, resolved, _info in found:
             if truncated and len(matches) >= max_results:
                 break
             data = _text_bytes(resolved)
             if data is None:
                 continue
             searched += 1
-            lines = data.decode("utf-8", errors="replace").splitlines()
             if _match_lines(
-                lines, matcher, shown, matches, context=context, width=width, limit=max_results
+                _lines_of(data),
+                matcher,
+                shown,
+                matches,
+                context=context,
+                width=width,
+                limit=max_results,
             ):
                 truncated = True
             if truncated and len(matches) >= max_results:
@@ -1148,14 +1395,27 @@ def document_kind(data: bytes, suffix: str) -> str | None:
     return "text"
 
 
+# one part of a page selection: a page number, or two with a dash between; \d is the digits 0 to 9
+# only under re.ASCII - without the flag it would let in the digits of every script
+_PAGE_SPAN = re.compile(r"(\d+)(?:-(\d+))?", re.ASCII)
+
+
+def _page_number(digits: str) -> int:
+    """A run of digits as a page number; a run too long for the integer reader is a page beyond
+    any document."""
+    try:
+        return int(digits)
+    except ValueError:
+        return sys.maxsize
+
+
 def _page_span(part: str) -> tuple[int, int]:
     """``7`` or ``1-3`` to the first and the last page number it names, counted from 1."""
-    first, dash, last = part.partition("-")
-    try:
-        start = int(first)
-        end = int(last) if dash else start
-    except ValueError as exc:
-        raise AppException(400, "pages must be page numbers and ranges such as 1-3,7") from exc
+    match = _PAGE_SPAN.fullmatch(part)
+    if match is None:
+        raise AppException(400, "pages must be page numbers and ranges such as 1-3,7")
+    start = _page_number(match.group(1))
+    end = start if match.group(2) is None else _page_number(match.group(2))
     if start < 1 or end < start:
         raise AppException(
             400, "pages must be page numbers and ranges such as 1-3,7, counted from 1"
@@ -1282,6 +1542,15 @@ _VOID_TAGS = frozenset(
 _SPACES = re.compile(r"[ \t\r\n\f\v]+")
 
 
+def _safe_join(base: str, href: str) -> str:
+    """A reference joined to the address it was read at; one that cannot be read as an address
+    stays as written."""
+    try:
+        return urljoin(base, href)
+    except ValueError:
+        return href
+
+
 def _is_chrome(attrs: list[tuple[str, str | None]]) -> bool:
     for name, value in attrs:
         if name == "role" and (value or "").strip().lower() in _DROP_ROLES:
@@ -1354,9 +1623,9 @@ class HtmlText(HTMLParser):
         """Open a link when the element has a target a reader can follow - not a fragment, a
         script, a mail or a phone link; the link that was open is closed first."""
         href = dict(attrs).get("href")
-        if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")):
+        if href and not href.lower().startswith(("#", "javascript:", "mailto:", "tel:")):
             self._end_link()
-            self._href = urljoin(self.base_url, href) if self.base_url else href
+            self._href = _safe_join(self.base_url, href) if self.base_url else href
             self._link_text = []
 
     # -- the parser's callbacks
@@ -1526,21 +1795,44 @@ def parse_host_rules(entries: tuple[str, ...]) -> tuple[HostRule, ...]:
             if scheme not in ("http", "https"):
                 raise ToolsError(f"{WEB_ALLOW}: {entry} - the scheme must be http or https")
         if "/" in text or "?" in text or "@" in text or not text:
-            raise ToolsError(
-                f"{WEB_ALLOW}: {entry} is not a host pattern (a host, a *.pattern, "
-                f"optionally with http:// or a :port)"
-            )
-        port: int | None = None
-        host = text
-        if text.startswith("["):
-            host, _, rest = text[1:].partition("]")
-            if rest.startswith(":"):
-                port = _port(entry, rest[1:])
-        elif text.count(":") == 1:
-            host, _, port_text = text.partition(":")
-            port = _port(entry, port_text)
+            raise _not_a_host_pattern(entry)
+        host, port = _host_and_port(entry, text)
         rules.append(HostRule(pattern=host.lower().rstrip("."), scheme=scheme, port=port))
     return tuple(rules)
+
+
+def _not_a_host_pattern(entry: str) -> ToolsError:
+    return ToolsError(
+        f"{WEB_ALLOW}: {entry} is not a host pattern (a host, a *.pattern, "
+        f"optionally with http:// or a :port)"
+    )
+
+
+def _is_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def _host_and_port(entry: str, text: str) -> tuple[str, int | None]:
+    """The host of a pattern, and its port when it names one: ``[::1]:8080`` for an address in
+    brackets, ``host:8443`` when there is one colon. Brackets that hold no address are a class
+    of the pattern (``[ab].example.com``); brackets that never close, and an address in
+    brackets with anything but a port after it, are no host pattern."""
+    if text.startswith("["):
+        inside, closed, rest = text[1:].partition("]")
+        if not closed:
+            raise _not_a_host_pattern(entry)
+        if _is_address(inside):
+            if rest and not rest.startswith(":"):
+                raise _not_a_host_pattern(entry)
+            return inside, (_port(entry, rest[1:]) if rest else None)
+    if text.count(":") == 1:
+        host, _, port_text = text.partition(":")
+        return host, _port(entry, port_text)
+    return text, None
 
 
 def _port(entry: str, text: str) -> int:
@@ -1551,6 +1843,19 @@ def _port(entry: str, text: str) -> int:
     if not 1 <= port <= 65535:
         raise ToolsError(f"{WEB_ALLOW}: {entry} - the port must be between 1 and 65535")
     return port
+
+
+# what a URL is told when it is no http(s) address, or none the reader can take apart
+_NOT_A_WEB_ADDRESS = "url must start with https:// (or http:// for a host listed with it)"
+
+
+def _url_parts(url: str) -> SplitResult:
+    """A URL taken apart; one the reader refuses - brackets that hold no address - is no web
+    address."""
+    try:
+        return urlsplit(url.strip())
+    except ValueError as exc:
+        raise AppException(400, _NOT_A_WEB_ADDRESS) from exc
 
 
 @dataclass(frozen=True)
@@ -1569,7 +1874,8 @@ class WebSandbox:
         """Whether a host is listed at all, and whether it is allowed over this scheme and port."""
         listed = False
         for rule in self.rules:
-            if not fnmatch.fnmatchcase(host, rule.pattern):
+            # a host pattern is one segment of a glob, read and matched by the same functions
+            if not _match_name(_glob_segment(rule.pattern), host):
                 continue
             listed = True
             if (scheme == "https" or rule.scheme == "http") and (
@@ -1582,12 +1888,10 @@ class WebSandbox:
         """The URL a tool may fetch, by the allowlist alone (no network): an http(s) URL without
         credentials, whose host is listed for its scheme and port. Anything else is a 400 that
         names the rule; the fragment is dropped."""
-        parts = urlsplit(url.strip())
+        parts = _url_parts(url)
         scheme = parts.scheme.lower()
         if scheme not in ("http", "https"):
-            raise AppException(
-                400, "url must start with https:// (or http:// for a host listed with it)"
-            )
+            raise AppException(400, _NOT_A_WEB_ADDRESS)
         if parts.username is not None or parts.password is not None:
             raise AppException(400, "url must not carry credentials")
         host = (parts.hostname or "").lower().rstrip(".")
@@ -1659,26 +1963,66 @@ async def _resolve(host: str, port: int) -> list[ipaddress.IPv4Address | ipaddre
     return addresses
 
 
+# The address blocks the web tools refuse by default, each with the kind a refusal names and, for
+# the reader, what the block is. The first row that holds an address decides, and a row holds only
+# addresses of its own family. An IPv4 address is public unless a row holds it: the rows are the
+# special-purpose blocks that are not globally reachable, and the shared address space. An IPv6
+# address is public only inside the global unicast block and outside the four blocks set aside
+# within it; every other IPv6 address is refused by the last row, an IPv4-mapped one among them,
+# so no block has to be listed to be refused. The rows are written out, never asked of the
+# ipaddress module, whose own lists differ from one Python version to the next, and the Node.js
+# twin carries the same text.
+_ADDRESS_TABLE = """
+127.0.0.0/8       loopback
+169.254.0.0/16    link-local
+224.0.0.0/4       multicast
+0.0.0.0/32        unspecified
+0.0.0.0/8         private       this network
+10.0.0.0/8        private
+100.64.0.0/10     private       the shared address space of carrier-grade NAT
+172.16.0.0/12     private
+192.0.0.0/24      private       IETF protocol assignments
+192.0.2.0/24      private       documentation
+192.168.0.0/16    private
+198.18.0.0/15     private       benchmarking
+198.51.100.0/24   private       documentation
+203.0.113.0/24    private       documentation
+240.0.0.0/4       private       reserved, the limited broadcast address among it
+::1/128           loopback
+fe80::/10         link-local
+ff00::/8          multicast
+::/128            unspecified
+fc00::/7          private       unique local
+2001::/23         private       IETF protocol assignments, Teredo among them
+2001:db8::/32     private       documentation
+2002::/16         private       6to4
+3fff::/20         private       documentation
+2000::/3          public        global unicast
+::/0              reserved      every other IPv6 address, the IPv4-mapped ones among them
+"""
+
+
+def _address_ranges(
+    table: str,
+) -> tuple[tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, str | None], ...]:
+    """The rows of the table as a block and its kind - ``None`` for a public block."""
+    rows = [line.split() for line in table.splitlines() if line]
+    return tuple(
+        (ipaddress.ip_network(row[0]), None if row[1] == "public" else row[1]) for row in rows
+    )
+
+
+_ADDRESS_RANGES = _address_ranges(_ADDRESS_TABLE)
+
+
 def address_kind(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
     """Why an address is refused by default - loopback, private, link-local, multicast,
-    reserved or unspecified - or ``None`` for a public address."""
-    candidate: ipaddress.IPv4Address | ipaddress.IPv6Address = address
-    if isinstance(address, ipaddress.IPv6Address):
-        mapped = address.ipv4_mapped
-        if mapped is not None:
-            candidate = mapped
-    if candidate.is_loopback:
-        return "loopback"
-    if candidate.is_link_local:
-        return "link-local"
-    if candidate.is_multicast:
-        return "multicast"
-    if candidate.is_unspecified:
-        return "unspecified"
-    if candidate.is_private:
-        return "private"
-    if candidate.is_reserved:
-        return "reserved"
+    reserved or unspecified - or ``None`` for a public address: the kind of the first row of
+    the table that holds it. A block holds only addresses of its own family, so an IPv4-mapped
+    IPv6 address is an IPv6 address outside the global unicast block, and is refused."""
+    for network, kind in _ADDRESS_RANGES:
+        if address in network:
+            return kind
     return None
 
 
@@ -1785,16 +2129,23 @@ class _Crawl:
     truncated: bool = False
 
 
+def _site(parts: SplitResult) -> tuple[str, str, int | None]:
+    """The site a URL is on, as a crawl compares it: its scheme, its host as the URL names it
+    and its port."""
+    return parts.scheme.lower(), (parts.hostname or "").lower(), parts.port
+
+
 def _follow_links(links: list[str], depth: int, crawl: _Crawl) -> None:
     """The links of a page that a crawl goes on to, one link deeper: the ones on its own site and
-    inside its include, each once and without its fragment."""
+    inside its include, each once and without its fragment. A link that cannot be read as an
+    address - brackets that hold none, a port that is no number - is passed over."""
     for link in links:
-        candidate = urlsplit(link)
-        if (
-            candidate.scheme.lower(),
-            (candidate.hostname or "").lower(),
-            candidate.port,
-        ) != crawl.site:
+        try:
+            candidate = urlsplit(link)
+            site = _site(candidate)
+        except ValueError:
+            continue
+        if site != crawl.site:
             continue
         if crawl.include and not _under(candidate.path, crawl.include):
             continue
@@ -1865,7 +2216,7 @@ class WebTools:
             ) as response:
                 location = response.headers.get("Location")
                 if response.status in REDIRECT_STATUSES and location:
-                    return urljoin(urlunsplit(parts), location)
+                    return _safe_join(urlunsplit(parts), location)
                 data, truncated = await self._body(response)
                 content_type = (response.content_type or "").lower()
                 return Fetched(
@@ -2000,7 +2351,7 @@ class WebTools:
         if include is not None and not isinstance(include, str):
             raise AppException(400, "include must be a string")
         start = self.sandbox.check_url(url)
-        site = (start.scheme, (start.hostname or "").lower(), start.port)
+        site = _site(start)
         robots = await self._robots(start)
         start_url = urlunsplit(start)
         crawl = _Crawl(

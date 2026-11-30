@@ -107,7 +107,11 @@ padding. Opaque and clean - no question text, no business data, no person - and 
 it with the key alone, so every channel works without a store. `ask.ticket.previous-key` verifies the tickets issued
 before a rotation. A ticket is accepted as many times as it is presented: single use is the engine's at-most-once
 resume, and the second presentation gets `nothing waiting`. An expired ticket (410) is refused without a call to the
-engine; a malformed one or another version is a 400, one no key signs a 403.
+engine; a malformed one or another version is a 400, one no key signs a 403. A ticket has one spelling: it is
+well-formed only with its three parts, the payload and the signature each canonical base64url without padding - the
+alphabet from start to end, no newline, no stray character, no bits left over in the last one - and the signature as
+long as the MAC, so any other spelling is malformed whatever it resembles and a 403 is a well-formed ticket that no
+key signs.
 
 ## The reply page and endpoint
 

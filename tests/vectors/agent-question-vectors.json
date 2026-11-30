@@ -1,7 +1,7 @@
 {
   "contract": "agent-question",
-  "version": 3,
-  "description": "The agent-question app's shared vectors (RFC-0014, build plan steps 3 and 10): the pure half of extensions/agent-question, run by mercury-python and mercury-nodejs against the same file. Version 3 (round 4): the app reads the question record the main flow keeps and writes nothing - the row a message becomes, the state an answer leaves and the record's transitions moved to the ask-person vectors (version 2). intake_cases pin the event the intake accepts (what it answers the main flow) or the exact 400 that refuses it. click_cases pin the request the automated click sends to the reply endpoint the link names. feed_cases pin the pages the replay and the history read over a fixed set of rows: since(seq, limit) - the rows whose sequence passed the cursor, oldest first, with the cursor to continue from - and before(seq, limit) - the rows before the cursor, newest first, with the cursor of the older page (every row when the cursor is null); more says a page was full.",
+  "version": 4,
+  "description": "The agent-question app's shared vectors (RFC-0014, build plan steps 3 and 10): the pure half of extensions/agent-question, run by mercury-python and mercury-nodejs against the same file. Version 3 (round 4): the app reads the question record the main flow keeps and writes nothing - the row a message becomes, the state an answer leaves and the record's transitions moved to the ask-person vectors (version 2). intake_cases pin the event the intake accepts (what it answers the main flow) or the exact 400 that refuses it. click_cases pin the request the automated click sends to the reply endpoint the link names. feed_cases pin the pages the replay and the history read over a fixed set of rows: since(seq, limit) - the rows whose sequence passed the cursor, oldest first, with the cursor to continue from - and before(seq, limit) - the rows before the cursor, newest first, with the cursor of the older page (every row when the cursor is null); more says a page was full. Version 4 (the numbers a request names): row_id_cases pin the row a decision names in /questions/{id}/decide, and cursor_cases where a device's stream starts - its Last-Event-ID, else its since parameter, else the beginning. Each is one to nineteen ASCII digits from start to end and no larger than 9223372036854775807, the largest number the record's BIGINT id and seq columns hold; anything else is the exact 400. The number read is given as text, since a JSON number past 2^53 is not exact in every reader.",
   "intake_cases": [
     {
       "name": "an approval",
@@ -636,6 +636,587 @@
           "more": false
         }
       ]
+    }
+  ],
+  "row_id_cases": [
+    {
+      "name": "digits",
+      "id": "7",
+      "row": "7"
+    },
+    {
+      "name": "zero",
+      "id": "0",
+      "row": "0"
+    },
+    {
+      "name": "leading zeros are digits",
+      "id": "007",
+      "row": "7"
+    },
+    {
+      "name": "nineteen digits, as many as the largest number has",
+      "id": "0000000000000000007",
+      "row": "7"
+    },
+    {
+      "name": "a number past the whole numbers a double holds exactly",
+      "id": "9007199254740993",
+      "row": "9007199254740993"
+    },
+    {
+      "name": "the largest number a BIGINT column holds",
+      "id": "9223372036854775807",
+      "row": "9223372036854775807"
+    },
+    {
+      "name": "one more than the largest number",
+      "id": "9223372036854775808",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "nineteen nines",
+      "id": "9999999999999999999",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "twenty digits",
+      "id": "00000000000000000007",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "four hundred digits",
+      "id": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a space before and after",
+      "id": " 7 ",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a space after",
+      "id": "7 ",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a space before",
+      "id": " 7",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a space alone",
+      "id": " ",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a newline after",
+      "id": "7\n",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a tab before",
+      "id": "\t7",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a space between digits",
+      "id": "1 0",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a minus sign",
+      "id": "-3",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a plus sign",
+      "id": "+7",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "minus zero",
+      "id": "-0",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an underscore between digits",
+      "id": "1_0",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a thousands separator",
+      "id": "1,000",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a fraction",
+      "id": "1.0",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a decimal point alone",
+      "id": "1.",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an exponent",
+      "id": "1e3",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a hexadecimal prefix",
+      "id": "0x10",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a binary prefix",
+      "id": "0b11",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an octal prefix",
+      "id": "0o17",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a letter",
+      "id": "x",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "digits then a letter",
+      "id": "7x",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "the word NaN",
+      "id": "NaN",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "the word Infinity",
+      "id": "Infinity",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an Arabic-Indic digit (U+0663)",
+      "id": "٣",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a Devanagari digit (U+096D)",
+      "id": "७",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a fullwidth digit (U+FF17)",
+      "id": "７",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a mathematical double-struck digit (U+1D7DF)",
+      "id": "𝟟",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "a superscript two (U+00B2)",
+      "id": "²",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an ASCII digit then an Arabic-Indic one",
+      "id": "1٣",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "an empty id",
+      "id": "",
+      "status": 400,
+      "error": "the row id must be a whole number"
+    },
+    {
+      "name": "no id",
+      "id": null,
+      "status": 400,
+      "error": "the row id must be a whole number"
+    }
+  ],
+  "cursor_cases": [
+    {
+      "name": "digits",
+      "last_event_id": "7",
+      "since": null,
+      "cursor": "7"
+    },
+    {
+      "name": "zero",
+      "last_event_id": "0",
+      "since": null,
+      "cursor": "0"
+    },
+    {
+      "name": "leading zeros are digits",
+      "last_event_id": "007",
+      "since": null,
+      "cursor": "7"
+    },
+    {
+      "name": "nineteen digits, as many as the largest number has",
+      "last_event_id": "0000000000000000007",
+      "since": null,
+      "cursor": "7"
+    },
+    {
+      "name": "a number past the whole numbers a double holds exactly",
+      "last_event_id": "9007199254740993",
+      "since": null,
+      "cursor": "9007199254740993"
+    },
+    {
+      "name": "the largest number a BIGINT column holds",
+      "last_event_id": "9223372036854775807",
+      "since": null,
+      "cursor": "9223372036854775807"
+    },
+    {
+      "name": "one more than the largest number",
+      "last_event_id": "9223372036854775808",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "nineteen nines",
+      "last_event_id": "9999999999999999999",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "twenty digits",
+      "last_event_id": "00000000000000000007",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "four hundred digits",
+      "last_event_id": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a space before and after",
+      "last_event_id": " 7 ",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a space after",
+      "last_event_id": "7 ",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a space before",
+      "last_event_id": " 7",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a space alone",
+      "last_event_id": " ",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a newline after",
+      "last_event_id": "7\n",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a tab before",
+      "last_event_id": "\t7",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a space between digits",
+      "last_event_id": "1 0",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a minus sign",
+      "last_event_id": "-3",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a plus sign",
+      "last_event_id": "+7",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "minus zero",
+      "last_event_id": "-0",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "an underscore between digits",
+      "last_event_id": "1_0",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a thousands separator",
+      "last_event_id": "1,000",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a fraction",
+      "last_event_id": "1.0",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a decimal point alone",
+      "last_event_id": "1.",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "an exponent",
+      "last_event_id": "1e3",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a hexadecimal prefix",
+      "last_event_id": "0x10",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a binary prefix",
+      "last_event_id": "0b11",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "an octal prefix",
+      "last_event_id": "0o17",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a letter",
+      "last_event_id": "x",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "digits then a letter",
+      "last_event_id": "7x",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "the word NaN",
+      "last_event_id": "NaN",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "the word Infinity",
+      "last_event_id": "Infinity",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "an Arabic-Indic digit (U+0663)",
+      "last_event_id": "٣",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a Devanagari digit (U+096D)",
+      "last_event_id": "७",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a fullwidth digit (U+FF17)",
+      "last_event_id": "７",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a mathematical double-struck digit (U+1D7DF)",
+      "last_event_id": "𝟟",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a superscript two (U+00B2)",
+      "last_event_id": "²",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "an ASCII digit then an Arabic-Indic one",
+      "last_event_id": "1٣",
+      "since": null,
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "no Last-Event-ID and no since: the beginning",
+      "last_event_id": null,
+      "since": null,
+      "cursor": "0"
+    },
+    {
+      "name": "an empty Last-Event-ID is none",
+      "last_event_id": "",
+      "since": null,
+      "cursor": "0"
+    },
+    {
+      "name": "since when there is no Last-Event-ID",
+      "last_event_id": null,
+      "since": "5",
+      "cursor": "5"
+    },
+    {
+      "name": "since when the Last-Event-ID is empty",
+      "last_event_id": "",
+      "since": "5",
+      "cursor": "5"
+    },
+    {
+      "name": "an empty since is none",
+      "last_event_id": null,
+      "since": "",
+      "cursor": "0"
+    },
+    {
+      "name": "the Last-Event-ID wins over since",
+      "last_event_id": "7",
+      "since": "5",
+      "cursor": "7"
+    },
+    {
+      "name": "a Last-Event-ID of zero wins over since",
+      "last_event_id": "0",
+      "since": "5",
+      "cursor": "0"
+    },
+    {
+      "name": "a Last-Event-ID that is not a cursor is refused though since is one",
+      "last_event_id": "x",
+      "since": "5",
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a since that is not a cursor",
+      "last_event_id": null,
+      "since": "x",
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a since with a minus sign",
+      "last_event_id": null,
+      "since": "-3",
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a since with a fraction",
+      "last_event_id": null,
+      "since": "1.0",
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a since past the largest number",
+      "last_event_id": null,
+      "since": "9223372036854775808",
+      "status": 400,
+      "error": "Last-Event-ID must be a whole number"
+    },
+    {
+      "name": "a since of the largest number",
+      "last_event_id": null,
+      "since": "9223372036854775807",
+      "cursor": "9223372036854775807"
     }
   ]
 }

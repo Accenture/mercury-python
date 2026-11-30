@@ -286,6 +286,80 @@
    ingested relationship only when it carries the label `_Ingested` and a key. A query that listed a node's labels
    now sees `_Ingested` among them.
 
+4. **The agent tools' address check and globs follow one rule in both packs, and a pattern is matched in bounded time
+   (the code-quality round of 2026-11-29, in lockstep with the Node.js pack).**
+   - *Addresses.* The web tools asked the `ipaddress` module which addresses are private, and its lists differ from
+     one Python version to the next; the Node.js twin kept a shorter list of its own and read an IPv4-mapped IPv6
+     address written in hex as public. Both packs carry one table now, the same text. An IPv4 address is refused
+     inside the special-purpose blocks that are not globally reachable and the shared address space
+     (`100.64.0.0/10`, new here). An IPv6 address is reached only inside the global unicast block `2000::/3`,
+     outside `2001::/23`, `2001:db8::/32`, `2002::/16` and `3fff::/20`: every other IPv6 address is refused, an
+     IPv4-mapped one in any spelling among them.
+   - *Globs.* `file.list` and `file.search` used `Path.glob`, whose reading of `**` changed between Python 3.12 and
+     3.13, and the twin returned nothing for a pattern that ends in `**`. Both packs compile a glob by one grammar
+     and walk the workspace themselves: `**` is any run of folders and, at the end of a pattern, everything beneath;
+     a slash at the end names folders only; a symbolic link is an entry and is never descended into; `..` and an
+     absolute pattern are a 400 by name. A name is matched item by item, so the time is bounded by the pattern's
+     length times the name's however many stars the pattern has, and the walk enters only the folders a pattern can
+     still match beneath. The host patterns of `tools.web.allow` are matched by the same function.
+   - *Smaller differences.* `file.list` skips a symbolic link whose target is gone; `file.write` under a file is 400
+     `<path> is not a directory`; an address on a page that cannot be read stays as written and its link is skipped,
+     and a redirect to one is a 400, where each was a 500; a link's scheme is read in any letter case; `file.search`
+     counts lines by the line feed; `pages` takes the digits 0 to 9 only; an allowlist entry that starts with a
+     class (`[ab].example.com`) is a pattern.
+
+   **Upgrade note:** the agent tools are in no release yet. For an application that runs them from `main`: an address
+   in `100.64.0.0/10` and an IPv4-mapped address are refused unless `tools.web.allow.private=true`, and a glob no
+   longer reaches beneath a symbolic link to a folder.
+
+5. **The LLM helper reads a number, a duration and a page list by one rule in both packs, and a wrong
+   `llm.transcript.audit.grace` or `llm.transcript.audit.retention` stops the start.** A number in a request or a
+   setting was read by each pack's own reader: digits of any script were taken here (`"٣"` was 3, and `"²"` raised
+   while the request was prepared, a 500 where the contract says 400) and the JSON float `16000.0` was refused,
+   while the Node.js twin, which cannot tell it from `16000`, accepted it. One rule now: a JSON number with a whole
+   value, or a string of the digits 0 to 9, with white space ignored around it, at most 9007199254740991; a duration
+   and a page list follow it, and the refusals keep their messages. The audit's grace and retention were read inside
+   the save of a loop's closing turn - a 503 after the model had been called, the turn unsaved; they are read when
+   the helper starts, and a wrong value stops the start by name as the other settings do. The shared vectors gain a
+   `numbers` section of 98 probes. **Upgrade note:** a request that sends a whole number as a float is accepted; one
+   that sends digits of another script, or a number above 9007199254740991, is a 400.
+
+6. **ask-person and agent-question: one rule for a well-formed ticket, and one for a row id and a stream's cursor.**
+   The packs answered a mangled ticket differently, and this one verified a part that ended in a newline. A ticket
+   is well-formed when it has its three parts, the payload and the signature are canonical unpadded base64url from
+   start to end, and the signature is the 32 bytes of the MAC: anything else is 400 `Ticket is malformed`, and a
+   well-formed ticket whose MAC does not verify is 403 `Ticket signature is invalid`. A second spelling of a valid
+   ticket - one that differs only in the unused bits of a last character - was accepted by both packs and is a 400.
+   In agent-question a row id and `Last-Event-ID` went through `int()` (`" 7 "`, `-3`, `+7` and `1_0` passed); both
+   packs read 1 to 19 digits from start to end, at most 9223372036854775807, and answer the 400 that was there for
+   anything else. The shared vectors are `ask-person-vectors.json` version 3 (146 cases) and
+   `agent-question-vectors.json` version 4 (111 cases). **Upgrade note:** none for a ticket the pack issued or an id
+   it returned.
+
+7. **REST automation and the host: an entry's flags as the Java engine reads them, the upload bound in bytes, and
+   the engines' error body where the web framework answered its own.**
+   - A flag of an entry (`tracing`, `stream`, `upload`) was on only for the YAML boolean, so `tracing: "true"` and
+     `tracing: ${TRACING:true}` stayed off without a word. The boolean or the text `true` in any letter case turns
+     it on, as in the Java engine; `false`, no value and an empty one leave it off; any other value, which the
+     engine reads as off silently, fails the start: `rest[N] 'tracing' must be true or false`.
+   - The upload bound counted a text field by the length of its text; it counts the bytes of every part as they
+     arrive.
+   - A keep-alive comment is written only when a keep-alive interval has passed, so a stream that is not
+     Server-Sent Events never carries one and `event.stream.keep.alive: 0` writes none.
+   - A reply the serializer refuses is 500 `Reply cannot be rendered` in the engines' error body, with the edge's
+     `http.request` record, and a streamed segment fails the stream in band; it was the web framework's own page,
+     with no record.
+   - A body over the 16 MiB the host reads into memory is 413 `Request body exceeds 16777216 bytes` in the engines'
+     error body, and an envelope on `POST /api/event` without REST automation; it was the web framework's
+     `text/plain` page.
+   - A part of an upload that is multipart itself is 400
+     `Upload takes text fields and files, not a nested multipart part`; it failed the upload or was dropped, by its
+     place in the body.
+
+   **Upgrade note:** an entry whose flag is written as anything but `true` or `false` stops the start - write `true`
+   or `false`. A text field of an upload counts toward `rest.upload.max.bytes` by its bytes, so a long field in
+   another script counts for more than before.
+
 13. **REST automation: `rest.yaml` as the router of a Python application (RFC-0018 in mercury-composable, build
    plan step 1).** With `rest.automation: true` the host reads one `yaml.rest.automation` location (default
    `classpath:/rest.yaml`, the `resources/rest.yaml` next to the application file; `file:` an absolute path) in the

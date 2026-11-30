@@ -107,6 +107,15 @@ token batches as they are produced.
 Any other `params` key is a 400 that names the supported ones. The current Claude models take no
 sampling parameters (`temperature`, `top_p`, `top_k`), so none is forwarded.
 
+**A number is read the same way by both packs.** A whole number - `params.max_tokens`,
+`params.timeout_ms`, a loop turn's `turn`, a page of `attachments` - is a JSON number with a whole
+value (`16000`, or `16000.0`, which one runtime cannot tell from it) or a string of the ASCII digits
+0 to 9 (`"16000"`), up to 9007199254740991, the largest whole number both runtimes hold exactly; a
+whole-number key of the configuration is read as such a string. A duration is such a number of
+seconds, or ASCII digits and one unit (`30m`, `12h`, `2d`). White space around it is ignored.
+Anything else - a fraction, a sign, an underscore, the digits of another script - is a 400 that
+names the field or the key.
+
 **`llm.chat` reply** (a map): `text`, or `data` for a `schema` request; `model` (the model that
 answered); `stop_reason`; `usage {input_tokens, output_tokens}`; `request_id` when the API sent one;
 `stop_details {category, explanation}` when the model refused.
@@ -281,7 +290,8 @@ or an image) or a conversion comes first (a word-processor file or a spreadsheet
 the agent tools turns into text; a PDF rendering of it is the other way). `sha256` is the hash the audit
 keeps, so an exchange can be checked against the file. The saved name is new on every upload (`<id>-<the
 original name made safe>`), so nothing is overwritten and a reference stays valid for the audit's retention.
-The files of one upload are bounded together by `rest.upload.max.bytes` (16 MiB; 413 beyond it), and the
+The files and the text fields of one upload are bounded together, in bytes, by `rest.upload.max.bytes`
+(16 MiB; 413 beyond it), and the
 upload is a 503 by name until `llm.attachments.root` is set. **The folder is readable through the model, and
 this entry writes into it:** in production put an authentication function in front of the entry
 (`authentication: 'my.auth'`) or the gateway, and give the folder a retention of its own.
@@ -466,8 +476,8 @@ installation's, applied on read.
 | `llm.transcript.retention` | `0` | A loop turn's `retention` when the request carries none. |
 | `llm.transcript.redis.host`, `.port`, `.username`, `.password`, `.ssl`, `.database`, `.timeout.ms` | `127.0.0.1`, `6379`, none, none, `false`, `0`, `5000` | The Redis connection: the engines' `redis.*` set under this store's own prefix. The password comes from the environment (`${REDIS_PASSWORD}`). |
 | `llm.transcript.audit` | unset | `postgres`: record every model turn in the audit store (see The audit store). Unset, no audit. |
-| `llm.transcript.audit.retention` | `365d` | Written as a conversation's `expires_at`; the purge is the installation's. |
-| `llm.transcript.audit.grace` | `1d` | How long a closed working record waits for its integrity check before it expires unreleased. |
+| `llm.transcript.audit.retention` | `365d` | Written as a conversation's `expires_at`; the purge is the installation's. A value that is not a duration stops the application at start, by name. |
+| `llm.transcript.audit.grace` | `1d` | How long a closed working record waits for its integrity check before it expires unreleased. A value that is not a duration of a second or more stops the application at start, by name. |
 | `llm.transcript.audit.sweep.ms` | `60000` | The sweep that repairs lost events and stopped runs; `0` disables it. |
 | `llm.transcript.audit.single` | `false` | `true`: record a call without `tools` as a conversation of one turn (see The audit of a single call). Needs `llm.transcript.store`. |
 | `llm.transcript.audit.postgres.host`, `.port`, `.database`, `.username`, `.password`, `.ssl`, `.timeout.ms` | `127.0.0.1`, `5432`, `mercury`, none, none, `true`, `5000` | The PostgreSQL connection, the engines' convention under this store's prefix. The shipped `application.yml` sets the user and the password from the environment (`${POSTGRES_USER:mercury}`, `${POSTGRES_PASSWORD}`); `ssl` `true` is `sslmode=require`, `false` `sslmode=disable`; `timeout.ms` bounds a connection attempt, a wait for the pool and, on the server, a statement (`statement_timeout`). |
@@ -551,7 +561,9 @@ by reference; it still decides nothing about control flow.
 
 `tests/test_llm_helper.py` runs the shared `tests/vectors/llm-helper-vectors.json` against a fake of
 the SDK (68 cases: request validation, the exact SDK call, replies, the error contract, streaming,
-the shape of a Bedrock call on either surface) and the shared `tests/vectors/llm-loop-vectors.json` (66 cases of
+the shape of a Bedrock call on either surface; and 98 values under `numbers`, each read as a whole
+number, as a duration and as the pages of a PDF, with the one answer both packs give) and the shared
+`tests/vectors/llm-loop-vectors.json` (66 cases of
 one or more turns: the loop fields, the exact SDK call of each turn with the transcript sent back, the reply, and the
 stored record after each step), the loop cases once on the memory store and again on a Redis fake that runs the
 store's Lua. Then come the tests a vector cannot express (token batches are never held back, no prompt or tool text
@@ -560,7 +572,8 @@ region and credential checks, the stored blocks as the SDK sends them back, the 
 compare-and-set and connection settings). No token is spent and no credential is needed.
 `tests/test_transcript_audit.py` pins the audit store: record version 2 and the facts a turn saves, the two events
 behind a turn and the grace, the function driven through its mailbox (a write that fails, the check that repairs it
-before the release, an open record only filled), the sweep, the audited mark on Redis, and the PostgreSQL store on a
+before the release, an open record only filled), the sweep, the start that a malformed grace or retention stops,
+the audited mark on Redis, and the PostgreSQL store on a
 recording fake of the pool that pins every statement and its parameters; the loop vector file gains no case, because
 the audit is a side effect of a turn, not part of the loop contract. The audit of a single call has a shared file of
 its own, `tests/vectors/llm-audit-vectors.json` (25 cases: the two rows a call without `tools` leaves on either route,

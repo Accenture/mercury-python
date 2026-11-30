@@ -110,6 +110,11 @@ LIST_LIMIT_MAX = 1000
 TRANSCRIPTS_LIMIT = 50
 TRANSCRIPTS_LIMIT_MAX = 200
 CONVERSATION_ID = re.compile(r"^[0-9a-f]{32}$")
+# a row id and a cursor are ASCII digits from start to end - int() alone also takes a sign, spaces, underscores and
+# the digits of other scripts, as \d does without re.ASCII - no more of them than the largest number the record's
+# BIGINT columns hold has, and no larger than it
+RECORD_NUMBER = re.compile(r"^\d{1,19}$", re.ASCII)
+RECORD_MAX = 2**63 - 1
 # the media type of the click's request and of the JSON replies
 _APPLICATION_JSON = "application/json"
 
@@ -366,6 +371,32 @@ def reply_request(link: str, ticket: str, decisions: Sequence[Mapping[str, Any]]
     if not marker:
         raise ReplyError(409, "the row's link does not name a reply endpoint")
     return f"{base}/ask/reply", {"ticket": ticket, "decisions": [dict(d) for d in decisions], "decided_by": who}
+
+
+def _record_number(text: str) -> int | None:
+    """A row id or a cursor as a request names it: one to nineteen ASCII digits from start to end, and no more
+    than the record's BIGINT columns hold - or None when the text is anything else."""
+    if not RECORD_NUMBER.fullmatch(text):
+        return None
+    value = int(text)
+    return value if value <= RECORD_MAX else None
+
+
+def row_id_of(text: str | None) -> int:
+    """The row a decision names in ``/questions/{id}/decide`` - or an AppException(400)."""
+    value = _record_number(text or "")
+    if value is None:
+        raise AppException(400, "the row id must be a whole number")
+    return value
+
+
+def stream_cursor(last_event_id: str | None, since: str | None) -> int:
+    """Where a device's stream starts: the cursor its ``Last-Event-ID`` carries, else its ``since``, else the
+    beginning - or an AppException(400) when the one it gave is not a cursor."""
+    value = _record_number(last_event_id or since or "0")
+    if value is None:
+        raise AppException(400, "Last-Event-ID must be a whole number")
+    return value
 
 
 def page_since(rows: Sequence[Row], since: int, limit: int) -> dict[str, Any]:
@@ -1016,10 +1047,7 @@ async def question_events(_headers: dict[str, str], event: EventEnvelope) -> Non
     once, with a day's idle allowance; the rows since ``Last-Event-ID`` (or ``since``) and every later change
     follow from a task of their own, so the function's workers are never held by the devices."""
     request = AsyncHttpRequest(event.body)
-    try:
-        since = int(request.header("last-event-id") or request.query_parameter("since") or "0")
-    except ValueError:
-        raise AppException(400, "Last-Event-ID must be a whole number") from None
+    since = stream_cursor(request.header("last-event-id"), request.query_parameter("since"))
     out = EventStreamWriter.from_request(event)
     out.first(200, "text/event-stream", ttl_seconds=STREAM_IDLE_SECONDS)
     out.write(None)  # the head alone: the stream is open before the first row
@@ -1125,10 +1153,7 @@ async def question_decide(_headers: dict[str, str], body: Body) -> Any:
     decisions = decision.get("decisions")
     if not isinstance(decisions, list) or not decisions or not all(isinstance(d, Mapping) for d in decisions):
         raise AppException(400, "decisions must be a non-empty list, one per waiting call")
-    try:
-        row_id = int(request.path_parameter("id") or "")
-    except ValueError:
-        raise AppException(400, "the row id must be a whole number") from None
+    row_id = row_id_of(request.path_parameter("id"))
     try:
         row = await reader().get(row_id)
     except Exception as exc:  # noqa: BLE001 - a store that cannot be read is a 503 by type

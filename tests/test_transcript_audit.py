@@ -836,6 +836,39 @@ async def test_a_configured_driver_that_is_not_installed_stops_the_application_b
     assert "mercury-composable[postgres]" in caplog.text
 
 
+_NOT_A_DURATION = "must be a duration such as 30m, 12h or 2d (seconds, s, m, h, d)"
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "minimum"),
+    [
+        ("llm.transcript.audit.grace", "x", 1),
+        ("llm.transcript.audit.grace", "0", 1),
+        ("llm.transcript.audit.grace", "\u0663h", 1),
+        ("llm.transcript.audit.retention", "forever", 0),
+        ("llm.transcript.audit.retention", "-1d", 0),
+    ],
+)
+async def test_an_audit_duration_that_is_malformed_stops_the_application_by_name(
+    key: str, value: str, minimum: int, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:  # fmt: skip
+    """The grace and the retention are read when the helper starts, like the audit's other
+    settings: a malformed one stops the start before the store is opened or the sweep started -
+    it never surfaces on a turn's save, after the model was called."""
+    pool = _FakePool()
+    monkeypatch.setattr(helper, "_audit", helper.PostgresAuditStore(pool))
+    monkeypatch.setattr(helper, "_sweep_task", None)
+    _configure(monkeypatch, **{key: value})
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(SystemExit):
+        await helper.audit_boot()
+    refused = f"{key} {_NOT_A_DURATION} >= {minimum}"
+    assert f"transcript audit store cannot start - {refused}" in caplog.text
+    assert pool.opened is None
+    assert helper._sweep_task is None
+
+
 async def test_the_boot_does_nothing_without_an_audit_store(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(helper, "_sweep_task", None)
     monkeypatch.setattr(helper, "_prop", lambda _key, default=None: default)

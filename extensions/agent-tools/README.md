@@ -66,9 +66,18 @@ the tree.
 | `file.read` | `file_read` | `path` (required); `max_bytes` (default and cap `tools.file.max.bytes`, 256 KiB) | `{path, bytes, text, truncated}` - `bytes` is the file's size, `truncated` says the text was cut at `max_bytes`; UTF-8 text only, a binary file is a 400 naming the detected type (a PDF, a PNG image, a ZIP archive or an Office document, …) |
 | `file.write` | `file_write`, **`write: true`** | `path`, `content` (required); `mode`: `create` (default), `overwrite`, `append` | `{path, bytes, mode}`; `create` refuses an existing file with a 409; parent folders are created inside the root; the content is bounded by `tools.file.max.bytes`; `tools.file.write.extensions` may restrict the suffixes |
 | `file.list` | `file_list` | `path` (a folder, default `.`); `glob` (optional, `*.md` or `**/*.md`); `max_entries` (default 200, cap 2000) | `{entries: [{path, type, bytes, modified}], truncated}`, sorted by path; `type` is `file`, `directory` or `other`; `modified` in UTC |
-| `file.search` | `file_search` | `pattern` (required; a literal, or a regular expression with `regex: true`); `path` (default `.`); `glob` (default `**/*`); `case_sensitive` (default false); `context` (default 0, cap 3); `max_results` (default 100, cap 1000) | `{matches: [{path, line, text, before, after}], files_searched, truncated}`; text files only, binaries skipped, each line cut to `tools.file.line.max.chars` (500) |
+| `file.search` | `file_search` | `pattern` (required; a literal, or a regular expression with `regex: true`); `path` (default `.`); `glob` (default `**/*`); `case_sensitive` (default false); `context` (default 0, cap 3); `max_results` (default 100, cap 1000) | `{matches: [{path, line, text, before, after}], files_searched, truncated}`; text files only, binaries skipped, a line ends at a line feed (with the carriage return before it) and nowhere else, each line cut to `tools.file.line.max.chars` (500) |
 
 | `file.extract` | `file_extract` | `path` (required); `pages` (a range such as `1-3,7`, default all); `max_chars` (default and cap `tools.file.extract.max.chars`, 60 000) | `{path, type, pages, text, truncated}`; `type` is `pdf`, `docx`, `html` or `text`, `pages` the document's page count, the text carries a `--- page N ---` marker before each page; a PDF or Word document needs the `documents` extra (`pypdf`, `python-docx`), without which the tool does not register; an encrypted PDF or another format is a 400 |
+
+A `glob` is a pattern relative to `path`, read by the tool's own walk, the same in both packs: `*` is any run of
+characters inside a name, `?` one character, `[seq]` one character of a class and `[!seq]` one outside it; `**` is any
+number of folders (`**/*.md`) and, at the end of a pattern, everything beneath (`src/**`); a pattern that ends in `/`
+names folders only. Names are matched with their case. A symbolic link is an entry - listed when it stays inside the
+workspace and something is there - and a pattern never goes through it. A pattern that is absolute, holds `..` or
+names no entry is refused. A name is matched item by item, so the time a pattern takes is bounded by its length times
+the length of the path, however many stars it has, and the walk reads only the folders the pattern can still match
+in.
 
 `file.write` carries the write mark, so under the node's default mode a person approves it; the other file tools are
 reads and run unasked.
@@ -80,7 +89,12 @@ matches, over `https` (an `http` host must be listed with its scheme), and **eve
 list**. The host is resolved before the request, every address it resolves to is checked, and the request is made to
 the address that was checked, so a second resolution cannot point elsewhere. Addresses in loopback, private,
 link-local, multicast, reserved and unspecified ranges are refused unless `tools.web.allow.private=true`, which closes
-the request-forgery route to a cloud metadata service or an internal admin port. The download stops at
+the request-forgery route to a cloud metadata service or an internal admin port. One table that both packs carry
+decides. An IPv4 address is refused inside the special-purpose blocks that are not globally reachable and the
+shared address space (`100.64.0.0/10`). An IPv6 address is reached only inside the global unicast block
+(`2000::/3`), outside the four blocks set aside within it (`2001::/23`, `2001:db8::/32`, `2002::/16`,
+`3fff::/20`): every other IPv6 address is refused, an IPv4-mapped one in any spelling and the translated
+(`64:ff9b::/96`) and IPv4-compatible ones among them. The download stops at
 `tools.web.max.bytes` (1 MiB), the request at `tools.web.timeout.ms` (10 s), cookies are never kept, and the tool
 identifies itself as `Mercury-Composable-AgentTools/<version>`.
 
@@ -168,7 +182,7 @@ time zone database (some containers) needs the `tzdata` package for any zone but
 | `tools.file.hidden` | `false` | expose hidden entries (a name starting with `.`) to the file tools |
 | `tools.file.write.extensions` | any | the suffixes `file.write` accepts, comma-separated (`.md, .txt`) |
 | `tools.file.line.max.chars` | `500` | the longest line `file.search` returns |
-| `tools.web.allow` | empty | the host patterns the web tools may reach, comma-separated: `docs.example.com`, `*.example.org`, `http://intranet.example`, `host:8443`; empty, the web tools do not register |
+| `tools.web.allow` | empty | the host patterns the web tools may reach, comma-separated: `docs.example.com`, `*.example.org`, `http://intranet.example`, `host:8443`; `*` is any run of characters and `[seq]` one character of a class (`[ab].example.com`), and brackets that hold an address are that address (`[::1]:8443`); empty, the web tools do not register |
 | `tools.web.allow.private` | `false` | allow addresses in loopback, private, link-local and multicast ranges |
 | `tools.web.max.bytes` | `1048576` | the most bytes read from one response |
 | `tools.web.timeout.ms` | `10000` | how long one request may take |
@@ -289,3 +303,6 @@ scan, the row cap, the delete gate, the ingest's statement order and its endpoin
 the clause scan, the ingest plan, the error mapping on the driver's own exception classes); `file.extract` on a PDF and
 a Word document generated in the test; the boot, the health route, the `describe` output and the catalog files complete
 the suite. The live graph test runs when `TOOLS_GRAPH_TEST_URI` names a database.
+
+Four texts in the test file are the same, line for line, in the other pack's test file: the probes of the address
+classification, the URL probes, and the tree and the probes of the glob grammar. A change to one goes into both.

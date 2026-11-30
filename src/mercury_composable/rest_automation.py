@@ -21,8 +21,9 @@ the messages and the error body are the engines' - the pure half lives in
 - ``upload: true`` on a POST entry reads a ``multipart/form-data`` body: each file arrives in the
   request map under the engines' keys (``filename``, ``file_type``, ``file_length``, the ``upload``
   tags, ``size``) with its bytes in ``contents`` - the pack's bounded form of the engines' streaming
-  upload, within ``rest.upload.max.bytes`` (16 MiB; 413 beyond it) - and the form's text fields
-  become query parameters;
+  upload, within ``rest.upload.max.bytes`` (16 MiB; 413 beyond it), counted in bytes as the parts
+  arrive - and the form's text fields become query parameters; a part that is multipart itself is
+  refused;
 - ``stream: true`` renders an interceptor's segments as Server-Sent Events or chunked text on the
   pack's reply sink; a traced call leaves the edge's ``http.request`` record and the function's
   round-trip record, as the engines do;
@@ -46,7 +47,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from aiohttp import BodyPartReader, web
+from aiohttp import BodyPartReader, MultipartReader, web
 
 from .actuator import app_origin
 from .async_http_request import AsyncHttpRequest, UploadedFile
@@ -108,6 +109,15 @@ X_TTL = "x-ttl"
 UPLOAD_MAX_BYTES = "rest.upload.max.bytes"
 DEFAULT_UPLOAD_MAX_BYTES = 16 * 1024 * 1024
 MULTIPART_FORM_DATA = "multipart/form-data"
+# the host's limit on a request body it reads into memory - the web application's client_max_size
+MAX_BODY_BYTES = 16 * 1024 * 1024
+# an upload's parts are text fields and files: the refusal of a part that is multipart itself
+NESTED_PART = "Upload takes text fields and files, not a nested multipart part"
+# the answer when a reply cannot be rendered, and what the serializer raises for a body it refuses:
+# a type JSON does not hold, a structure that contains itself or runs too deep, text that is not
+# Unicode
+UNRENDERABLE = "Reply cannot be rendered"
+_SERIALIZER_ERRORS = (TypeError, ValueError, RecursionError)
 # the edge's own service name in the trace records (the engines' REST edge)
 HTTP_REQUEST = "http.request"
 EVENT_API_SERVICE = "event.api.service"
@@ -187,6 +197,18 @@ def _error(status: int, message: str) -> web.Response:
                         headers={"Content-Type": "application/json"})
 
 
+def body_too_large() -> AppException:
+    """The refusal of a request body over the host's limit on what it reads into memory."""
+    return AppException(413, f"Request body exceeds {MAX_BODY_BYTES} bytes")
+
+
+def _unrendered(service: str | None, cause: Exception) -> AppException:
+    """The failure of a reply that cannot be rendered - a body the serializer refuses. The reason
+    goes to the log; the response and the trace record carry the one message both packs answer."""
+    log.error("Unable to render the reply of %s - %s", service or "unknown", cause)
+    return AppException(500, UNRENDERABLE)
+
+
 def _stream_error_message(event: EventEnvelope) -> str:
     body = event.body
     if isinstance(body, dict):
@@ -229,6 +251,16 @@ class _RestResponse(web.Response):
         await super()._prepare_headers()
         if self.omit_content_type:
             self._headers.popall("Content-Type", None)
+
+
+class _NestedPart(MultipartReader):
+    """A part of an upload that is multipart itself - a ``multipart/*`` content type - as aiohttp
+    hands it over when told not to open it. An upload refuses such a part, so it is only told
+    apart from a field or a file: nothing of it is read, not even its boundary."""
+
+    def __init__(self, *_args: Any, **_limits: Any) -> None:
+        # nothing to set up: the part is never read
+        pass
 
 
 class _RestEdge:
@@ -463,7 +495,12 @@ class RestAutomation:
             for name, value in fields.items():
                 query[name] = value
             return ParsedBody("upload", None), files
-        parsed = parse_body(headers.get("content-type"), await request.read())
+        try:
+            data = await request.read()
+        except web.HTTPRequestEntityTooLarge:
+            # the host's limit on a body read into memory: the engines' error body, not aiohttp's page
+            raise body_too_large() from None
+        parsed = parse_body(headers.get("content-type"), data)
         if parsed.kind == "form":
             for name, value in parsed.value.items():
                 query[name] = value
@@ -483,13 +520,16 @@ class RestAutomation:
 
     async def _read_multipart(self, request: web.Request) -> tuple[list[UploadedFile], dict[str, str]]:
         """The parts of a multipart body: a part with a filename is a file (its field name the
-        upload tag, its declared type or octet-stream), any other part a text field. The files
-        together may not exceed ``rest.upload.max.bytes`` - a 413 the moment they do."""
+        upload tag, its declared type or octet-stream), any other part a text field; a part that
+        is multipart itself is refused. The parts together, counted in bytes as they arrive, may
+        not exceed ``rest.upload.max.bytes`` - a 413 the moment they do."""
         files: list[UploadedFile] = []
         fields: dict[str, str] = {}
         total = 0
         try:
             reader = await request.multipart()
+            # a part that is multipart itself is handed over as a marker, never opened
+            reader.multipart_reader_cls = _NestedPart
             while True:
                 # reader.next() rather than an async for: the iteration protocol is not typed on
                 # every Python the pack supports
@@ -497,7 +537,7 @@ class RestAutomation:
                 if part is None:
                     break
                 if not isinstance(part, BodyPartReader):
-                    continue
+                    raise AppException(400, NESTED_PART)
                 if part.filename:
                     content, total = await self._read_file(part, total)
                     content_type = part.headers.get("Content-Type", "application/octet-stream")
@@ -513,8 +553,9 @@ class RestAutomation:
         return files, fields
 
     async def _read_file(self, part: BodyPartReader, total: int) -> tuple[bytes, int]:
-        """A file part's bytes, read in chunks so the bound holds while they arrive; ``total`` is
-        the size of the upload before this part and comes back with it counted."""
+        """A part's bytes - a file's, or a text field's before it is decoded - read in chunks so
+        the bound holds while they arrive; ``total`` is the size of the upload before this part
+        and comes back with it counted."""
         chunks: list[bytes] = []
         while True:
             chunk = await part.read_chunk(65536)
@@ -527,12 +568,11 @@ class RestAutomation:
         return b"".join(chunks), total
 
     async def _read_field(self, part: BodyPartReader, total: int) -> tuple[str, int]:
-        """A text field of the form, counted against the same bound as the files."""
-        text = await part.text()
-        total += len(text)
-        if total > self.upload_max_bytes:
-            raise AppException(413, f"Upload exceeds {self.upload_max_bytes} bytes")
-        return text, total
+        """A text field of the form, counted against the same bound as the files: the bytes that
+        arrive, never the length of the text they spell. The text is what aiohttp's ``part.text()``
+        reads - the part's transfer encoding undone, then its charset."""
+        data, total = await self._read_file(part, total)
+        return bytes(part.decode(data)).decode(part.get_charset(default="utf-8")), total
 
     @staticmethod
     def _event(to: str, prepared: _Prepared) -> EventEnvelope:
@@ -627,11 +667,11 @@ class RestAutomation:
                 reply = self._single_shot(first, marker)
             else:
                 reply = await self._rpc(info.service, service, prepared, info.timeout_ms)
+            return self._respond(info, prepared, reply)
         except AppException as e:
             if edge is not None:
                 edge.record(e.status, e.message)
             return _error(e.status, e.message)
-        return self._respond(info, prepared, reply)
 
     @staticmethod
     def _single_shot(first: EventEnvelope, marker: str | None) -> EventEnvelope:
@@ -648,11 +688,15 @@ class RestAutomation:
 
     @staticmethod
     def _respond(info: RouteInfo, prepared: _Prepared, reply: EventEnvelope) -> web.Response:
-        """The reply as the HTTP response under the engines' mapping, recorded on the edge."""
-        mapped = map_response(status=reply.get_status(), reply_headers=reply.headers,
-                              body=reply.body, accept=prepared.accept, is_head=prepared.is_head,
-                              transform=info.headers.response if info.headers else None,
-                              cors=info.cors, cid=prepared.cid, cid_header=prepared.cid_header)
+        """The reply as the HTTP response under the engines' mapping, recorded on the edge; a
+        reply that cannot be rendered is the 500 the caller answers and records."""
+        try:
+            mapped = map_response(status=reply.get_status(), reply_headers=reply.headers,
+                                  body=reply.body, accept=prepared.accept, is_head=prepared.is_head,
+                                  transform=info.headers.response if info.headers else None,
+                                  cors=info.cors, cid=prepared.cid, cid_header=prepared.cid_header)
+        except _SERIALIZER_ERRORS as e:
+            raise _unrendered(info.service, e) from None
         response = _RestResponse(status=mapped.status, body=mapped.body)
         response.headers.popall("Content-Type", None)
         for name, value in mapped.headers:
@@ -753,13 +797,16 @@ class RestAutomation:
                 if segment is None:
                     return await self._write_timeout(response, sse, idle_ms)
                 event, marker = segment
-            if marker == DATA:
-                await self._write_data(response, event, sse)
-            elif marker == EOF:
-                await self._write_done(response, event, sse)
-                return head_status, None
-            else:
-                return await self._write_failure(response, event, sse)
+            try:
+                if marker == DATA:
+                    await self._write_data(response, event, sse)
+                elif marker == EOF:
+                    await self._write_done(response, event, sse)
+                    return head_status, None
+                else:
+                    return await self._write_failure(response, event, sse)
+            except _SERIALIZER_ERRORS as e:
+                return await self._write_unrendered(response, sse, _unrendered(event.sender, e))
 
     async def _next_marked(self, response: web.StreamResponse, queue: asyncio.Queue[EventEnvelope],
                            idle_ms: int, ping_ms: int) -> tuple[EventEnvelope, str] | None:
@@ -789,6 +836,16 @@ class RestAutomation:
         if sse:
             await response.write(sse_frame("error", compact_json(error_body(408, message))))
         return 408, message
+
+    @staticmethod
+    async def _write_unrendered(response: web.StreamResponse, sse: bool,
+                                failure: AppException) -> tuple[int, str]:
+        """A segment that cannot be rendered fails the stream in band, as an ``exception`` segment
+        does: the ``error`` frame under SSE, and the failure as the stream's outcome."""
+        if sse:
+            frame = compact_json(error_body(failure.status, failure.message))
+            await response.write(sse_frame("error", frame))
+        return failure.status, failure.message
 
     @staticmethod
     async def _write_data(response: web.StreamResponse, event: EventEnvelope, sse: bool) -> None:
@@ -824,7 +881,8 @@ class RestAutomation:
     async def _next(response: web.StreamResponse, queue: asyncio.Queue[EventEnvelope],
                     idle_ms: int, ping_ms: int) -> EventEnvelope | None:
         """The next segment within the idle allowance, with SSE keep-alive comments while the
-        producer is quiet; None at expiry."""
+        producer is quiet - ``ping_ms`` is 0 on a stream that is not Server-Sent Events, which has
+        no comment line; None at expiry."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + idle_ms / 1000
         while True:
@@ -837,9 +895,13 @@ class RestAutomation:
             except TimeoutError:
                 if loop.time() >= deadline:
                     return None
-                # a keep-alive that cannot be written means the client is gone: the stream ends
-                # here and the caller closes the sink, instead of waiting out the idle allowance
-                await response.write(b": ping\n\n")
+                if wait < remaining:
+                    # a keep-alive interval has passed. A keep-alive that cannot be written means
+                    # the client is gone: the stream ends here and the caller closes the sink,
+                    # instead of waiting out the idle allowance
+                    await response.write(b": ping\n\n")
+                # else the allowance's own timer fired a moment before the clock reached the
+                # deadline: nothing is written, and the loop waits out what is left
 
     # ---- the built-in endpoints and static content ----
 
