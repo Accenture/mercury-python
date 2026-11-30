@@ -403,10 +403,11 @@ class EventApiServer:
             segment = _classify_segment(event)
             if segment.warn:
                 log.warning("Dropping event - invalid %s signal", "x-event-stream")
-            if segment.frame:
-                await response.write(segment.frame)
-            if segment.status is not None:
-                return segment.status
+            data, status = segment.frame, segment.status
+            if data:
+                await response.write(data)
+            if status is not None:
+                return status
 
     @staticmethod
     async def _next_segment(response: web.StreamResponse,

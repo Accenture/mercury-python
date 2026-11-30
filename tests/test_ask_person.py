@@ -99,7 +99,8 @@ def _case(section: str, name: str) -> dict[str, Any]:
 
 
 def test_the_vector_file_is_the_shared_contract() -> None:
-    assert VECTORS["contract"] == "ask-person" and VECTORS["version"] == 2
+    assert VECTORS["contract"] == "ask-person"
+    assert VECTORS["version"] == 2
     for section in ("ticket_cases", "verify_cases", "message_cases", "readvice_cases", "reply_cases",
                     "outcome_cases", "record_cases", "answer_cases", "transition_cases"):
         assert VECTORS[section], section
@@ -140,7 +141,8 @@ def test_readvice_cases(name: str) -> None:
     case = _case("readvice_cases", name)
     if "request" in case:
         request = ask.readvice_request(case["payload"], case["graphs"])
-        assert {"url": request.url, "headers": request.headers, "body": request.body} == case["request"]
+        sent = {"url": request.url, "headers": request.headers, "body": request.body}
+        assert sent == case["request"]
     else:
         with pytest.raises(ask.ReplyError) as refused:
             ask.readvice_request(case["payload"], case["graphs"])
@@ -152,7 +154,8 @@ def test_reply_cases(name: str) -> None:
     case = _case("reply_cases", name)
     if "request" in case:
         request = ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"])
-        assert {"url": request.url, "headers": request.headers, "body": request.body} == case["request"]
+        sent = {"url": request.url, "headers": request.headers, "body": request.body}
+        assert sent == case["request"]
     else:
         with pytest.raises(ask.ReplyError) as refused:
             ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"])
@@ -215,10 +218,15 @@ async def test_transition_cases_replay_on_the_reference_store() -> None:
 
 
 def test_the_duration_grammar() -> None:
-    assert ask.duration_ms("500ms") == 500 and ask.duration_ms("30m") == 1_800_000
-    assert ask.duration_ms("12h") == 43_200_000 and ask.duration_ms("2d") == 172_800_000
-    assert ask.duration_ms(90) == 90_000 and ask.duration_ms("90") == 90_000
-    assert ask.duration_ms(True) is None and ask.duration_ms("soon") is None and ask.duration_ms(-1) is None
+    assert ask.duration_ms("500ms") == 500
+    assert ask.duration_ms("30m") == 1_800_000
+    assert ask.duration_ms("12h") == 43_200_000
+    assert ask.duration_ms("2d") == 172_800_000
+    assert ask.duration_ms(90) == 90_000
+    assert ask.duration_ms("90") == 90_000
+    assert ask.duration_ms(True) is None
+    assert ask.duration_ms("soon") is None
+    assert ask.duration_ms(-1) is None
 
 
 def test_requested_at_defaults_to_now_and_the_expiry_follows_the_ttl() -> None:
@@ -277,7 +285,8 @@ def test_settings_read_lists_and_pairs_in_both_forms(configure: Callable[[dict[s
     assert settings.channels == ("agent.question.inbox", "chat.post")
     assert settings.channel_endpoints == {"agent.question.inbox": "http://127.0.0.1:8092/api/event"}
     assert settings.graphs == {"order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant"}
-    assert settings.channel_timeout_ms == 2000 and settings.engine_timeout_ms == 60_000
+    assert settings.channel_timeout_ms == 2000
+    assert settings.engine_timeout_ms == 60_000
     assert settings.keys == (KEY.encode(), PREVIOUS.encode())
     as_text = configure({
         ask.CHANNELS: "a.route, b.route",
@@ -316,7 +325,8 @@ def test_the_boot_fails_by_name(
 
 def test_a_disabled_extension_loads_without_a_key(configure: Callable[[dict[str, Any]], Any]) -> None:
     settings = configure({**BASE, ask.ENABLED: False, ask.TICKET_KEY: "", ask.PREVIOUS_KEY: ""})
-    assert settings.enabled is False and settings.keys == ()
+    assert settings.enabled is False
+    assert settings.keys == ()
 
 
 # --- the function on the bus -----------------------------------------------------------------------
@@ -383,19 +393,28 @@ async def test_person_ask_records_then_delivers_the_event_to_every_channel_best_
     assert body["link"] == f"{REPLY_URL}/ask/{body['ticket']}"
     assert len(channel) == 1
     event = channel[0]
-    assert event["ticket"] == body["ticket"] and event["link"] == body["link"]
-    assert event["expires_at"] == body["expires_at"] and event["calls"] == CALLS
-    assert event["kind"] == "approval" and event["graph_id"] == "order-assistant" and event["turn"] == 2
+    assert event["ticket"] == body["ticket"]
+    assert event["link"] == body["link"]
+    assert event["expires_at"] == body["expires_at"]
+    assert event["calls"] == CALLS
+    assert event["kind"] == "approval"
+    assert event["graph_id"] == "order-assistant"
+    assert event["turn"] == 2
     payload = ask.verify_ticket(body["ticket"], [KEY.encode()], time.time())
-    assert payload["g"] == "order-assistant" and payload["c"] == "order-1002-case" and payload["t"] == 2
+    assert payload["g"] == "order-assistant"
+    assert payload["c"] == "order-1002-case"
+    assert payload["t"] == 2
     # the record: the row was there before the channel was told, and holds the event as the channel got it
     assert ROWS_AT_DELIVERY == [1]
     rows = await recorder.since(0, 10)
     assert len(rows) == 1
     row = rows[0]
     assert (row.kind, row.state, row.turn) == ("approval", "open", 2)
-    assert row.ticket == body["ticket"] and row.link == body["link"] and row.expires_at == body["expires_at"]
-    assert row.message == event and row.public()["calls"] == CALLS
+    assert row.ticket == body["ticket"]
+    assert row.link == body["link"]
+    assert row.expires_at == body["expires_at"]
+    assert row.message == event
+    assert row.public()["calls"] == CALLS
 
 
 async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_caller(
@@ -433,7 +452,8 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
     caplog.clear()
     with caplog.at_level("WARNING"):
         assert await ask.question_audit({}, {"record": event}) == {"recorded": False, "error": "RuntimeError"}
-    assert "could not write - RuntimeError" in caplog.text and "quoted" not in caplog.text
+    assert "could not write - RuntimeError" in caplog.text
+    assert "quoted" not in caplog.text
     with pytest.raises(ask.AppException) as refused:
         await ask.question_audit({}, {"nothing": True})
     assert refused.value.status == 400
@@ -452,10 +472,16 @@ async def test_an_advice_is_recorded_and_delivered_without_a_ticket(
     reply = await office.request(ask.ROUTE, advice, timeout_ms=5000)
     assert reply.get_status() == 200, reply.body
     assert reply.body == {"delivered": [{"route": "ask.test.channel", "ok": True, "status": 200}], "recorded": True}
-    assert "ticket" not in channel[0] and "link" not in channel[0] and channel[0]["details"] == advice["details"]
+    assert "ticket" not in channel[0]
+    assert "link" not in channel[0]
+    assert channel[0]["details"] == advice["details"]
     rows = await recorder.since(0, 10)
-    assert len(rows) == 1 and rows[0].kind == "advice" and rows[0].state is None and rows[0].ticket is None
-    assert rows[0].details == advice["details"] and rows[0].turn == 3
+    assert len(rows) == 1
+    assert rows[0].kind == "advice"
+    assert rows[0].state is None
+    assert rows[0].ticket is None
+    assert rows[0].details == advice["details"]
+    assert rows[0].turn == 3
 
 
 async def test_the_function_refuses_a_bad_message_a_mismatched_graph_and_a_disabled_extension(
@@ -464,16 +490,19 @@ async def test_the_function_refuses_a_bad_message_a_mismatched_graph_and_a_disab
     configure({**BASE, ask.CHANNELS: ["ask.test.channel"]})
     office = PostOffice(registry=default_registry)
     bad = await office.request(ask.ROUTE, approval_message(ttl="soon"), timeout_ms=5000)
-    assert bad.get_status() == 400 and "ttl must be a duration" in str(bad.body)
+    assert bad.get_status() == 400
+    assert "ttl must be a duration" in str(bad.body)
     mismatch = await office.request(ask.ROUTE, approval_message(), headers={"x-graph-id": "other"},
                                     timeout_ms=5000)
-    assert mismatch.get_status() == 400 and "does not match the x-graph-id header" in str(mismatch.body)
+    assert mismatch.get_status() == 400
+    assert "does not match the x-graph-id header" in str(mismatch.body)
     matched = await office.request(ask.ROUTE, approval_message(), headers={"x-graph-id": "order-assistant"},
                                    timeout_ms=5000)
     assert matched.get_status() == 200
     configure({ask.ENABLED: False})
     off = await office.request(ask.ROUTE, approval_message(), timeout_ms=5000)
-    assert off.get_status() == 503 and "ask.enabled is false" in str(off.body)
+    assert off.get_status() == 503
+    assert "ask.enabled is false" in str(off.body)
     assert len(channel) == 1
 
 
@@ -582,22 +611,30 @@ async def test_the_page_is_a_shell_and_the_wait_is_read_without_resuming(
     async with aiohttp.ClientSession() as http:
         async with http.get(f"{host}/ask/{ticket}") as response:
             page = await response.text()
-            assert response.status == 200 and response.content_type == "text/html"
+            assert response.status == 200
+            assert response.content_type == "text/html"
         assert fake.requests == [], "the page itself never calls the engine - its script reads the wait"
-        assert f"const TICKET = {json.dumps(ticket)};" in page and f'const WAIT = "/ask/{ticket}/wait";' in page
-        assert 'const REPLY = "/ask/reply";' in page and 'const CONFIG = "/ask/config";' in page
+        assert f"const TICKET = {json.dumps(ticket)};" in page
+        assert f'const WAIT = "/ask/{ticket}/wait";' in page
+        assert 'const REPLY = "/ask/reply";' in page
+        assert 'const CONFIG = "/ask/config";' in page
         assert "<title>Approval - order-assistant</title>" in page
         # the script carries the form the page renders and the sign-in it may run
-        assert "waits for a decision" in page and "a question" in page and "runs on resume" in page
-        assert "code_challenge_method: 'S256'" in page and "authorization_endpoint" in page
+        assert "waits for a decision" in page
+        assert "a question" in page
+        assert "runs on resume" in page
+        assert "code_challenge_method: 'S256'" in page
+        assert "authorization_endpoint" in page
         async with http.get(f"{host}/ask/config") as response:
-            assert response.status == 200 and await response.json() == {"auth": "none"}
+            assert response.status == 200
+            assert await response.json() == {"auth": "none"}
         async with http.get(f"{host}/ask/{ticket}/wait") as response:
             assert response.status == 200
             shown = await response.json()
     assert fake.requests == [{"graph": "order-assistant", "cid": "order-1002-case", "body": {"turn": 2}}]
     assert shown["payload"] == {"g": "order-assistant", "c": "order-1002-case", "t": 2, "k": "approval"}
-    assert shown["advice"]["type"] == "approval" and shown["advice"]["calls"] == CALLS
+    assert shown["advice"]["type"] == "approval"
+    assert shown["advice"]["calls"] == CALLS
 
 
 async def test_the_page_refuses_bad_tickets_and_reports_an_expired_wait(
@@ -607,17 +644,23 @@ async def test_the_page_refuses_bad_tickets_and_reports_an_expired_wait(
     configure({**BASE, ask.GRAPHS: f"order-assistant={engine_url}/api/graph/order-assistant"})
     async with aiohttp.ClientSession() as http:
         async with http.get(f"{host}/ask/{_ticket(expires_in=-5)}") as response:
-            assert response.status == 410 and "Ticket expired" in await response.text()
+            assert response.status == 410
+            assert "Ticket expired" in await response.text()
         async with http.get(f"{host}/ask/{_ticket(key='another')}") as response:
-            assert response.status == 403 and "signature is invalid" in await response.text()
+            assert response.status == 403
+            assert "signature is invalid" in await response.text()
         async with http.get(f"{host}/ask/v1.nonsense") as response:
-            assert response.status == 400 and "malformed" in await response.text()
+            assert response.status == 400
+            assert "malformed" in await response.text()
         async with http.get(f"{host}/ask/{_ticket(graph_id='other-graph')}") as response:
-            assert response.status == 404 and "not configured" in await response.text()
+            assert response.status == 404
+            assert "not configured" in await response.text()
         async with http.get(f"{host}/ask/{_ticket(expires_in=-5)}/wait") as response:
-            assert response.status == 410 and await response.json() == {"type": "expired", "message": "Ticket expired"}
+            assert response.status == 410
+            assert await response.json() == {"type": "expired", "message": "Ticket expired"}
         async with http.get(f"{host}/ask/{_ticket(graph_id='other-graph')}/wait") as response:
-            assert response.status == 404 and "not configured" in (await response.json())["message"]
+            assert response.status == 404
+            assert "not configured" in (await response.json())["message"]
         assert fake.requests == [], "no ticket above reached the engine"
         async with http.get(f"{host}/ask/{_ticket(cid='expired-case')}/wait") as response:
             assert response.status == 410
@@ -639,10 +682,12 @@ async def test_a_reply_resumes_the_graph_with_who_decided_on_each_note(
         assert response.status == 200
     assert outcome == {"type": "answer", "turn": 3, "run": "resume", "message": "Your refund has been issued."}
     sent = fake.requests[0]
-    assert sent["graph"] == "order-assistant" and sent["cid"] == "order-1002-case"
+    assert sent["graph"] == "order-assistant"
+    assert sent["cid"] == "order-1002-case"
     assert sent["body"]["turn"] == 2
     note = sent["body"]["decisions"][0]["note"]
-    assert note.startswith("[anonymous at 20") and note.endswith("Z] Carrier confirmed the loss")
+    assert note.startswith("[anonymous at 20")
+    assert note.endswith("Z] Carrier confirmed the loss")
     assert sent["body"]["decisions"][1] == {"id": "toolu_02B", "answer": "refund"}
 
 
@@ -654,20 +699,27 @@ async def test_a_reply_is_refused_before_the_engine_when_the_ticket_or_the_decis
     good = [{"id": "toolu_01A", "approved": True}]
     async with aiohttp.ClientSession() as http:
         async with http.post(f"{host}/ask/reply", data=b"not json") as response:
-            assert response.status == 400 and "JSON map" in (await response.json())["message"]
+            assert response.status == 400
+            assert "JSON map" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json={"decisions": good}) as response:
-            assert response.status == 400 and (await response.json())["message"] == "ticket is required"
+            assert response.status == 400
+            assert (await response.json())["message"] == "ticket is required"
         async with http.post(f"{host}/ask/reply", json={"ticket": _ticket(expires_in=-5), "decisions": good}) as response:
-            assert response.status == 410 and await response.json() == {"type": "expired", "message": "Ticket expired"}
+            assert response.status == 410
+            assert await response.json() == {"type": "expired", "message": "Ticket expired"}
         async with http.post(f"{host}/ask/reply", json={"ticket": _ticket(), "decisions": []}) as response:
-            assert response.status == 400 and "non-empty list" in (await response.json())["message"]
+            assert response.status == 400
+            assert "non-empty list" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json={"ticket": _ticket(graph_id="x"), "decisions": good}) as response:
-            assert response.status == 404 and "not configured" in (await response.json())["message"]
+            assert response.status == 404
+            assert "not configured" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json={"ticket": _ticket(), "decisions": good, "decided_by": 5}) as response:
-            assert response.status == 400 and "decided_by must be text" in (await response.json())["message"]
+            assert response.status == 400
+            assert "decided_by must be text" in (await response.json())["message"]
         assert fake.requests == []
         async with http.post(f"{host}/ask/reply", json={"ticket": _ticket(cid="expired-case"), "decisions": good}) as response:
-            assert response.status == 410 and (await response.json())["type"] == "nothing-waiting"
+            assert response.status == 410
+            assert (await response.json())["type"] == "nothing-waiting"
     assert len(fake.requests) == 1
 
 
@@ -681,7 +733,8 @@ async def test_the_engine_s_outcome_is_passed_through_and_a_silent_engine_is_a_5
         async with http.post(f"{host}/ask/reply", json=body) as response:
             assert response.status == 502
             outcome = await response.json()
-    assert outcome["type"] == "error" and outcome["message"].startswith("the graph did not answer - ")
+    assert outcome["type"] == "error"
+    assert outcome["message"].startswith("the graph did not answer - ")
 
 
 async def test_a_reply_records_the_answer_with_who_decided_and_the_outcome(
@@ -703,9 +756,13 @@ async def test_a_reply_records_the_answer_with_who_decided_and_the_outcome(
         rows = await recorder.since(0, 10)
         assert len(rows) == 1
         row = rows[0]
-        assert row.id == recorded.id and row.state == "answered" and row.answered_by == "operator-9"
-        assert row.answered_at is not None and row.answered_at.endswith("Z")
-        assert row.decisions is not None and row.decisions[0]["note"].startswith("[operator-9 at ")
+        assert row.id == recorded.id
+        assert row.state == "answered"
+        assert row.answered_by == "operator-9"
+        assert row.answered_at is not None
+        assert row.answered_at.endswith("Z")
+        assert row.decisions is not None
+        assert row.decisions[0]["note"].startswith("[operator-9 at ")
         assert row.decisions[0]["note"].endswith("] Carrier confirmed")
         assert row.outcome == {"status": 200, "body": {"type": "answer", "turn": 3, "run": "resume",
                                                        "message": "Your refund has been issued."}}
@@ -718,7 +775,8 @@ async def test_a_reply_records_the_answer_with_who_decided_and_the_outcome(
 
 
 async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how_to_sign_in(
-    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str
+    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake, engine_url = engine
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -730,7 +788,7 @@ async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how
                ask.REPLY_AUTH: "oauth2", ask.OAUTH2_ISSUER: ISSUER, ask.OAUTH2_AUDIENCE: AUDIENCE,
                ask.OAUTH2_JWKS_URL: f"{engine_url}/jwks", ask.OAUTH2_CLIENT_ID: "ask-page",
                ask.APP_TOKEN: APP_TOKEN})
-    ask._verifier = None
+    monkeypatch.setattr(ask, "_verifier", None)
     now = int(time.time())
     claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "u-17", "preferred_username": "operator-17",
               "iat": now, "exp": now + 300}
@@ -752,19 +810,24 @@ async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how
         async with http.get(f"{host}/ask/{_ticket()}") as response:
             assert response.status == 200, "the shell is open: the script signs the person in"
         async with http.get(f"{host}/ask/{_ticket()}/wait") as response:
-            assert response.status == 401 and "bearer access token" in (await response.json())["message"]
+            assert response.status == 401
+            assert "bearer access token" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json=body) as response:
-            assert response.status == 401 and "bearer access token" in (await response.json())["message"]
+            assert response.status == 401
+            assert "bearer access token" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json=body, headers={"authorization": f"Bearer {forged}"}) as response:
-            assert response.status == 401 and "InvalidSignatureError" in (await response.json())["message"]
+            assert response.status == 401
+            assert "InvalidSignatureError" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json=body,
                              headers={"authorization": f"Bearer {wrong_audience}"}) as response:
-            assert response.status == 401 and "InvalidAudienceError" in (await response.json())["message"]
+            assert response.status == 401
+            assert "InvalidAudienceError" in (await response.json())["message"]
         async with http.post(f"{host}/ask/reply", json=body, headers={"authorization": f"Bearer {token}"}) as response:
             assert response.status == 200
         assert fake.requests[-1]["body"]["decisions"][0]["note"].startswith("[operator-17 at ")
         async with http.get(f"{host}/ask/{_ticket()}/wait", headers={"authorization": f"Bearer {token}"}) as response:
-            assert response.status == 200 and (await response.json())["advice"]["type"] == "approval"
+            assert response.status == 200
+            assert (await response.json())["advice"]["type"] == "approval"
         # a channel app's bearer names the person it acts for, in this mode too
         async with http.post(f"{host}/ask/reply", json={**body, "decided_by": "operator-9"},
                              headers={"authorization": f"Bearer {APP_TOKEN}"}) as response:
@@ -835,34 +898,49 @@ async def test_the_postgres_store_runs_the_statements_and_maps_the_records() -> 
                             KEY.encode(), REPLY_URL)
     row = await store.record(event, now)
     sql, params = pool.log[-1]
-    assert sql == ask.SQL_RECORD_WAIT and params is not None
-    assert params[1:5] == ("order-assistant", "order-1002-case", 2, "approval") and params[0] == event["ticket"]
+    assert sql == ask.SQL_RECORD_WAIT
+    assert params is not None
+    assert params[1:5] == ("order-assistant", "order-1002-case", 2, "approval")
+    assert params[0] == event["ticket"]
     assert json.loads(params[7]) == event, "the message travels as text for the jsonb column"
-    assert params[9] == "2026-11-19T09:12:04.118Z" and params[11] == now
-    assert row.id == 7 and row.seq == 12 and row.requested_at == "2026-11-19T09:12:05.123Z"
-    assert row.expires_at == "2026-11-21T09:12:05.123Z" and row.message["calls"] == CALLS
+    assert params[9] == "2026-11-19T09:12:04.118Z"
+    assert params[11] == now
+    assert row.id == 7
+    assert row.seq == 12
+    assert row.requested_at == "2026-11-19T09:12:05.123Z"
+    assert row.expires_at == "2026-11-21T09:12:05.123Z"
+    assert row.message["calls"] == CALLS
     advice = ask.build_event(ask.validate_message({
         "kind": "advice", "graph_id": "order-assistant", "description": "Customer-support assistant",
         "correlation_id": "order-1002-case", "summary": "The queue is empty",
     }), KEY.encode(), REPLY_URL)
     await store.record(advice, now)
     sql, params = pool.log[-1]
-    assert sql == ask.SQL_RECORD_ADVICE and params is not None and params[:2] == ("order-assistant", "order-1002-case")
+    assert sql == ask.SQL_RECORD_ADVICE
+    assert params is not None
+    assert params[:2] == ("order-assistant", "order-1002-case")
     # the guard kept a newer row (no row returned): the standing row is read
     pool.queue = [[], [_record(seq=13)]]
     stale = await store.record(event, now)
-    assert [entry[0] for entry in pool.log[-2:]] == [ask.SQL_RECORD_WAIT, ask.SQL_WAIT] and stale.seq == 13
+    assert [entry[0] for entry in pool.log[-2:]] == [ask.SQL_RECORD_WAIT, ask.SQL_WAIT]
+    assert stale.seq == 13
     answered = await store.answer(("order-assistant", "order-1002-case", 2), [{"id": "toolu_01A", "approved": True}],
                                   "operator-17", "answered", {"status": 200, "body": {"type": "answer"}}, now)
     sql, params = pool.log[-1]
-    assert sql == ask.SQL_ANSWER and params is not None and answered is not None
-    assert params[0] == "answered" and params[3] == "operator-17" and params[6:9] == ("order-assistant", "order-1002-case", 2)
-    assert params[9] == "answered" and json.loads(params[1]) == [{"id": "toolu_01A", "approved": True}]
+    assert sql == ask.SQL_ANSWER
+    assert params is not None
+    assert answered is not None
+    assert params[0] == "answered"
+    assert params[3] == "operator-17"
+    assert params[6:9] == ("order-assistant", "order-1002-case", 2)
+    assert params[9] == "answered"
+    assert json.loads(params[1]) == [{"id": "toolu_01A", "approved": True}]
     # the guard kept the first decision (no row returned): the row as stored comes back
     pool.queue = [[], [_record(state="answered", answered_by="operator-3")]]
     kept = await store.answer(("order-assistant", "order-1002-case", 2), [], "operator-9", "expired",
                               {"status": 410, "body": {"type": "nothing-waiting"}}, now)
-    assert kept is not None and kept.answered_by == "operator-3"
+    assert kept is not None
+    assert kept.answered_by == "operator-3"
     await store.expire(now)
     assert pool.log[-1] == (ask.SQL_EXPIRE, (now, now))
     await store.since(3, 50)
@@ -873,7 +951,9 @@ async def test_the_postgres_store_runs_the_statements_and_maps_the_records() -> 
     assert pool.closed
     mapped = ask.row_from_record(_record(kind="advice", state=None, ticket=None, link=None,
                                          decisions='[{"id":"x","approved":true}]'))
-    assert mapped.state is None and mapped.decisions == [{"id": "x", "approved": True}] and mapped.outcome is None
+    assert mapped.state is None
+    assert mapped.decisions == [{"id": "x", "approved": True}]
+    assert mapped.outcome is None
     assert ask.failure(RuntimeError("quotes a row")) == "RuntimeError"
 
 
@@ -893,12 +973,15 @@ async def test_the_boot_registers_the_recorder_and_a_silent_database_does_not_st
         await runner.setup()
     try:
         assert default_registry.exists(ask.AUDIT_ROUTE)
-        assert ask._store is not None and ask._store.name == "postgres"
+        assert ask._store is not None
+        assert ask._store.name == "postgres"
         assert "is not answering at start" in caplog.text
-        assert ask._sweeper is not None and not ask._sweeper.done()
+        assert ask._sweeper is not None
+        assert not ask._sweeper.done()
     finally:
         await runner.cleanup()
-    assert ask._store is None and ask._sweeper is None, "the shutdown closed the store and stopped the sweeper"
+    assert ask._store is None, "the shutdown closed the store and stopped the sweeper"
+    assert ask._sweeper is None, "the shutdown closed the store and stopped the sweeper"
 
 
 # --- the host hook, the boot and the inspect command -----------------------------------------------
@@ -918,7 +1001,9 @@ async def test_the_rest_entries_serve_the_page_and_the_endpoints_and_the_host_ke
             assert response.status == 200, "the actuator stays the host's"
         async with http.post(f"{host}/ask/reply", json={}) as response:
             refused = await response.json()
-            assert response.status == 400 and refused["status"] == 400 and refused["type"] == "error"
+            assert response.status == 400
+            assert refused["status"] == 400
+            assert refused["type"] == "error"
             assert response.headers["content-type"] == "application/json", "the engines' error shape"
         async with http.get(f"{host}/ask/config") as response:
             assert response.status == 200, "the configuration is never read as a ticket"
@@ -935,13 +1020,16 @@ async def test_the_rest_entries_serve_the_page_and_the_endpoints_and_the_host_ke
     }
     for (method, path), (service, authentication) in expected.items():
         assigned = rest.table.find(method, path)
-        assert assigned is not None and assigned.info.service == service, path
+        assert assigned is not None, path
+        assert assigned.info.service == service, path
         assert assigned.info.authentication == authentication, path
     wait = rest.table.find("GET", "/ask/v1.payload.mac/wait")
-    assert wait is not None and wait.path_params == {"ticket": "v1.payload.mac"}
+    assert wait is not None
+    assert wait.path_params == {"ticket": "v1.payload.mac"}
     for route in ("ask.config", "ask.reply", "ask.wait", "ask.page", "ask.identity", "ask.reply.identity"):
         service = default_registry.get(route)
-        assert service is not None and service.private, route
+        assert service is not None, route
+        assert service.private, route
     fresh = Platform(FunctionRegistry())
     app = fresh.create_app()
     paths = [route.resource.canonical for route in app.router.routes() if route.resource is not None]
@@ -960,13 +1048,16 @@ async def test_the_platform_hooks_run_the_boot_and_fail_by_name(
     with caplog.at_level("WARNING"):
         await runner.setup()
     try:
-        assert "No channel configured" in caplog.text and "No graph configured" in caplog.text
+        assert "No channel configured" in caplog.text
+        assert "No graph configured" in caplog.text
         assert "question record is in memory" in caplog.text
-        assert default_registry.exists(ask.AUDIT_ROUTE) and ask._store is not None and ask._store.name == "memory"
+        assert default_registry.exists(ask.AUDIT_ROUTE)
+        assert ask._store is not None
+        assert ask._store.name == "memory"
     finally:
         await runner.cleanup()
     app_config().set(ask.TICKET_KEY, "")
-    ask._settings = None
+    monkeypatch.setattr(ask, "_settings", None)
     failing = Platform(FunctionRegistry())
     monkeypatch.setattr(ask, "platform", failing)
     ask._attach()
@@ -984,7 +1075,9 @@ def test_inspect_reads_a_ticket_or_says_why_not(
     ticket = _ticket()
     assert ask.inspect([ticket]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["g"] == "order-assistant" and shown["k"] == "approval" and shown["expires_at"].endswith("Z")
+    assert shown["g"] == "order-assistant"
+    assert shown["k"] == "approval"
+    assert shown["expires_at"].endswith("Z")
     assert ask.inspect([_ticket(expires_in=-1)]) == 1
     assert capsys.readouterr().out.strip() == "410 Ticket expired"
     assert ask.inspect([]) == 1
@@ -1012,21 +1105,28 @@ async def test_the_record_lands_on_a_live_postgres() -> None:
             correlation_id=cid, requested_at="2026-11-19T09:00:00.000Z")), key, REPLY_URL), ask.iso_utc())
         again = await store.record(ask.build_event(ask.validate_message(approval_message(
             correlation_id=cid, requested_at="2026-11-19T09:05:00.000Z")), key, REPLY_URL), ask.iso_utc())
-        assert again.id == first.id and again.seq > first.seq and again.ticket != first.ticket, "the same turn upserts"
+        assert again.id == first.id, "the same turn upserts"
+        assert again.seq > first.seq, "the same turn upserts"
+        assert again.ticket != first.ticket, "the same turn upserts"
         stale = await store.record(ask.build_event(ask.validate_message(approval_message(
             correlation_id=cid, requested_at="2026-11-19T08:00:00.000Z")), key, REPLY_URL), ask.iso_utc())
-        assert stale.seq == again.seq and stale.ticket == again.ticket, "an older message never overwrites a newer row"
+        assert stale.seq == again.seq, "an older message never overwrites a newer row"
+        assert stale.ticket == again.ticket, "an older message never overwrites a newer row"
         advice = await store.record(ask.build_event(ask.validate_message({
             "kind": "advice", "graph_id": "order-assistant", "description": "Customer-support assistant",
             "correlation_id": cid, "summary": "The queue is empty",
         }), key, REPLY_URL), ask.iso_utc())
-        assert advice.id != first.id and advice.kind == "advice" and advice.state is None
+        assert advice.id != first.id
+        assert advice.kind == "advice"
+        assert advice.state is None
         answered = await store.answer(("order-assistant", cid, 2), [{"id": "toolu_01A", "approved": True}],
                                       "operator-17", "answered", {"status": 200, "body": {"type": "answer"}}, ask.iso_utc())
-        assert answered is not None and answered.state == "answered"
+        assert answered is not None
+        assert answered.state == "answered"
         kept = await store.answer(("order-assistant", cid, 2), [{"id": "toolu_01A", "approved": False}],
                                   "operator-9", "expired", {"status": 410, "body": {"type": "nothing-waiting"}}, ask.iso_utc())
-        assert kept is not None and kept.answered_by == "operator-17", "the first accepted decision stands"
+        assert kept is not None, "the first accepted decision stands"
+        assert kept.answered_by == "operator-17", "the first accepted decision stands"
         assert await store.answer(("order-assistant", f"{cid}-none", 1), [], "x", "answered", {}, ask.iso_utc()) is None
         soon = ask.iso_utc(datetime.now(UTC) - timedelta(seconds=1))
         past = await store.record({**ask.build_event(ask.validate_message(approval_message(

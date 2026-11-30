@@ -169,14 +169,20 @@ INGEST_RELATIONSHIPS_PER_NODE = 4
 # (IDENTIFIER), so it can never be this one
 INGEST_LABEL = "_Ingested"
 INGEST_CONSTRAINT = "mercury_ingested_key"
-IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
-PROPERTY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+# labels, types and property names: \w is the ASCII letters, the digits and the underscore only
+# under re.ASCII - without the flag it would let in the letters and digits of every script
+IDENTIFIER = re.compile(r"[A-Za-z]\w{0,63}", re.ASCII)
+PROPERTY_NAME = re.compile(r"[A-Za-z_]\w{0,63}", re.ASCII)
 # the clauses a read-only query may not carry, and the ones the delete gate guards
 WRITE_CLAUSES = re.compile(r"\b(CREATE|MERGE|SET|DELETE|REMOVE|DROP|LOAD\s+CSV)\b", re.IGNORECASE)
 DELETE_CLAUSES = re.compile(r"\b(DELETE|DROP)\b", re.IGNORECASE)
-# string literals, quoted identifiers and comments, blanked before a query is scanned for clauses
+# string literals, quoted identifiers and comments, blanked before a query is scanned for clauses -
+# one expression, written as its three parts
+_CYPHER_STRINGS = r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\""
+_CYPHER_QUOTED_IDENTIFIERS = r"`[^`]*`"
+_CYPHER_COMMENTS = r"//[^\n]*|/\*.*?\*/"
 CYPHER_LITERALS = re.compile(
-    r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`[^`]*`|//[^\n]*|/\*.*?\*/", re.DOTALL
+    f"{_CYPHER_STRINGS}|{_CYPHER_QUOTED_IDENTIFIERS}|{_CYPHER_COMMENTS}", re.DOTALL
 )
 KEY_MAX_CHARS = 512
 COUNTER_NAMES = (
@@ -193,6 +199,13 @@ COUNTER_NAMES = (
 
 # the clock
 TIME_ENABLED = "tools.time"
+
+# the routes named in three places - a row, the boot and describe - and what a log line carries
+# after its counts when the result was cut at a limit
+_FILE_EXTRACT_ROUTE = "file.extract"
+_GRAPH_WRITE_ROUTE = "graph.write"
+_GRAPH_INGEST_ROUTE = "graph.ingest"
+_CUT_MARK = " (cut)"
 
 # the row's keys, in the order the files carry them (the loop's catalog accepts name, description,
 # input_schema, route, strict, write and ask)
@@ -405,7 +418,7 @@ WEB_CRAWL_ROW = _row(
 
 FILE_EXTRACT_ROW = _row(
     "file_extract",
-    "file.extract",
+    _FILE_EXTRACT_ROUTE,
     "Extract the text of a PDF or Word document in the agent's workspace (an HTML or plain text file works too), "
     "with a marker before each page (--- page N ---). path is relative to the workspace root; pages selects a "
     "range such as 1-3,7 (default: all pages); the text is cut at max_chars. Returns the path, the document type, "
@@ -457,7 +470,7 @@ GRAPH_QUERY_ROW = _row(
 
 GRAPH_WRITE_ROW = _row(
     "graph_write",
-    "graph.write",
+    _GRAPH_WRITE_ROUTE,
     "Run an openCypher statement that changes the agent's knowledge graph - an index or a constraint, a corrected "
     "property, a relationship between existing nodes - and return the counters of what changed. Pass every value as "
     "a parameter. DELETE and DROP are refused unless the deployment allows deletion. To load extracted entities "
@@ -475,7 +488,7 @@ GRAPH_WRITE_ROW = _row(
 
 GRAPH_INGEST_ROW = _row(
     "graph_ingest",
-    "graph.ingest",
+    _GRAPH_INGEST_ROUTE,
     "Load what you extracted from a document into the agent's knowledge graph, idempotently. Each node is merged "
     "on its key - unique across the graph, the label in lower case as its prefix (clause:12, party:supplier-a) - "
     "with its label and properties; each relationship is merged between two keys that exist (in this call or "
@@ -772,6 +785,76 @@ def _modified(stat: Any) -> str:
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _entry(shown: str, resolved: Path) -> dict[str, Any]:
+    """One entry of a listing: its path, what it is, its size when it is a file and when it was
+    last modified."""
+    stat = resolved.stat()
+    if resolved.is_dir():
+        kind = "directory"
+    elif resolved.is_file():
+        kind = "file"
+    else:
+        kind = "other"
+    return {
+        "path": shown,
+        "type": kind,
+        "bytes": stat.st_size if kind == "file" else 0,
+        "modified": _modified(stat),
+    }
+
+
+def _search_matcher(pattern: str, *, regex: bool, case_sensitive: bool) -> re.Pattern[str]:
+    """The pattern of a search, compiled: a literal unless it is a regular expression, any case
+    unless the search is case-sensitive."""
+    try:
+        return re.compile(
+            pattern if regex else re.escape(pattern), 0 if case_sensitive else re.IGNORECASE
+        )
+    except re.error as exc:
+        raise AppException(400, f"pattern is not a valid regular expression ({exc})") from exc
+
+
+def _text_bytes(resolved: Path) -> bytes | None:
+    """A file's bytes when it can be read and its first bytes are text; ``None`` for a file a
+    search skips."""
+    try:
+        data = resolved.read_bytes()
+    except OSError:
+        return None
+    if binary_kind(data[:8192]) is not None:
+        return None
+    return data
+
+
+def _match_lines(
+    lines: list[str],
+    matcher: re.Pattern[str],
+    shown: str,
+    matches: list[dict[str, Any]],
+    *,
+    context: int,
+    width: int,
+    limit: int,
+) -> bool:
+    """The lines of one file that match, added to the matches with the lines around them, each
+    cut to the width; True when a match was left out because the result is full."""
+    for index, line in enumerate(lines):
+        if not matcher.search(line):
+            continue
+        if len(matches) >= limit:
+            return True
+        matches.append(
+            {
+                "path": shown,
+                "line": index + 1,
+                "text": line[:width],
+                "before": [text[:width] for text in lines[max(0, index - context) : index]],
+                "after": [text[:width] for text in lines[index + 1 : index + 1 + context]],
+            }
+        )
+    return False
+
+
 class FileTools:
     """The four file tools over one workspace. The handlers are synchronous - the host runs them
     in its thread pool - and every path goes through ``resolve`` first."""
@@ -846,6 +929,19 @@ class FileTools:
         found.sort(key=lambda item: item[0])
         return found, bounded
 
+    def _directory(self, path: str) -> Path:
+        """A path argument to the directory it names inside the workspace: a 404 when nothing is
+        there, a 400 when what is there is not a directory."""
+        base, relative = self.resolve(path)
+        if not base.is_dir():
+            raise AppException(
+                404 if not base.exists() else 400,
+                f"{relative} is not a directory"
+                if base.exists()
+                else f"directory not found: {relative}",
+            )
+        return base
+
     def read(self, _headers: dict[str, str], body: Body) -> Any:
         args = _arguments(body, FILE_READ_ROW)
         path = _string(args, "path")
@@ -868,7 +964,7 @@ class FileTools:
         text = decode_utf8(data, truncated=truncated)
         if text is None:
             raise AppException(400, f"{relative} is not UTF-8 text")
-        log.info("file.read 200 %d bytes%s", len(data), " (cut)" if truncated else "")
+        log.info("file.read 200 %d bytes%s", len(data), _CUT_MARK if truncated else "")
         return {"path": relative, "bytes": size, "text": text, "truncated": truncated}
 
     def write(self, _headers: dict[str, str], body: Body) -> Any:
@@ -914,29 +1010,13 @@ class FileTools:
         if pattern is not None and not isinstance(pattern, str):
             raise AppException(400, "glob must be a string")
         max_entries = _integer(args, "max_entries", default=LIST_DEFAULT, floor=1, cap=LIST_CAP)
-        base, relative = self.resolve(path)
-        if not base.is_dir():
-            raise AppException(
-                404 if not base.exists() else 400,
-                f"{relative} is not a directory"
-                if base.exists()
-                else f"directory not found: {relative}",
-            )
+        base = self._directory(path)
         found, bounded = self._walk(base, pattern or None, files_only=False)
         entries: list[dict[str, Any]] = []
         for shown, resolved in found[:max_entries]:
-            stat = resolved.stat()
-            kind = "directory" if resolved.is_dir() else "file" if resolved.is_file() else "other"
-            entries.append(
-                {
-                    "path": shown,
-                    "type": kind,
-                    "bytes": stat.st_size if kind == "file" else 0,
-                    "modified": _modified(stat),
-                }
-            )
+            entries.append(_entry(shown, resolved))
         truncated = bounded or len(found) > max_entries
-        log.info("file.list 200 %d entries%s", len(entries), " (cut)" if truncated else "")
+        log.info("file.list 200 %d entries%s", len(entries), _CUT_MARK if truncated else "")
         return {"entries": entries, "truncated": truncated}
 
     def search(self, _headers: dict[str, str], body: Body) -> Any:
@@ -950,20 +1030,8 @@ class FileTools:
         max_results = _integer(args, "max_results", default=SEARCH_DEFAULT, floor=1, cap=SEARCH_CAP)
         if not pattern:
             raise AppException(400, "pattern must not be empty")
-        try:
-            matcher = re.compile(
-                pattern if regex else re.escape(pattern), 0 if case_sensitive else re.IGNORECASE
-            )
-        except re.error as exc:
-            raise AppException(400, f"pattern is not a valid regular expression ({exc})") from exc
-        base, relative = self.resolve(path)
-        if not base.is_dir():
-            raise AppException(
-                404 if not base.exists() else 400,
-                f"{relative} is not a directory"
-                if base.exists()
-                else f"directory not found: {relative}",
-            )
+        matcher = _search_matcher(pattern, regex=regex, case_sensitive=case_sensitive)
+        base = self._directory(path)
         found, bounded = self._walk(base, file_glob, files_only=True)
         width = self.sandbox.line_max_chars
         matches: list[dict[str, Any]] = []
@@ -972,36 +1040,22 @@ class FileTools:
         for shown, resolved in found:
             if truncated and len(matches) >= max_results:
                 break
-            try:
-                data = resolved.read_bytes()
-            except OSError:
-                continue
-            if binary_kind(data[:8192]) is not None:
+            data = _text_bytes(resolved)
+            if data is None:
                 continue
             searched += 1
             lines = data.decode("utf-8", errors="replace").splitlines()
-            for index, line in enumerate(lines):
-                if not matcher.search(line):
-                    continue
-                if len(matches) >= max_results:
-                    truncated = True
-                    break
-                matches.append(
-                    {
-                        "path": shown,
-                        "line": index + 1,
-                        "text": line[:width],
-                        "before": [text[:width] for text in lines[max(0, index - context) : index]],
-                        "after": [text[:width] for text in lines[index + 1 : index + 1 + context]],
-                    }
-                )
+            if _match_lines(
+                lines, matcher, shown, matches, context=context, width=width, limit=max_results
+            ):
+                truncated = True
             if truncated and len(matches) >= max_results:
                 break
         log.info(
             "file.search 200 %d matches in %d files%s",
             len(matches),
             searched,
-            " (cut)" if truncated else "",
+            _CUT_MARK if truncated else "",
         )
         return {"matches": matches, "files_searched": searched, "truncated": truncated}
 
@@ -1054,7 +1108,7 @@ class FileTools:
             len(wanted),
             len(pages),
             min(len(text), limit),
-            " (cut)" if truncated else "",
+            _CUT_MARK if truncated else "",
         )
         return {
             "path": relative,
@@ -1094,6 +1148,21 @@ def document_kind(data: bytes, suffix: str) -> str | None:
     return "text"
 
 
+def _page_span(part: str) -> tuple[int, int]:
+    """``7`` or ``1-3`` to the first and the last page number it names, counted from 1."""
+    first, dash, last = part.partition("-")
+    try:
+        start = int(first)
+        end = int(last) if dash else start
+    except ValueError as exc:
+        raise AppException(400, "pages must be page numbers and ranges such as 1-3,7") from exc
+    if start < 1 or end < start:
+        raise AppException(
+            400, "pages must be page numbers and ranges such as 1-3,7, counted from 1"
+        )
+    return start, end
+
+
 def page_range(spec: str | None, total: int) -> list[int]:
     """``1-3,7`` to the 1-based page numbers inside the document, in order and without repeats;
     an empty selection means every page."""
@@ -1106,16 +1175,7 @@ def page_range(spec: str | None, total: int) -> list[int]:
         part = token.strip()
         if not part:
             continue
-        first, dash, last = part.partition("-")
-        try:
-            start = int(first)
-            end = int(last) if dash else start
-        except ValueError as exc:
-            raise AppException(400, "pages must be page numbers and ranges such as 1-3,7") from exc
-        if start < 1 or end < start:
-            raise AppException(
-                400, "pages must be page numbers and ranges such as 1-3,7, counted from 1"
-            )
+        start, end = _page_span(part)
         for number in range(start, min(end, total) + 1):
             if number not in wanted:
                 wanted.append(number)
@@ -1169,7 +1229,7 @@ _DROP_TAGS = frozenset(
     {"script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
 )
 # an element marked as page chrome by its ARIA role is dropped like the tags above, and so is one
-# hidden from assistive technology - a documentation site\'s sidebar is a div with role="navigation"
+# hidden from assistive technology - a documentation site's sidebar is a div with role="navigation"
 # as often as a nav
 _DROP_ROLES = frozenset({"navigation", "banner", "contentinfo"})
 _BLOCK_TAGS = frozenset(
@@ -1290,6 +1350,15 @@ class HtmlText(HTMLParser):
         self._href = None
         self._link_text = []
 
+    def _start_link(self, attrs: list[tuple[str, str | None]]) -> None:
+        """Open a link when the element has a target a reader can follow - not a fragment, a
+        script, a mail or a phone link; the link that was open is closed first."""
+        href = dict(attrs).get("href")
+        if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            self._end_link()
+            self._href = urljoin(self.base_url, href) if self.base_url else href
+            self._link_text = []
+
     # -- the parser's callbacks
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -1320,15 +1389,16 @@ class HtmlText(HTMLParser):
             self._open_block()
             self._pre += 1
             return
+        self._start_content(tag, attrs)
+
+    def _start_content(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """The rest of the start tags: a line break, a link, inline code and a table cell stay in
+        the current block; any other block element opens a new one."""
         if tag == "br":
             self._current.append("\n" if self._pre else " ")
             return
         if tag == "a":
-            href = dict(attrs).get("href")
-            if href and not href.startswith(("#", "javascript:", "mailto:", "tel:")):
-                self._end_link()
-                self._href = urljoin(self.base_url, href) if self.base_url else href
-                self._link_text = []
+            self._start_link(attrs)
             return
         if tag == "code" and not self._pre:
             self._code += 1
@@ -1554,23 +1624,7 @@ class WebSandbox:
         if literal is not None:
             addresses = [literal]
         else:
-            try:
-                infos = await asyncio.get_running_loop().getaddrinfo(
-                    host, port, type=socket.SOCK_STREAM
-                )
-            except socket.gaierror as exc:
-                raise AppException(502, f"{host} cannot be resolved") from exc
-            addresses = []
-            for info in infos:
-                text = str(info[4][0]).split("%", 1)[0]
-                try:
-                    address = ipaddress.ip_address(text)
-                except ValueError:
-                    continue
-                if address not in addresses:
-                    addresses.append(address)
-            if not addresses:
-                raise AppException(502, f"{host} cannot be resolved")
+            addresses = await _resolve(host, port)
         if not self.allow_private:
             for address in addresses:
                 kind = address_kind(address)
@@ -1584,12 +1638,35 @@ class WebSandbox:
         return str(preferred)
 
 
+async def _resolve(host: str, port: int) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The addresses a host name resolves to, each once and in the resolver's order; a name that
+    resolves to none is a 502."""
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise AppException(502, f"{host} cannot be resolved") from exc
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for info in infos:
+        text = str(info[4][0]).split("%", 1)[0]
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            continue
+        if address not in addresses:
+            addresses.append(address)
+    if not addresses:
+        raise AppException(502, f"{host} cannot be resolved")
+    return addresses
+
+
 def address_kind(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
     """Why an address is refused by default - loopback, private, link-local, multicast,
     reserved or unspecified - or ``None`` for a public address."""
     candidate: ipaddress.IPv4Address | ipaddress.IPv6Address = address
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        candidate = address.ipv4_mapped
+    if isinstance(address, ipaddress.IPv6Address):
+        mapped = address.ipv4_mapped
+        if mapped is not None:
+            candidate = mapped
     if candidate.is_loopback:
         return "loopback"
     if candidate.is_link_local:
@@ -1655,7 +1732,8 @@ class Fetched:
         )
 
 
-_META_CHARSET = re.compile(rb"""<meta[^>]+charset=["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE)
+# the flag covers the charset's name too: a-z is read in either case
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset=["']?\s*([a-z0-9_.:-]+)""", re.IGNORECASE)
 
 
 def decode_body(fetched: Fetched) -> str:
@@ -1690,6 +1768,50 @@ def _under(path: str, include: str) -> bool:
     return path.startswith(include) if include.startswith("/") else include in path
 
 
+@dataclass
+class _Crawl:
+    """A crawl in progress: the site it stays on and the include it keeps to, how deep it follows
+    links, the links waiting and the ones seen, the pages read, what is left of the text budget,
+    how many pages were fetched and whether the result was cut."""
+
+    site: tuple[str, str, int | None]
+    include: str | None
+    max_depth: int
+    queue: deque[tuple[str, int]]
+    seen: set[str]
+    pages: list[dict[str, Any]]
+    budget: int
+    visited: int = 0
+    truncated: bool = False
+
+
+def _follow_links(links: list[str], depth: int, crawl: _Crawl) -> None:
+    """The links of a page that a crawl goes on to, one link deeper: the ones on its own site and
+    inside its include, each once and without its fragment."""
+    for link in links:
+        candidate = urlsplit(link)
+        if (
+            candidate.scheme.lower(),
+            (candidate.hostname or "").lower(),
+            candidate.port,
+        ) != crawl.site:
+            continue
+        if crawl.include and not _under(candidate.path, crawl.include):
+            continue
+        normalized = urlunsplit(
+            (
+                candidate.scheme.lower(),
+                candidate.netloc,
+                candidate.path or "/",
+                candidate.query,
+                "",
+            )
+        )
+        if normalized not in crawl.seen:
+            crawl.seen.add(normalized)
+            crawl.queue.append((normalized, depth + 1))
+
+
 class WebTools:
     """The two web tools over one allowlist, sharing one HTTP client without a cookie jar."""
 
@@ -1697,7 +1819,7 @@ class WebTools:
         self.sandbox = sandbox
         self._session: aiohttp.ClientSession | None = None
 
-    async def open(self) -> None:
+    async def open(self) -> None:  # NOSONAR - async by contract: boot and fetch await it
         if self._session is None:
             seconds = self.sandbox.timeout_ms / 1000
             self._session = aiohttp.ClientSession(
@@ -1714,6 +1836,53 @@ class WebTools:
             await self._session.close()
             self._session = None
 
+    async def _body(self, response: aiohttp.ClientResponse) -> tuple[bytearray, bool]:
+        """A response's body as read, up to the byte limit, and whether it was cut there."""
+        data = bytearray()
+        truncated = False
+        async for chunk in response.content.iter_chunked(65536):
+            room = self.sandbox.max_bytes - len(data)
+            if len(chunk) >= room:
+                data.extend(chunk[:room])
+                truncated = len(chunk) > room or not response.content.at_eof()
+                break
+            data.extend(chunk)
+        return data, truncated
+
+    async def _request(self, session: aiohttp.ClientSession, current: str) -> Fetched | str:
+        """One request of a fetch, through the allowlist and the address check: the response, or
+        the URL a redirect names - which the next request checks like the first."""
+        parts = self.sandbox.check_url(current)
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        address = await self.sandbox.pin(host, port)
+        pinned_host = f"[{address}]" if ":" in address else address
+        pinned = urlunsplit((parts.scheme, f"{pinned_host}:{port}", parts.path, parts.query, ""))
+        extra: dict[str, Any] = {"server_hostname": host} if parts.scheme == "https" else {}
+        try:
+            async with session.get(
+                pinned, headers={"Host": _host_header(parts)}, allow_redirects=False, **extra
+            ) as response:
+                location = response.headers.get("Location")
+                if response.status in REDIRECT_STATUSES and location:
+                    return urljoin(urlunsplit(parts), location)
+                data, truncated = await self._body(response)
+                content_type = (response.content_type or "").lower()
+                return Fetched(
+                    url=urlunsplit(parts),
+                    status=response.status,
+                    content_type=content_type,
+                    charset=response.charset,
+                    data=bytes(data),
+                    truncated=truncated,
+                )
+        except TimeoutError as exc:
+            raise AppException(
+                408, f"{host} did not answer within {self.sandbox.timeout_ms} ms"
+            ) from exc
+        except aiohttp.ClientError as exc:
+            raise AppException(502, f"{host} could not be fetched ({type(exc).__name__})") from exc
+
     async def fetch(self, url: str) -> Fetched:
         """One URL through the allowlist and the address check, every redirect checked again, the
         body read up to the byte limit; a timeout is a 408, a transport failure a 502."""
@@ -1723,49 +1892,10 @@ class WebTools:
         assert session is not None
         current = url
         for _hop in range(MAX_REDIRECTS + 1):
-            parts = self.sandbox.check_url(current)
-            host = (parts.hostname or "").lower().rstrip(".")
-            port = parts.port or (443 if parts.scheme == "https" else 80)
-            address = await self.sandbox.pin(host, port)
-            pinned_host = f"[{address}]" if ":" in address else address
-            pinned = urlunsplit(
-                (parts.scheme, f"{pinned_host}:{port}", parts.path, parts.query, "")
-            )
-            extra: dict[str, Any] = {"server_hostname": host} if parts.scheme == "https" else {}
-            try:
-                async with session.get(
-                    pinned, headers={"Host": _host_header(parts)}, allow_redirects=False, **extra
-                ) as response:
-                    location = response.headers.get("Location")
-                    if response.status in REDIRECT_STATUSES and location:
-                        current = urljoin(urlunsplit(parts), location)
-                        continue
-                    data = bytearray()
-                    truncated = False
-                    async for chunk in response.content.iter_chunked(65536):
-                        room = self.sandbox.max_bytes - len(data)
-                        if len(chunk) >= room:
-                            data.extend(chunk[:room])
-                            truncated = len(chunk) > room or not response.content.at_eof()
-                            break
-                        data.extend(chunk)
-                    content_type = (response.content_type or "").lower()
-                    return Fetched(
-                        url=urlunsplit(parts),
-                        status=response.status,
-                        content_type=content_type,
-                        charset=response.charset,
-                        data=bytes(data),
-                        truncated=truncated,
-                    )
-            except TimeoutError as exc:
-                raise AppException(
-                    408, f"{host} did not answer within {self.sandbox.timeout_ms} ms"
-                ) from exc
-            except aiohttp.ClientError as exc:
-                raise AppException(
-                    502, f"{host} could not be fetched ({type(exc).__name__})"
-                ) from exc
+            outcome = await self._request(session, current)
+            if isinstance(outcome, Fetched):
+                return outcome
+            current = outcome
         raise AppException(400, f"too many redirects (more than {MAX_REDIRECTS})")
 
     async def web_fetch(self, _headers: dict[str, str], body: Body) -> Any:
@@ -1791,7 +1921,7 @@ class WebTools:
             host,
             fetched.status,
             len(fetched.data),
-            " (cut)" if fetched.truncated or cut else "",
+            _CUT_MARK if fetched.truncated or cut else "",
         )
         return {
             "url": fetched.url,
@@ -1817,6 +1947,42 @@ class WebTools:
         parser.parse(decode_body(fetched).splitlines())
         return parser
 
+    async def _visit_page(self, crawl: _Crawl, current: str, depth: int) -> bool:
+        """One page of a crawl, fetched after the crawl's delay: its text joins the pages, inside
+        the page's limit and what is left of the crawl's budget, and its links join the queue
+        while the depth allows; a page that cannot be fetched or read is passed over. True when
+        the budget is spent."""
+        if crawl.visited and self.sandbox.crawl_delay_ms:
+            await asyncio.sleep(self.sandbox.crawl_delay_ms / 1000)
+        try:
+            fetched = await self.fetch(current)
+        except AppException as exc:
+            log.info("web.crawl %s skipped a page (%d)", crawl.site[1], exc.status)
+            return False
+        crawl.visited += 1
+        if fetched.status != 200 or not (fetched.is_html or fetched.is_text):
+            return False
+        page = decode_body(fetched)
+        if fetched.is_html:
+            title, text, links = html_to_text(page, fetched.url)
+        else:
+            title, text, links = "", page, []
+        if len(text) > self.sandbox.page_max_chars:
+            text, crawl.truncated = text[: self.sandbox.page_max_chars], True
+        if len(text) > crawl.budget:
+            text, crawl.truncated = text[: crawl.budget], True
+        crawl.budget -= len(text)
+        crawl.pages.append(
+            {"url": fetched.url, "title": title, "text": text, "bytes": len(fetched.data)}
+        )
+        if crawl.budget <= 0:
+            crawl.truncated = True
+            return True
+        if depth >= crawl.max_depth:
+            return False
+        _follow_links(links, depth, crawl)
+        return False
+
     async def web_crawl(self, _headers: dict[str, str], body: Body) -> Any:
         args = _arguments(body, WEB_CRAWL_ROW)
         url = _string(args, "url")
@@ -1837,76 +2003,31 @@ class WebTools:
         site = (start.scheme, (start.hostname or "").lower(), start.port)
         robots = await self._robots(start)
         start_url = urlunsplit(start)
-        queue: deque[tuple[str, int]] = deque([(start_url, 0)])
-        seen = {start_url}
-        pages: list[dict[str, Any]] = []
-        visited = 0
-        truncated = False
-        budget = CRAWL_RESULT_MAX_CHARS
-        while queue and len(pages) < max_pages:
-            current, depth = queue.popleft()
+        crawl = _Crawl(
+            site=site,
+            include=include,
+            max_depth=max_depth,
+            queue=deque([(start_url, 0)]),
+            seen={start_url},
+            pages=[],
+            budget=CRAWL_RESULT_MAX_CHARS,
+        )
+        while crawl.queue and len(crawl.pages) < max_pages:
+            current, depth = crawl.queue.popleft()
             if robots is not None and not robots.can_fetch(ROBOTS_AGENT, current):
                 continue
-            if visited and self.sandbox.crawl_delay_ms:
-                await asyncio.sleep(self.sandbox.crawl_delay_ms / 1000)
-            try:
-                fetched = await self.fetch(current)
-            except AppException as exc:
-                log.info("web.crawl %s skipped a page (%d)", site[1], exc.status)
-                continue
-            visited += 1
-            if fetched.status != 200 or not (fetched.is_html or fetched.is_text):
-                continue
-            page = decode_body(fetched)
-            if fetched.is_html:
-                title, text, links = html_to_text(page, fetched.url)
-            else:
-                title, text, links = "", page, []
-            if len(text) > self.sandbox.page_max_chars:
-                text, truncated = text[: self.sandbox.page_max_chars], True
-            if len(text) > budget:
-                text, truncated = text[:budget], True
-            budget -= len(text)
-            pages.append(
-                {"url": fetched.url, "title": title, "text": text, "bytes": len(fetched.data)}
-            )
-            if budget <= 0:
-                truncated = True
+            if await self._visit_page(crawl, current, depth):
                 break
-            if depth >= max_depth:
-                continue
-            for link in links:
-                candidate = urlsplit(link)
-                if (
-                    candidate.scheme.lower(),
-                    (candidate.hostname or "").lower(),
-                    candidate.port,
-                ) != site:
-                    continue
-                if include and not _under(candidate.path, include):
-                    continue
-                normalized = urlunsplit(
-                    (
-                        candidate.scheme.lower(),
-                        candidate.netloc,
-                        candidate.path or "/",
-                        candidate.query,
-                        "",
-                    )
-                )
-                if normalized not in seen:
-                    seen.add(normalized)
-                    queue.append((normalized, depth + 1))
-        if queue and len(pages) >= max_pages:
-            truncated = True
+        if crawl.queue and len(crawl.pages) >= max_pages:
+            crawl.truncated = True
         log.info(
             "web.crawl %s 200 %d pages, %d fetched%s",
             site[1],
-            len(pages),
-            visited,
-            " (cut)" if truncated else "",
+            len(crawl.pages),
+            crawl.visited,
+            _CUT_MARK if crawl.truncated else "",
         )
-        return {"pages": pages, "visited": visited, "truncated": truncated}
+        return {"pages": crawl.pages, "visited": crawl.visited, "truncated": crawl.truncated}
 
 
 # --- the knowledge graph, inside one database -------------------------------------------------------
@@ -2053,6 +2174,25 @@ class Bolt:
             return await session.execute_read(managed)
 
 
+def _database_error(exc: Any, *, timeout_ms: int) -> AppException:
+    """What the database itself answered - the driver's ``Neo4jError`` - as the tool's status, by
+    its code and its class."""
+    assert neo4j_errors is not None
+    code = str(exc.code or "")
+    message = str(exc.message or exc)
+    if "TimedOut" in code or "Timeout" in code:
+        return AppException(
+            408, f"the graph database did not answer within {timeout_ms} ms ({code})"
+        )
+    if isinstance(exc, neo4j_errors.AuthError):
+        return AppException(503, "the graph database refused this process's credential")
+    if isinstance(exc, (neo4j_errors.TransientError, neo4j_errors.DatabaseUnavailable)):
+        return AppException(503, f"the graph database is not available ({code})")
+    if isinstance(exc, neo4j_errors.ClientError):
+        return AppException(400, f"{code}: {message}")
+    return AppException(502, f"the graph database failed ({code})")
+
+
 def graph_error(exc: BaseException, *, timeout_ms: int) -> AppException:
     """The driver's failure as the tool's status: a client error (syntax, type, constraint, a write
     in a read transaction) is a 400 carrying the database's code and message for the model; a
@@ -2065,19 +2205,7 @@ def graph_error(exc: BaseException, *, timeout_ms: int) -> AppException:
     name = type(exc).__name__
     if neo4j_errors is not None:
         if isinstance(exc, neo4j_errors.Neo4jError):
-            code = str(exc.code or "")
-            message = str(exc.message or exc)
-            if "TimedOut" in code or "Timeout" in code:
-                return AppException(
-                    408, f"the graph database did not answer within {timeout_ms} ms ({code})"
-                )
-            if isinstance(exc, neo4j_errors.AuthError):
-                return AppException(503, "the graph database refused this process's credential")
-            if isinstance(exc, (neo4j_errors.TransientError, neo4j_errors.DatabaseUnavailable)):
-                return AppException(503, f"the graph database is not available ({code})")
-            if isinstance(exc, neo4j_errors.ClientError):
-                return AppException(400, f"{code}: {message}")
-            return AppException(502, f"the graph database failed ({code})")
+            return _database_error(exc, timeout_ms=timeout_ms)
         if isinstance(
             exc,
             (
@@ -2099,6 +2227,18 @@ def _other_dialect(exc: BaseException) -> bool:
     return not code.startswith("Neo.") or "SyntaxError" in code
 
 
+def _render_path(path: Any) -> list[Any]:
+    """A path as the list of its nodes and relationships, in the order it walks them."""
+    rendered: list[Any] = []
+    nodes = list(path.nodes)
+    relationships = list(path.relationships)
+    for index, node in enumerate(nodes):
+        rendered.append(render_value(node))
+        if index < len(relationships):
+            rendered.append(render_value(relationships[index]))
+    return rendered
+
+
 def render_value(value: Any) -> Any:
     """A driver value as JSON for the model: a node ``{id, labels, properties}``, a relationship
     ``{id, type, start, end, properties}``, a path as the list of its nodes and relationships in
@@ -2110,14 +2250,7 @@ def render_value(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(key): render_value(item) for key, item in value.items()}
     if hasattr(value, "nodes") and hasattr(value, "relationships") and not hasattr(value, "labels"):
-        rendered: list[Any] = []
-        nodes = list(value.nodes)
-        relationships = list(value.relationships)
-        for index, node in enumerate(nodes):
-            rendered.append(render_value(node))
-            if index < len(relationships):
-                rendered.append(render_value(relationships[index]))
-        return rendered
+        return _render_path(value)
     if hasattr(value, "type") and hasattr(value, "start_node") and hasattr(value, "element_id"):
         return {
             "id": str(value.element_id),
@@ -2162,6 +2295,22 @@ def _scalar(value: Any) -> bool:
     return value is None or isinstance(value, (bool, int, float, str))
 
 
+def _check_property(name: Any, item: Any, where: str) -> None:
+    """One property to ingest: a name that is an identifier and not one the tool writes, a value
+    that is a scalar or a list of scalars."""
+    if not isinstance(name, str) or not PROPERTY_NAME.fullmatch(name):
+        raise AppException(
+            400, f"{where}.properties has a name that is not an identifier: {name!r}"
+        )
+    if name in ("key", "source"):
+        raise AppException(400, f"{where}.properties must not set {name} - the tool writes it")
+    if isinstance(item, list):
+        if not all(_scalar(element) and element is not None for element in item):
+            raise AppException(400, f"{where}.properties.{name} must be a list of scalars")
+    elif not _scalar(item):
+        raise AppException(400, f"{where}.properties.{name} must be a scalar or a list of scalars")
+
+
 def _properties(value: Any, where: str) -> dict[str, Any]:
     """The properties of a node or a relationship to ingest: names that are identifiers, values
     that are scalars or lists of scalars; ``key`` and ``source`` are the tool's."""
@@ -2171,19 +2320,7 @@ def _properties(value: Any, where: str) -> dict[str, Any]:
         raise AppException(400, f"{where}.properties must be a map")
     checked: dict[str, Any] = {}
     for name, item in value.items():
-        if not isinstance(name, str) or not PROPERTY_NAME.fullmatch(name):
-            raise AppException(
-                400, f"{where}.properties has a name that is not an identifier: {name!r}"
-            )
-        if name in ("key", "source"):
-            raise AppException(400, f"{where}.properties must not set {name} - the tool writes it")
-        if isinstance(item, list):
-            if not all(_scalar(element) and element is not None for element in item):
-                raise AppException(400, f"{where}.properties.{name} must be a list of scalars")
-        elif not _scalar(item):
-            raise AppException(
-                400, f"{where}.properties.{name} must be a scalar or a list of scalars"
-            )
+        _check_property(name, item, where)
         if item is not None:
             checked[name] = item
     return checked
@@ -2228,6 +2365,44 @@ class Ingest:
         return keys
 
 
+def _plan_node(node: Any, where: str, seen_keys: set[str]) -> tuple[str, dict[str, Any]]:
+    """One node of an ingest as its label and the row its ``MERGE`` takes; its key joins the keys
+    seen, since a key names one node in a call."""
+    if not isinstance(node, dict):
+        raise AppException(400, f"{where} must be a map")
+    unknown = sorted(str(k) for k in node if k not in ("key", "label", "properties"))
+    if unknown:
+        raise AppException(
+            400,
+            f"{where} does not take {', '.join(unknown)} - a node has key, label and properties",
+        )
+    key = _key(node.get("key"), f"{where}.key")
+    label = _identifier(node.get("label"), f"{where}.label")
+    if key in seen_keys:
+        raise AppException(400, f"{where}.key {key!r} appears twice in this call")
+    seen_keys.add(key)
+    return label, {"key": key, "properties": _properties(node.get("properties"), where)}
+
+
+def _plan_relationship(relationship: Any, where: str) -> tuple[str, dict[str, Any]]:
+    """One relationship of an ingest as its type and the row its ``MERGE`` takes."""
+    if not isinstance(relationship, dict):
+        raise AppException(400, f"{where} must be a map")
+    unknown = sorted(str(k) for k in relationship if k not in ("from", "to", "type", "properties"))
+    if unknown:
+        raise AppException(
+            400,
+            f"{where} does not take {', '.join(unknown)} - a relationship has from, to, type and "
+            f"properties",
+        )
+    row = {
+        "from": _key(relationship.get("from"), f"{where}.from"),
+        "to": _key(relationship.get("to"), f"{where}.to"),
+        "properties": _properties(relationship.get("properties"), where),
+    }
+    return _identifier(relationship.get("type"), f"{where}.type"), row
+
+
 def plan_ingest(args: dict[str, Any], *, max_nodes: int) -> Ingest:
     """Validate an ingest and group it: labels and types must be identifiers, keys non-empty
     strings, properties scalars or lists of scalars, the counts inside the caps."""
@@ -2255,43 +2430,12 @@ def plan_ingest(args: dict[str, Any], *, max_nodes: int) -> Ingest:
     by_label: dict[str, list[dict[str, Any]]] = {}
     seen_keys: set[str] = set()
     for index, node in enumerate(nodes):
-        where = f"nodes[{index}]"
-        if not isinstance(node, dict):
-            raise AppException(400, f"{where} must be a map")
-        unknown = sorted(str(k) for k in node if k not in ("key", "label", "properties"))
-        if unknown:
-            raise AppException(
-                400,
-                f"{where} does not take {', '.join(unknown)} - a node has key, label and properties",
-            )
-        key = _key(node.get("key"), f"{where}.key")
-        label = _identifier(node.get("label"), f"{where}.label")
-        if key in seen_keys:
-            raise AppException(400, f"{where}.key {key!r} appears twice in this call")
-        seen_keys.add(key)
-        by_label.setdefault(label, []).append(
-            {"key": key, "properties": _properties(node.get("properties"), where)}
-        )
+        label, row = _plan_node(node, f"nodes[{index}]", seen_keys)
+        by_label.setdefault(label, []).append(row)
     by_type: dict[str, list[dict[str, Any]]] = {}
     for index, relationship in enumerate(relationships):
-        where = f"relationships[{index}]"
-        if not isinstance(relationship, dict):
-            raise AppException(400, f"{where} must be a map")
-        unknown = sorted(
-            str(k) for k in relationship if k not in ("from", "to", "type", "properties")
-        )
-        if unknown:
-            raise AppException(
-                400,
-                f"{where} does not take {', '.join(unknown)} - a relationship has from, to, type and "
-                f"properties",
-            )
-        row = {
-            "from": _key(relationship.get("from"), f"{where}.from"),
-            "to": _key(relationship.get("to"), f"{where}.to"),
-            "properties": _properties(relationship.get("properties"), where),
-        }
-        by_type.setdefault(_identifier(relationship.get("type"), f"{where}.type"), []).append(row)
+        kind, row = _plan_relationship(relationship, f"relationships[{index}]")
+        by_type.setdefault(kind, []).append(row)
     return Ingest(by_label, by_type, source, len(nodes), len(relationships))
 
 
@@ -2412,6 +2556,97 @@ async def _first_available(tx: Transaction, queries: tuple[str, ...]) -> Rows:
     raise failure
 
 
+def _count_labels(rows: list[list[Any]]) -> dict[str, dict[str, Any]]:
+    """The node labels by name, each with its count; the ingest label is the tool's own and is
+    left out."""
+    labels: dict[str, dict[str, Any]] = {}
+    for label, count in rows:
+        if label == INGEST_LABEL:
+            continue
+        labels[str(label)] = {"label": str(label), "count": int(count), "properties": []}
+    return labels
+
+
+def _add_node_properties(labels: dict[str, dict[str, Any]], rows: list[list[Any]]) -> None:
+    """Add the nodes' property names and types to their labels; a label the counts did not carry
+    joins with a count of 0."""
+    for node_labels, name, types in rows:
+        for label in node_labels or []:
+            if label == INGEST_LABEL:
+                continue
+            entry = labels.setdefault(
+                str(label), {"label": str(label), "count": 0, "properties": []}
+            )
+            if name is not None:
+                entry["properties"].append(
+                    {"name": str(name), "types": [str(t) for t in (types or [])]}
+                )
+
+
+def _add_end_labels(known: list[str], labels: Any) -> None:
+    """Add the labels at one end of a relationship type to the ones known, each once and without
+    the ingest label."""
+    for label in labels or []:
+        if label != INGEST_LABEL and str(label) not in known:
+            known.append(str(label))
+
+
+def _count_relationships(rows: list[list[Any]]) -> dict[str, dict[str, Any]]:
+    """The relationship types by name, each with its count and the labels it connects."""
+    kinds: dict[str, dict[str, Any]] = {}
+    for kind, from_labels, to_labels, count in rows:
+        entry = kinds.setdefault(
+            str(kind),
+            {"type": str(kind), "count": 0, "from": [], "to": [], "properties": []},
+        )
+        entry["count"] += int(count)
+        _add_end_labels(entry["from"], from_labels)
+        _add_end_labels(entry["to"], to_labels)
+    return kinds
+
+
+def _add_relationship_properties(kinds: dict[str, dict[str, Any]], rows: list[list[Any]]) -> None:
+    """Add the relationships' property names and types to their types; a type the counts did not
+    carry joins with a count of 0."""
+    for kind, name, types in rows:
+        entry = kinds.setdefault(
+            _relationship_type_name(kind),
+            {
+                "type": _relationship_type_name(kind),
+                "count": 0,
+                "from": [],
+                "to": [],
+                "properties": [],
+            },
+        )
+        if name is not None:
+            entry["properties"].append(
+                {"name": str(name), "types": [str(t) for t in (types or [])]}
+            )
+
+
+async def _read_schema(tx: Transaction) -> dict[str, Any]:
+    """The schema inside one read transaction, in four statements - the labels with their counts,
+    the nodes' properties, the relationship types with their counts and ends, the relationships'
+    properties - each read into the result before the next is run, then sorted by name."""
+    labels = _count_labels((await tx.run(LABEL_COUNTS_QUERY)).values)
+    node_properties = await _first_available(tx, NODE_PROPERTIES_QUERIES)
+    _add_node_properties(labels, node_properties.values)
+    kinds = _count_relationships((await tx.run(RELATIONSHIP_COUNTS_QUERY)).values)
+    relationship_properties = await _first_available(tx, RELATIONSHIP_PROPERTIES_QUERIES)
+    _add_relationship_properties(kinds, relationship_properties.values)
+    for entry in labels.values():
+        entry["properties"].sort(key=lambda item: item["name"])
+    for entry in kinds.values():
+        entry["properties"].sort(key=lambda item: item["name"])
+        entry["from"].sort()
+        entry["to"].sort()
+    return {
+        "labels": [labels[name] for name in sorted(labels)],
+        "relationship_types": [kinds[name] for name in sorted(kinds)],
+    }
+
+
 class GraphTools:
     """The four knowledge-graph tools over one database: the schema, a read-only query, a write
     and the structured ingest; the backend is the driver, or a fake in the tests."""
@@ -2525,68 +2760,7 @@ class GraphTools:
 
     async def schema(self, _headers: dict[str, str], body: Body) -> Any:
         _arguments(body, GRAPH_SCHEMA_ROW)
-
-        async def work(tx: Transaction) -> Any:
-            labels: dict[str, dict[str, Any]] = {}
-            for label, count in (await tx.run(LABEL_COUNTS_QUERY)).values:
-                if label == INGEST_LABEL:
-                    continue
-                labels[str(label)] = {"label": str(label), "count": int(count), "properties": []}
-            node_properties = await _first_available(tx, NODE_PROPERTIES_QUERIES)
-            for node_labels, name, types in node_properties.values:
-                for label in node_labels or []:
-                    if label == INGEST_LABEL:
-                        continue
-                    entry = labels.setdefault(
-                        str(label), {"label": str(label), "count": 0, "properties": []}
-                    )
-                    if name is not None:
-                        entry["properties"].append(
-                            {"name": str(name), "types": [str(t) for t in (types or [])]}
-                        )
-            kinds: dict[str, dict[str, Any]] = {}
-            for kind, from_labels, to_labels, count in (
-                await tx.run(RELATIONSHIP_COUNTS_QUERY)
-            ).values:
-                entry = kinds.setdefault(
-                    str(kind),
-                    {"type": str(kind), "count": 0, "from": [], "to": [], "properties": []},
-                )
-                entry["count"] += int(count)
-                for label in from_labels or []:
-                    if label != INGEST_LABEL and str(label) not in entry["from"]:
-                        entry["from"].append(str(label))
-                for label in to_labels or []:
-                    if label != INGEST_LABEL and str(label) not in entry["to"]:
-                        entry["to"].append(str(label))
-            relationship_properties = await _first_available(tx, RELATIONSHIP_PROPERTIES_QUERIES)
-            for kind, name, types in relationship_properties.values:
-                entry = kinds.setdefault(
-                    _relationship_type_name(kind),
-                    {
-                        "type": _relationship_type_name(kind),
-                        "count": 0,
-                        "from": [],
-                        "to": [],
-                        "properties": [],
-                    },
-                )
-                if name is not None:
-                    entry["properties"].append(
-                        {"name": str(name), "types": [str(t) for t in (types or [])]}
-                    )
-            for entry in labels.values():
-                entry["properties"].sort(key=lambda item: item["name"])
-            for entry in kinds.values():
-                entry["properties"].sort(key=lambda item: item["name"])
-                entry["from"].sort()
-                entry["to"].sort()
-            return {
-                "labels": [labels[name] for name in sorted(labels)],
-                "relationship_types": [kinds[name] for name in sorted(kinds)],
-            }
-
-        result = await self._run(work, write=False)
+        result = await self._run(_read_schema, write=False)
         log.info(
             "graph.schema 200 %d labels, %d relationship types",
             len(result["labels"]),
@@ -2613,7 +2787,7 @@ class GraphTools:
             return await tx.run(query, parameters, limit=limit)
 
         rows: Rows = await self._run(work, write=False)
-        log.info("graph.query 200 %d rows%s", len(rows.values), " (cut)" if rows.truncated else "")
+        log.info("graph.query 200 %d rows%s", len(rows.values), _CUT_MARK if rows.truncated else "")
         return {
             "columns": rows.columns,
             "rows": [[render_value(v) for v in row] for row in rows.values],
@@ -2684,7 +2858,9 @@ class GraphTools:
 # --- the clock ----------------------------------------------------------------------------------
 
 
-async def time_now(_headers: dict[str, str], body: Body) -> Any:
+async def time_now(  # NOSONAR - async by contract: the platform awaits a registered coroutine
+    _headers: dict[str, str], body: Body
+) -> Any:
     args = _arguments(body, TIME_NOW_ROW)
     name = _string(args, "timezone", default="UTC").strip() or "UTC"
     if name.upper() == "UTC":
@@ -2728,68 +2904,81 @@ class AgentTools:
         self.registry.register(route, handler, instances=INSTANCES)
         self.registered.append(route)
 
+    def _register_file_tools(self) -> None:
+        """The file tools, when the workspace is configured - ``file.extract`` among them only
+        with the documents extra."""
+        file_sandbox = load_file_sandbox()
+        if file_sandbox is None:
+            log.info("File tools not registered - %s is not set", FILE_ROOT)
+            return
+        self.files = FileTools(file_sandbox)
+        for route, handler in (
+            ("file.read", self.files.read),
+            ("file.write", self.files.write),
+            ("file.list", self.files.list),
+            ("file.search", self.files.search),
+        ):
+            self._register(route, handler)
+        if documents_available():
+            self._register(_FILE_EXTRACT_ROUTE, self.files.extract)
+        else:
+            log.info("file.extract not registered - %s", DOCUMENTS_EXTRA)
+        log.info("File tools registered - workspace %s", file_sandbox.root)
+
+    async def _register_web_tools(self) -> None:
+        """The web tools, when the allowlist is configured, over one HTTP client opened here."""
+        web_sandbox = load_web_sandbox()
+        if web_sandbox is None:
+            log.info("Web tools not registered - %s is empty", WEB_ALLOW)
+            return
+        self.web = WebTools(web_sandbox)
+        await self.web.open()
+        self._register("web.fetch", self.web.web_fetch)
+        self._register("web.crawl", self.web.web_crawl)
+        log.info(
+            "Web tools registered - %d allowed site pattern(s)%s",
+            len(web_sandbox.rules),
+            ", private addresses allowed" if web_sandbox.allow_private else "",
+        )
+
+    async def _register_graph_tools(self) -> None:
+        """The graph tools, when the database is configured - the two that write only when writes
+        are allowed; a database that does not answer yet is no reason to stop the boot."""
+        graph_sandbox = load_graph_sandbox()
+        if graph_sandbox is None:
+            log.info("Graph tools not registered - %s is not set", GRAPH_URI)
+            return
+        self.graph = GraphTools(graph_sandbox)
+        self._register("graph.schema", self.graph.schema)
+        self._register("graph.query", self.graph.query)
+        if graph_sandbox.write:
+            self._register(_GRAPH_WRITE_ROUTE, self.graph.write)
+            self._register(_GRAPH_INGEST_ROUTE, self.graph.ingest)
+        else:
+            log.info("graph.write and graph.ingest not registered - %s is false", GRAPH_WRITE)
+        try:
+            await self.graph.backend.verify()
+            log.info(
+                "Graph tools registered - %s%s%s",
+                graph_sandbox.address,
+                ", writes allowed" if graph_sandbox.write else "",
+                ", deletion allowed" if graph_sandbox.delete else "",
+            )
+        # logged, not fatal
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "Graph tools registered - %s does not answer yet (%s); calls fail until it does",
+                graph_sandbox.address,
+                type(exc).__name__,
+            )
+
     async def boot(self) -> None:
         """Read the sandboxes and register the tools - inside the serving loop, before the first
         request; a configuration failure stops the application by name."""
         try:
-            file_sandbox = load_file_sandbox()
-            if file_sandbox is None:
-                log.info("File tools not registered - %s is not set", FILE_ROOT)
-            else:
-                self.files = FileTools(file_sandbox)
-                for route, handler in (
-                    ("file.read", self.files.read),
-                    ("file.write", self.files.write),
-                    ("file.list", self.files.list),
-                    ("file.search", self.files.search),
-                ):
-                    self._register(route, handler)
-                if documents_available():
-                    self._register("file.extract", self.files.extract)
-                else:
-                    log.info("file.extract not registered - %s", DOCUMENTS_EXTRA)
-                log.info("File tools registered - workspace %s", file_sandbox.root)
-            web_sandbox = load_web_sandbox()
-            if web_sandbox is None:
-                log.info("Web tools not registered - %s is empty", WEB_ALLOW)
-            else:
-                self.web = WebTools(web_sandbox)
-                await self.web.open()
-                self._register("web.fetch", self.web.web_fetch)
-                self._register("web.crawl", self.web.web_crawl)
-                log.info(
-                    "Web tools registered - %d allowed site pattern(s)%s",
-                    len(web_sandbox.rules),
-                    ", private addresses allowed" if web_sandbox.allow_private else "",
-                )
-            graph_sandbox = load_graph_sandbox()
-            if graph_sandbox is None:
-                log.info("Graph tools not registered - %s is not set", GRAPH_URI)
-            else:
-                self.graph = GraphTools(graph_sandbox)
-                self._register("graph.schema", self.graph.schema)
-                self._register("graph.query", self.graph.query)
-                if graph_sandbox.write:
-                    self._register("graph.write", self.graph.write)
-                    self._register("graph.ingest", self.graph.ingest)
-                else:
-                    log.info(
-                        "graph.write and graph.ingest not registered - %s is false", GRAPH_WRITE
-                    )
-                try:
-                    await self.graph.backend.verify()
-                    log.info(
-                        "Graph tools registered - %s%s%s",
-                        graph_sandbox.address,
-                        ", writes allowed" if graph_sandbox.write else "",
-                        ", deletion allowed" if graph_sandbox.delete else "",
-                    )
-                except Exception as exc:  # noqa: BLE001 - logged, not fatal
-                    log.warning(
-                        "Graph tools registered - %s does not answer yet (%s); calls fail until it does",
-                        graph_sandbox.address,
-                        type(exc).__name__,
-                    )
+            self._register_file_tools()
+            await self._register_web_tools()
+            await self._register_graph_tools()
             if _bool_setting(TIME_ENABLED, True):
                 self._register("time.now", time_now)
             else:
@@ -2831,35 +3020,43 @@ async def tools_health(headers: dict[str, str], _body: Body) -> Any:
 # --- describe: the rows and what registers under this configuration ------------------------------
 
 
-def _states() -> dict[str, str]:
-    """For each route, whether it registers under the current configuration, and why not."""
-    states: dict[str, str] = {}
+def _file_tools_state() -> str:
     try:
         files = load_file_sandbox()
-        file_state = (
+        return (
             f"registers (workspace {files.root})"
             if files
             else f"NOT registered ({FILE_ROOT} is not set)"
         )
     except ToolsError as exc:
-        file_state = f"NOT registered ({exc})"
+        return f"NOT registered ({exc})"
+
+
+def _web_tools_state() -> str:
     try:
         web = load_web_sandbox()
-        web_state = (
+        return (
             f"registers ({len(web.rules)} allowed site pattern(s))"
             if web
             else f"NOT registered ({WEB_ALLOW} is empty)"
         )
     except ToolsError as exc:
-        web_state = f"NOT registered ({exc})"
+        return f"NOT registered ({exc})"
+
+
+def _clock_state() -> str:
     try:
-        time_state = (
+        return (
             "registers"
             if _bool_setting(TIME_ENABLED, True)
             else f"NOT registered ({TIME_ENABLED} is false)"
         )
     except ToolsError as exc:
-        time_state = f"NOT registered ({exc})"
+        return f"NOT registered ({exc})"
+
+
+def _graph_tools_states() -> tuple[str, str]:
+    """The state of the graph tools that read and of the ones that write."""
     try:
         graph = load_graph_sandbox()
         if graph is None:
@@ -2869,14 +3066,24 @@ def _states() -> dict[str, str]:
             write_state = read_state if graph.write else f"NOT registered ({GRAPH_WRITE} is false)"
     except ToolsError as exc:
         read_state = write_state = f"NOT registered ({exc})"
+    return read_state, write_state
+
+
+def _states() -> dict[str, str]:
+    """For each route, whether it registers under the current configuration, and why not."""
+    states: dict[str, str] = {}
+    file_state = _file_tools_state()
+    web_state = _web_tools_state()
+    time_state = _clock_state()
+    read_state, write_state = _graph_tools_states()
     extract_state = file_state
     if file_state.startswith("registers") and not documents_available():
         extract_state = f"NOT registered ({DOCUMENTS_EXTRA})"
     for route in ROW_BY_ROUTE:
         group = route.split(".", 1)[0]
-        if route == "file.extract":
+        if route == _FILE_EXTRACT_ROUTE:
             states[route] = extract_state
-        elif route in ("graph.write", "graph.ingest"):
+        elif route in (_GRAPH_WRITE_ROUTE, _GRAPH_INGEST_ROUTE):
             states[route] = write_state
         elif group == "graph":
             states[route] = read_state

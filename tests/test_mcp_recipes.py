@@ -94,11 +94,14 @@ def test_the_digest_file_is_the_one_the_node_twin_runs() -> None:
 def test_the_recipes_file_names_the_seven_servers(recipes: dict[str, Any]) -> None:
     assert sorted(recipes) == RECIPE_SERVERS
     for name in ("git", "time", "fetch", "neo4j"):
-        assert recipes[name].transport == "stdio" and recipes[name].command == "uvx", name
+        assert recipes[name].transport == "stdio", name
+        assert recipes[name].command == "uvx", name
     for name in ("filesystem", "playwright"):
-        assert recipes[name].transport == "stdio" and recipes[name].command == "npx", name
+        assert recipes[name].transport == "stdio", name
+        assert recipes[name].command == "npx", name
     github = recipes["github"]
-    assert github.transport == "http" and github.url.startswith("https://")
+    assert github.transport == "http"
+    assert github.url.startswith("https://")
     assert github.headers["Authorization"].startswith("Bearer ")
     assert github.headers["X-MCP-Readonly"] == "true"
 
@@ -120,7 +123,8 @@ def test_every_pinned_server_has_a_recipe_and_tools(recipes: dict[str, Any]) -> 
     for name, server in pinned.items():
         assert server["tools"], name
         for tool, digest in server["tools"].items():
-            assert len(digest) == 64 and int(digest, 16) >= 0, f"{name}.{tool}"
+            assert len(digest) == 64, f"{name}.{tool}"
+            assert int(digest, 16) >= 0, f"{name}.{tool}"
 
 
 def test_rot_names_what_is_missing_and_what_changed() -> None:
@@ -146,10 +150,12 @@ async def offered_digests(spec: Any) -> dict[str, str]:
 async def test_live_recipe_digests(name: str, recipes: dict[str, Any]) -> None:
     actual = await offered_digests(recipes[name])
     missing, changed = rot(actual, DIGESTS["servers"][name]["tools"])
-    assert not missing and not changed, (
+    rotted = (
         f"the {name} recipe rotted - missing {missing}, changed {changed}: run describe on it, review "
         "the schema, then re-pin the digest in both packs' vector file and on the page"
     )
+    assert not missing, rotted
+    assert not changed, rotted
 
 
 @pytest.mark.skipif(
@@ -161,9 +167,9 @@ async def test_live_recipe_digests(name: str, recipes: dict[str, Any]) -> None:
 async def test_live_neo4j_recipe_digests(recipes: dict[str, Any]) -> None:
     actual = await offered_digests(recipes["neo4j"])
     missing, changed = rot(actual, DIGESTS["servers"]["neo4j"]["tools"])
-    assert not missing and not changed, (
-        f"the neo4j recipe rotted - missing {missing}, changed {changed}"
-    )
+    rotted = f"the neo4j recipe rotted - missing {missing}, changed {changed}"
+    assert not missing, rotted
+    assert not changed, rotted
 
 
 # --- GitHub's hosted server, live with a token (gated) -----------------------------------------
@@ -196,6 +202,6 @@ async def test_live_github_recipe_digests(
     github = {spec.name: spec for spec in binding.load_servers(str(_RECIPES))}["github"]
     actual = await offered_digests(github)
     missing, changed = rot(actual, DIGESTS["servers"]["github"]["tools"])
-    assert not missing and not changed, (
-        f"the github recipe rotted - missing {missing}, changed {changed}"
-    )
+    rotted = f"the github recipe rotted - missing {missing}, changed {changed}"
+    assert not missing, rotted
+    assert not changed, rotted

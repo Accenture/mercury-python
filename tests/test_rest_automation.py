@@ -7,7 +7,6 @@ import asyncio
 import base64
 import hashlib
 import json
-import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, contextmanager
 from pathlib import Path
@@ -87,8 +86,9 @@ def test_vectors_load_cases(vectors: dict[str, Any]):
             assert static.filter is None, case["name"]
         else:
             assert static.filter is not None
-            assert {"path": static.filter.path_list, "exclusion": static.filter.exclusion_list,
-                    "service": static.filter.service} == expect_filter, case["name"]
+            found_filter = {"path": static.filter.path_list, "exclusion": static.filter.exclusion_list,
+                            "service": static.filter.service}
+            assert found_filter == expect_filter, case["name"]
 
 
 def test_vectors_timeout_cases(vectors: dict[str, Any]):
@@ -577,7 +577,8 @@ async def test_function_response_headers_survive_the_rest_boundary(rest_url: str
     assert header(lines, "x-custom") == "custom-value"
     assert headers_named(lines, "set-cookie") == ["first=1; Path=/", "second=2; HttpOnly"]
     assert header(lines, "x-served-by") == "mercury"
-    assert header(lines, "x-stream-id") is None and header(lines, "x-ttl") is None
+    assert header(lines, "x-stream-id") is None
+    assert header(lines, "x-ttl") is None
     assert json.loads(body) == {"moved": True}
 
 
@@ -596,8 +597,11 @@ async def test_get_with_path_query_and_generated_cid(rest_url: str):
     assert header(lines, "x-served-by") == "mercury"
     assert header(lines, "access-control-allow-origin") == "*"
     data = json.loads(body)
-    assert data["user"] == "eric" and data["q"] == "hello world" and data["method"] == "GET"
-    assert data["my_cid"] and data["my_cid"] == header(lines, "x-correlation-id")
+    assert data["user"] == "eric"
+    assert data["q"] == "hello world"
+    assert data["method"] == "GET"
+    assert data["my_cid"]
+    assert data["my_cid"] == header(lines, "x-correlation-id")
 
 
 async def test_response_echoes_inbound_correlation_id(rest_url: str):
@@ -613,7 +617,8 @@ async def test_post_json_body(rest_url: str):
                                  '{"item":"book","qty":2}')
     assert status == 200
     data = json.loads(body)
-    assert data["echo_body"] == {"item": "book", "qty": 2} and data["my_cid"] == "order-777"
+    assert data["echo_body"] == {"item": "book", "qty": 2}
+    assert data["my_cid"] == "order-777"
 
 
 async def test_body_dispatch_mirrors_the_content_type_rules(rest_url: str):
@@ -624,15 +629,19 @@ async def test_body_dispatch_mirrors_the_content_type_rules(rest_url: str):
 
     assert (await probe_body({"Content-Type": "application/json"}, '{"item":"book"}'))["kind"] == "map"
     mislabelled = await probe_body({"Content-Type": "application/json"}, "import graph from tutorial-1")
-    assert mislabelled["kind"] == "text" and mislabelled["content"] == "import graph from tutorial-1"
+    assert mislabelled["kind"] == "text"
+    assert mislabelled["content"] == "import graph from tutorial-1"
     empty = await probe_body({"Content-Type": "application/json"}, "")
-    assert empty["kind"] == "map" and empty["content"] == {}
+    assert empty["kind"] == "map"
+    assert empty["content"] == {}
     unsniffed = await probe_body({"Content-Type": "text/plain"}, '{"item":"book"}')
     assert unsniffed["kind"] == "text"
     form = await probe_body({"Content-Type": "application/x-www-form-urlencoded"}, "a=1&b=hello+world")
-    assert form["kind"] == "null" and form["query"] == {"a": "1", "b": "hello world"}
+    assert form["kind"] == "null"
+    assert form["query"] == {"a": "1", "b": "hello world"}
     raw = await probe_body({}, '{"item":"book"}')
-    assert raw["kind"] == "bytes" and raw["content"] == '{"item":"book"}'
+    assert raw["kind"] == "bytes"
+    assert raw["content"] == '{"item":"book"}'
 
 
 async def test_unknown_path_is_the_engines_404(rest_url: str):
@@ -644,16 +653,19 @@ async def test_unknown_path_is_the_engines_404(rest_url: str):
 
 async def test_entry_without_a_registered_service_is_skipped_at_start(rest_url: str):
     status, _, body = await http(f"{rest_url}/api/ghost")
-    assert status == 404 and json.loads(body)["message"] == "Resource not found"
+    assert status == 404
+    assert json.loads(body)["message"] == "Resource not found"
     status, _, _ = await http(f"{rest_url}/api/echo/alice")
     assert status == 200
 
 
 async def test_root_falls_back_to_the_index_html_entry(rest_url: str):
     status, _, body = await http(f"{rest_url}/index.html", headers={"Accept": "text/plain"})
-    assert status == 200 and body == b"plain response"
+    assert status == 200
+    assert body == b"plain response"
     status, _, root = await http(f"{rest_url}/", headers={"Accept": "text/plain"})
-    assert status == 200 and root == body
+    assert status == 200
+    assert root == body
 
 
 async def test_envelope_sets_status_and_headers(rest_url: str):
@@ -665,10 +677,12 @@ async def test_envelope_sets_status_and_headers(rest_url: str):
 
 async def test_function_failure_is_the_standard_error_body(rest_url: str):
     status, lines, body = await http(f"{rest_url}/api/fail")
-    assert status == 404 and header(lines, "content-type") == "application/json"
+    assert status == 404
+    assert header(lines, "content-type") == "application/json"
     assert json.loads(body) == {"status": 404, "message": "nothing here", "type": "error"}
     status, _, body = await http(f"{rest_url}/api/fail/json")
-    assert status == 409 and body == b'{"custom":true}'
+    assert status == 409
+    assert body == b'{"custom":true}'
 
 
 async def test_cors_preflight_and_405_without_cors(rest_url: str):
@@ -677,12 +691,14 @@ async def test_cors_preflight_and_405_without_cors(rest_url: str):
     assert header(lines, "access-control-allow-origin") == "*"
     assert "POST" in (header(lines, "access-control-allow-methods") or "")
     status, _, body = await http(f"{rest_url}/api/text", "OPTIONS")
-    assert status == 405 and json.loads(body)["message"] == "Method not allowed"
+    assert status == 405
+    assert json.loads(body)["message"] == "Method not allowed"
 
 
 async def test_known_path_wrong_method_is_405(rest_url: str):
     status, _, body = await http(f"{rest_url}/api/text", "PUT")
-    assert status == 405 and json.loads(body)["message"] == "Method not allowed"
+    assert status == 405
+    assert json.loads(body)["message"] == "Method not allowed"
 
 
 async def test_slow_function_times_out_as_408(rest_url: str):
@@ -693,7 +709,8 @@ async def test_slow_function_times_out_as_408(rest_url: str):
 
 async def test_authentication_gate_and_session(rest_url: str):
     status, _, body = await http(f"{rest_url}/api/secure")
-    assert status == 401 and json.loads(body)["message"] == "Unauthorized"
+    assert status == 401
+    assert json.loads(body)["message"] == "Unauthorized"
     status, _, body = await http(f"{rest_url}/api/secure", headers={"X-Api-Key": "open-sesame"})
     assert status == 200
     assert json.loads(body)["session"] == {"user": "demo"}
@@ -701,7 +718,8 @@ async def test_authentication_gate_and_session(rest_url: str):
     status, _, _ = await http(f"{rest_url}/ops/info")
     assert status == 401
     status, _, body = await http(f"{rest_url}/ops/info", headers={"X-Api-Key": "open-sesame"})
-    assert status == 200 and "app" in json.loads(body)
+    assert status == 200
+    assert "app" in json.loads(body)
 
 
 async def _wait_for(predicate: Callable[[], bool]) -> None:
@@ -725,23 +743,33 @@ async def test_edge_starts_trace_and_adopts_the_traceparent_parent(rest_url: str
     await _wait_for(seen)
     edge = next(d["trace"] for d in probe.datasets if d["trace"]["service"] == "http.request")
     function = next(d["trace"] for d in probe.datasets if d["trace"]["service"] == "trace.probe")
-    assert edge["id"] == upstream_trace and edge["parent_span_id"] == upstream_span
-    assert edge["path"] == "GET /api/traced?flag=on" and edge["status"] == 200 and edge["success"]
+    assert edge["id"] == upstream_trace
+    assert edge["parent_span_id"] == upstream_span
+    assert edge["path"] == "GET /api/traced?flag=on"
+    assert edge["status"] == 200
+    assert edge["success"]
     assert "from" not in edge
-    assert function["parent_span_id"] == edge["span_id"] and function["from"] == "http.request"
-    assert function["path"] == "GET /api/traced?flag=on" and "round_trip" in function
+    assert function["parent_span_id"] == edge["span_id"]
+    assert function["from"] == "http.request"
+    assert function["path"] == "GET /api/traced?flag=on"
+    assert "round_trip" in function
 
 
 async def test_content_negotiation(rest_url: str):
     status, lines, body = await http(f"{rest_url}/api/text", headers={"Accept": "text/plain"})
-    assert status == 200 and header(lines, "content-type") == "text/plain" and body == b"plain response"
+    assert status == 200
+    assert header(lines, "content-type") == "text/plain"
+    assert body == b"plain response"
     _, lines, body = await http(f"{rest_url}/api/text", headers={"Accept": "*/*"})
-    assert header(lines, "content-type") == "application/json" and body == b"plain response"
+    assert header(lines, "content-type") == "application/json"
+    assert body == b"plain response"
     _, lines, body = await http(f"{rest_url}/api/echo/html?q=1", headers={"Accept": "text/html"})
     assert header(lines, "content-type") == "text/html"
-    assert body.startswith(b"<html><body><pre>\n") and body.endswith(b"\n</pre></body></html>")
+    assert body.startswith(b"<html><body><pre>\n")
+    assert body.endswith(b"\n</pre></body></html>")
     _, lines, body = await http(f"{rest_url}/api/text")
-    assert header(lines, "content-type") is None and body == b"plain response"
+    assert header(lines, "content-type") is None
+    assert body == b"plain response"
 
 
 async def test_request_model_matches_the_engines_keys(rest_url: str):
@@ -749,11 +777,15 @@ async def test_request_model_matches_the_engines_keys(rest_url: str):
                                   "X-Forwarded-Proto": "https"})
     assert status == 200
     data = json.loads(body)
-    assert data["q"] == ["a", "b"] and data["single"] == "1"
-    assert data["cookie_first"] == "alpha" and data["cookie_second"] == "beta"
+    assert data["q"] == ["a", "b"]
+    assert data["single"] == "1"
+    assert data["cookie_first"] == "alpha"
+    assert data["cookie_second"] == "beta"
     assert "cookie_header" not in data  # a null entry is omitted from the JSON
-    assert data["query"] == "q=a&q=b&single=1" and data["https"] is True
-    assert data["ip"] == "127.0.0.1" and data["timeout"] == 30
+    assert data["query"] == "q=a&q=b&single=1"
+    assert data["https"] is True
+    assert data["ip"] == "127.0.0.1"
+    assert data["timeout"] == 30
 
 
 async def test_wildcard_grammar(rest_url: str):
@@ -769,20 +801,25 @@ async def test_traceparent_header_names(rest_url: str, probe: Probe):
     # the custom global name (http.traceparent.header) delivers the context when the standard is absent
     custom = "1af92f3577b34da6a3ce929d0e0e4701"
     await http(f"{rest_url}/api/traced", headers={"X-Trace-Context": f"00-{custom}-00f067aa0ba902b7-01"})
-    assert probe.trace is not None and probe.trace[0] == custom
+    assert probe.trace is not None
+    assert probe.trace[0] == custom
     # the standard traceparent wins over the custom name
     standard = "3af92f3577b34da6a3ce929d0e0e4703"
     await http(f"{rest_url}/api/traced", headers={"X-Trace-Context": "00-2af92f3577b34da6a3ce929d0e0e4702-00f067aa0ba902b7-01",
                                           "traceparent": f"00-{standard}-00f067aa0ba902b8-01"})
-    assert probe.trace is not None and probe.trace[0] == standard
+    assert probe.trace is not None
+    assert probe.trace[0] == standard
     # the per-endpoint override beats the global name
     endpoint = "5af92f3577b34da6a3ce929d0e0e4705"
     await http(f"{rest_url}/api/renamed/traceparent/probe", headers={"X-Endpoint-Trace": f"00-{endpoint}-00f067aa0ba902b7-01",
                 "X-Trace-Context": "00-6af92f3577b34da6a3ce929d0e0e4706-00f067aa0ba902b8-01"})
-    assert probe.trace is not None and probe.trace[0] == endpoint
+    assert probe.trace is not None
+    assert probe.trace[0] == endpoint
     # no header at all: a fresh trace id, 32 hex
     await http(f"{rest_url}/api/traced")
-    assert probe.trace is not None and probe.trace[0] is not None and len(probe.trace[0]) == 32
+    assert probe.trace is not None
+    assert probe.trace[0] is not None
+    assert len(probe.trace[0]) == 32
 
 
 async def test_endpoint_timeout_rides_the_dataset_as_x_ttl(rest_url: str):
@@ -808,7 +845,8 @@ async def test_stream_renders_server_sent_events(rest_url: str):
 async def test_stream_renders_chunked_text_without_sse(rest_url: str):
     # the head's content type wins over Accept: an SSE head stays SSE under */*
     status, lines, _ = await http(f"{rest_url}/api/stream", "POST", {"Accept": "*/*"})
-    assert status == 200 and header(lines, "content-type") == "text/event-stream"
+    assert status == 200
+    assert header(lines, "content-type") == "text/event-stream"
     # a JSON head renders chunked: text verbatim, a structure as one JSON line, no done frame
     status, lines, body = await http(f"{rest_url}/api/stream/lines", "POST", {"Accept": "*/*"})
     assert status == 200
@@ -831,8 +869,10 @@ async def test_a_client_that_leaves_a_stream_is_noticed_at_the_next_keep_alive(r
     app_config().set("event.stream.keep.alive", "200ms")
     async with aiohttp.ClientSession() as session:
         response = await session.get(f"{rest_url}/api/stream/hold")
-        assert response.status == 200 and response.headers["content-type"] == "text/event-stream"
-        assert probe.registry is not None and len(probe.registry.bus._sinks) == 1
+        assert response.status == 200
+        assert response.headers["content-type"] == "text/event-stream"
+        assert probe.registry is not None
+        assert len(probe.registry.bus._sinks) == 1
         response.close()  # the client leaves without reading
     await asyncio.sleep(1.0)
     assert probe.disconnected == 1, "the producer learnt that nobody listens"
@@ -861,7 +901,8 @@ async def test_default_entries_serve_the_host_paths(rest_url: str):
         reply = EventEnvelope.from_bytes(await response.read())
     assert reply.body == "plain response"
     status, _, body = await http(f"{rest_url}/info")
-    assert status == 200 and "app" in json.loads(body)
+    assert status == 200
+    assert "app" in json.loads(body)
     status, _, _ = await http(f"{rest_url}/livenessprobe")
     assert status == 200
 
@@ -895,7 +936,8 @@ async def test_user_entry_overrides_a_default_and_adds_cors(tmp_path: Path, prob
                 assert response.status == 200
                 assert response.headers.get("Access-Control-Allow-Origin") == "*"
             status, lines, _ = await http(f"{base}/api/event", "OPTIONS")
-            assert status == 204 and header(lines, "access-control-allow-origin") == "*"
+            assert status == 204
+            assert header(lines, "access-control-allow-origin") == "*"
             # the other defaults are still merged
             status, _, _ = await http(f"{base}/health")
             assert status == 200
@@ -907,7 +949,8 @@ async def test_rest_automation_off_leaves_the_host_unchanged(tmp_path: Path, pro
         assert EventApiServer(registry).rest is None
         async with serve(registry) as base:
             status, _, body = await http(f"{base}/api/echo/eric")
-            assert status == 404 and json.loads(body)["message"] == "Resource not found"
+            assert status == 404
+            assert json.loads(body)["message"] == "Resource not found"
 
 
 async def test_missing_rest_yaml_serves_the_defaults_only(tmp_path: Path, probe: Probe, serve: Serve):
@@ -924,8 +967,9 @@ async def test_missing_rest_yaml_serves_the_defaults_only(tmp_path: Path, probe:
 
 def test_invalid_rest_yaml_fails_the_start(tmp_path: Path, probe: Probe):
     with configured(tmp_path, "rest:\n  - service: http.flow.adapter\n    flow: demo\n    methods: ['GET']\n    url: /x\n"):
+        registry = build_registry(probe)
         with pytest.raises(AppException) as raised:
-            EventApiServer(build_registry(probe))
+            EventApiServer(registry)
         assert "flow binding is not available in a language pack" in raised.value.message
 
 
@@ -934,7 +978,8 @@ def test_file_location_forms(tmp_path: Path, probe: Probe):
     write(elsewhere, "rest:\n  - service: plain.text\n    methods: ['GET']\n    url: /elsewhere\n")
     with configured(tmp_path, None, {"yaml.rest.automation": f"file:{elsewhere}"}):
         server = EventApiServer(build_registry(probe))
-        assert server.rest is not None and server.rest.table.has_url("/elsewhere")
+        assert server.rest is not None
+        assert server.rest.table.has_url("/elsewhere")
 
 
 EXTENSION_YAML = """\
@@ -972,7 +1017,8 @@ async def test_entries_win_over_extension_routes_and_files(tmp_path: Path, probe
             _, _, body = await http(f"{base}/ext/free")
             assert body == b"extension free"
             status, _, body = await http(f"{base}/about.html")
-            assert status == 200 and body == b"<h1>about</h1>"
+            assert status == 200
+            assert body == b"<h1>about</h1>"
         finally:
             await runner.cleanup()
 
@@ -1008,38 +1054,48 @@ async def test_static_content_filter_and_no_cache_pages(tmp_path: Path, probe: P
         registry.register("http.request.filter", http_filter)
         async with serve(registry) as base:
             status, lines, body = await http(f"{base}/about.html")
-            assert status == 200 and body == b"<h1>about</h1>"
+            assert status == 200
+            assert body == b"<h1>about</h1>"
             assert header(lines, "x-filter") == "demo"
-            assert header(lines, "etag") is not None and header(lines, "pragma") is None
-            assert seen[-1]["method"] == "GET" and seen[-1]["url"] == "/about.html"
-            assert seen[-1]["body"] is None and "headers" in seen[-1]
+            assert header(lines, "etag") is not None
+            assert header(lines, "pragma") is None
+            assert seen[-1]["method"] == "GET"
+            assert seen[-1]["url"] == "/about.html"
+            assert seen[-1]["body"] is None
+            assert "headers" in seen[-1]
             status, lines, _ = await http(f"{base}/style.css")
-            assert status == 200 and header(lines, "x-filter") is None
+            assert status == 200
+            assert header(lines, "x-filter") is None
             status, lines, body = await http(f"{base}/private/page.html")
-            assert status == 302 and header(lines, "location") == "/login" and body == b""
+            assert status == 302
+            assert header(lines, "location") == "/login"
+            assert body == b""
             status, lines, body = await http(f"{base}/")
-            assert status == 200 and body == b"<h1>bundle</h1>"
+            assert status == 200
+            assert body == b"<h1>bundle</h1>"
             assert header(lines, "cache-control") == "no-cache, no-store"
             assert header(lines, "pragma") == "no-cache"
             assert header(lines, "expires") == "Thu, 01 Jan 1970 00:00:00 GMT"
             status, _, body = await http(f"{base}/api/text", headers={"Accept": "text/plain"})
-            assert status == 200 and body == b"plain response"
+            assert status == 200
+            assert body == b"plain response"
             status, _, body = await http(f"{base}/missing.html")
-            assert status == 404 and json.loads(body)["message"] == "Resource not found"
+            assert status == 404
+            assert json.loads(body)["message"] == "Resource not found"
 
 
-def test_cors_lines_resolve_configuration_references(tmp_path: Path, probe: Probe):
-    os.environ["REST_TEST_ORIGIN"] = "https://app.example"
-    try:
-        yaml_text = REST_YAML.replace("${api.origin:*}", "${REST_TEST_ORIGIN:*}")
-        with configured(tmp_path, yaml_text):
-            server = EventApiServer(build_registry(probe))
-            assert server.rest is not None
-            entry = server.rest.table.find("GET", "/api/echo/x")
-            assert entry is not None and entry.info.cors is not None
-            assert entry.info.cors.headers == [("Access-Control-Allow-Origin", "https://app.example")]
-    finally:
-        del os.environ["REST_TEST_ORIGIN"]
+def test_cors_lines_resolve_configuration_references(
+    tmp_path: Path, probe: Probe, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("REST_TEST_ORIGIN", "https://app.example")
+    yaml_text = REST_YAML.replace("${api.origin:*}", "${REST_TEST_ORIGIN:*}")
+    with configured(tmp_path, yaml_text):
+        server = EventApiServer(build_registry(probe))
+        assert server.rest is not None
+        entry = server.rest.table.find("GET", "/api/echo/x")
+        assert entry is not None
+        assert entry.info.cors is not None
+        assert entry.info.cors.headers == [("Access-Control-Allow-Origin", "https://app.example")]
 
 
 # ---- upload: the bounded form of the engines' streaming upload ----
@@ -1072,7 +1128,8 @@ async def test_multipart_upload_delivers_the_files_and_the_fields(rest_url: str)
          "sha256": hashlib.sha256(PNG_BYTES).hexdigest()},
     ]
     assert data["query"] == {"note": "hello world"}
-    assert data["size"] == len(PDF_BYTES) + len(PNG_BYTES) and data["is_file"] is True
+    assert data["size"] == len(PDF_BYTES) + len(PNG_BYTES)
+    assert data["is_file"] is True
     assert data["body_present"] is False
 
 
@@ -1081,14 +1138,17 @@ async def test_a_json_post_to_an_upload_entry_dispatches_as_usual(rest_url: str)
                                  '{"a": 1}')
     assert status == 200
     data = json.loads(body)
-    assert data["files"] == [] and data["is_file"] is False and data["body_present"] is True
+    assert data["files"] == []
+    assert data["is_file"] is False
+    assert data["body_present"] is True
 
 
 async def test_multipart_to_an_entry_without_upload_is_bytes(rest_url: str):
     status, body = await post_form(f"{rest_url}/api/probe", _form())
     assert status == 200
     data = json.loads(body)
-    assert data["kind"] == "bytes" and "report.pdf" in data["content"]
+    assert data["kind"] == "bytes"
+    assert "report.pdf" in data["content"]
 
 
 async def test_an_upload_over_the_bound_is_413(tmp_path: Path, probe: Probe, serve: Serve):

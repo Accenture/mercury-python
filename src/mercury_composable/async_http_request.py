@@ -19,7 +19,8 @@ accessor vocabulary and builds it at the edge, so the pack's wire shape has one 
             save(uploaded.name, uploaded.content)
         return {"profile_id": profile_id, "lang": lang}
 
-A reply's status and headers come from a returned :class:`EventEnvelope`
+A reply's status and headers come from a returned
+:class:`~mercury_composable.envelope.EventEnvelope`
 (``EventEnvelope().set_status(201).set_header("Location", url).set_body(result)``); an error is a
 raised ``AppException(status, message)``.
 """

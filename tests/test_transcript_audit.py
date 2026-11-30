@@ -86,11 +86,11 @@ def _configure(monkeypatch: pytest.MonkeyPatch, **settings: str) -> dict[str, st
 
 
 async def _first_turn(
-    monkeypatch: pytest.MonkeyPatch, config: dict[str, str], headers: dict[str, str] = _HEADERS
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, str], headers: dict[str, str] | None = None
 ) -> str:
     """The first turn: the model asks for the tool. The conversation reference."""
     _install_backend(monkeypatch, _FakeClient(_TURN), config)
-    reply = await helper.llm_chat(headers, {**_PROMPT_BODY})
+    reply = await helper.llm_chat(_HEADERS if headers is None else headers, {**_PROMPT_BODY})
     return str(reply["conversation"])
 
 
@@ -148,7 +148,9 @@ async def test_a_turn_saves_its_facts_inside_the_compare_and_set(
                                                                 "x-node": "assistant"})
         await _closing_turn(monkeypatch, config, conversation, retention="1h")
     record = await store.load(conversation)
-    assert record is not None and record.closed and record.retention == 3600
+    assert record is not None
+    assert record.closed
+    assert record.retention == 3600
     assert (record.correlation_id, record.graph_id, record.node) == (
         "corr-1", "order-assistant", "assistant",
     )  # fmt: skip
@@ -172,11 +174,14 @@ async def test_a_turn_saves_its_facts_inside_the_compare_and_set(
     assert (second["request_id"], second["messages"]) == ("req_done", [2, 3])
     assert second["usage"]["cache_read_input_tokens"] == 30
     for stamp in (first["started_at"], first["ended_at"], second["started_at"]):
-        assert len(stamp) == 24 and stamp.endswith("Z"), stamp  # ISO-8601 UTC, milliseconds
+        assert len(stamp) == 24, stamp
+        assert stamp.endswith("Z"), stamp  # ISO-8601 UTC, milliseconds
     assert first["started_at"] <= first["ended_at"] <= second["started_at"] <= second["ended_at"]
     # the messages the indexes point at: the prompt and the answer, the results and the answer
-    assert record.messages[0] == _PROMPT and record.messages[1]["role"] == "assistant"
-    assert record.messages[2] == _RESULT_MESSAGE and record.messages[3]["role"] == "assistant"
+    assert record.messages[0] == _PROMPT
+    assert record.messages[1]["role"] == "assistant"
+    assert record.messages[2] == _RESULT_MESSAGE
+    assert record.messages[3]["role"] == "assistant"
 
 
 async def test_a_direct_call_records_the_header_view_and_no_trace(
@@ -224,7 +229,9 @@ async def test_a_turn_sends_its_write_and_a_closing_turn_the_check_behind_it(
     ]
     assert store._records[conversation][0] - clock.now == 86400, "the grace (1d), not retention 0"
     record = await store.load(conversation)
-    assert record is not None and record.closed and record.retention == 0
+    assert record is not None
+    assert record.closed
+    assert record.retention == 0
 
 
 async def test_the_grace_is_configurable_and_a_cut_off_turn_waits_for_its_check_too(
@@ -238,7 +245,8 @@ async def test_the_grace_is_configurable_and_a_cut_off_turn_waits_for_its_check_
     cut_off = {**_TURN, "stop_reason": "max_tokens", "content": [{"type": "text", "text": "Th"}]}
     _install_backend(monkeypatch, _FakeClient(cut_off), config)
     reply = await helper.llm_chat(_HEADERS, {**_PROMPT_BODY})
-    assert reply["status"] == "cap" and reply["cap"] == "max_tokens"
+    assert reply["status"] == "cap"
+    assert reply["cap"] == "max_tokens"
     conversation = reply["conversation"]
     assert sent.events == [{"conversation": conversation, "turn": 1},
                            {"conversation": conversation, "check": True}]  # fmt: skip
@@ -404,7 +412,8 @@ async def test_a_failed_write_is_logged_by_type_and_the_check_repairs_it_before_
     assert f"transcript.audit conversation={conversation} write failed - _RowError sqlstate=23514" in (
         caplog.text
     )
-    assert "SECRET-MARKER" not in caplog.text and "Failing row" not in caplog.text
+    assert "SECRET-MARKER" not in caplog.text
+    assert "Failing row" not in caplog.text
     assert await store.audited(conversation) == 0
     await _closing_turn(monkeypatch, _CONFIG, conversation)
     await helper.transcript_audit({}, {"conversation": conversation, "turn": 2})
@@ -455,7 +464,8 @@ async def test_a_check_never_releases_an_open_record(monkeypatch: pytest.MonkeyP
     # the run goes on: the later turn is accepted over the audited record
     await _closing_turn(monkeypatch, _CONFIG, conversation)
     record = await store.load(conversation)
-    assert record is not None and record.turn == 2
+    assert record is not None
+    assert record.turn == 2
 
 
 async def test_a_record_that_is_gone_or_from_before_version_2_is_handled_by_name(
@@ -479,7 +489,8 @@ async def test_a_record_that_is_gone_or_from_before_version_2_is_handled_by_name
     assert await store.save(old, 0, version_1, 600)
     await helper.transcript_audit({}, {"conversation": old, "check": True})
     assert f"conversation={old} turn(s) 1 carry no facts - unaudited" in caplog.text
-    assert audit.conversations[old]["status"] == "open" and audit.turn_rows[old] == {}
+    assert audit.conversations[old]["status"] == "open"
+    assert audit.turn_rows[old] == {}
     assert await store.audited(old) == 1, "nothing more can be done for it"
     assert "INPUT-MARKER" not in caplog.text
 
@@ -530,7 +541,8 @@ async def test_the_sweep_sends_a_check_for_every_record_whose_audit_lags(
     assert sent.events == [{"conversation": behind, "check": True}]
     assert gone not in store._records
     await store.mark_audited(behind, 1)
-    assert await helper.audit_sweep() == 0 and len(sent.events) == 1
+    assert await helper.audit_sweep() == 0
+    assert len(sent.events) == 1
 
 
 # --- the audited mark in the Redis working store ---------------------------------------------
@@ -688,8 +700,10 @@ async def test_a_null_json_column_stays_null() -> None:
     store = helper.PostgresAuditStore(pool)
     row = {**_turn_row("d" * 32), "calls": None}
     await store.write({**_conversation_row("d" * 32), "tools": None}, [row])
-    assert pool.log[1][1] is not None and pool.log[1][1][-1] is None, "tools NULL"
-    assert pool.log[2][1] is not None and pool.log[2][1][-1] is None, "calls NULL"
+    assert pool.log[1][1] is not None, "tools NULL"
+    assert pool.log[1][1][-1] is None, "tools NULL"
+    assert pool.log[2][1] is not None, "calls NULL"
+    assert pool.log[2][1][-1] is None, "calls NULL"
 
 
 def test_the_postgres_store_is_built_from_its_connection_keys(
@@ -756,7 +770,8 @@ def test_an_audit_store_that_is_not_configured_or_unknown_is_named(
     assert helper.audit_configured() is False
     with pytest.raises(AppException) as raised:
         helper.get_audit_store()
-    assert raised.value.status == 503 and "llm.transcript.audit" in raised.value.message
+    assert raised.value.status == 503
+    assert "llm.transcript.audit" in raised.value.message
     monkeypatch.setattr(helper, "_prop", lambda key, default=None: "mongo" if "audit" in key else default)
     with pytest.raises(AppException) as raised:
         helper.get_audit_store()
@@ -777,16 +792,20 @@ async def test_the_boot_registers_the_function_once_opens_the_store_and_starts_t
     caplog.set_level(logging.INFO)
     await helper.audit_boot()
     service = helper.default_registry.get(helper.AUDIT_ROUTE)
-    assert service is not None and service.instances == 1 and service.private
+    assert service is not None
+    assert service.instances == 1
+    assert service.private
     assert service.handler is helper.transcript_audit
     assert pool.opened == (True, 5.0)
     assert "transcript audit store postgres ready" in caplog.text
     task = helper._sweep_task
-    assert task is not None and not task.done()
+    assert task is not None
+    assert not task.done()
     await helper.audit_boot()  # again: one registration, one sweep
     assert helper._sweep_task is task
     await helper.audit_shutdown()
-    assert helper._sweep_task is None and task.cancelled()
+    assert helper._sweep_task is None
+    assert task.cancelled()
     assert pool.closed
 
 
@@ -918,13 +937,17 @@ async def test_the_rows_land_on_a_live_postgres(monkeypatch: pytest.MonkeyPatch)
         assert head is not None
         assert head[:10] == ("done", 2, "order-assistant", "assistant", "corr-live", 100, 21, 30, 30,
                              "Be brief.")  # fmt: skip
-        assert head[10] == [_TOOL] and head[11] is True
+        assert head[10] == [_TOOL]
+        assert head[11] is True
         assert head[12].days == 365
         assert [(t[0], t[1], t[2], t[3]) for t in turns] == [
             (1, _TRACE_ID, "tool_use", "tool_use"), (2, _TRACE_ID, "done", "end_turn"),
         ]  # fmt: skip
-        assert turns[0][4] == [_PROMPT] and turns[0][5] == _TURN["content"] and turns[0][6] == _CALLS
-        assert turns[1][4] == [_RESULT_MESSAGE] and turns[1][6] is None
+        assert turns[0][4] == [_PROMPT]
+        assert turns[0][5] == _TURN["content"]
+        assert turns[0][6] == _CALLS
+        assert turns[1][4] == [_RESULT_MESSAGE]
+        assert turns[1][6] is None
         assert by_trace == (2,)
     finally:
         if conversation is not None:
@@ -979,7 +1002,8 @@ class _SingleRig:
 
         monkeypatch.setattr(helper, "_audit_send", recording)
 
-    async def settled(self, done: Any) -> None:
+    @staticmethod
+    async def settled(done: Any) -> None:
         """Wait for the saves in flight, then for the mailbox to reach ``done()``."""
         await helper.audit_single_idle()
         for _ in range(400):
@@ -1011,7 +1035,8 @@ async def _single_call(case: dict[str, Any], monkeypatch: pytest.MonkeyPatch) ->
         if "error" in wanted:
             _assert_error(out.error, wanted["error"])
         else:
-            assert out.error is None and out.segments == wanted["frames"]
+            assert out.error is None
+            assert out.segments == wanted["frames"]
         return
     try:
         result = await helper.llm_chat(headers, case["body"])
@@ -1041,12 +1066,15 @@ async def test_single_call_audit_contract(
         if expect["conversation"] is None:
             await rig.settled(lambda: True)
             assert expect["turn"] is None
-            assert rig.events == [] and rig.store._records == {}
-            assert rig.audit.conversations == {} and rig.audit.turn_rows == {}
+            assert rig.events == []
+            assert rig.store._records == {}
+            assert rig.audit.conversations == {}
+            assert rig.audit.turn_rows == {}
             return
         await rig.settled(lambda: bool(rig.audit.conversations) and not rig.store._records)
         ((conversation, row),) = rig.audit.conversations.items()
-        assert _REFERENCE.fullmatch(conversation) and row["conversation"] == conversation
+        assert _REFERENCE.fullmatch(conversation)
+        assert row["conversation"] == conversation
         assert rig.events == [{"conversation": conversation, "check": True}]
         assert set(rig.audit.turn_rows[conversation]) == {1}
         turn = rig.audit.turn_rows[conversation][1]
@@ -1086,13 +1114,16 @@ async def test_the_reply_does_not_wait_for_the_save_and_the_shutdown_drains_it(
         _install_backend(monkeypatch, _FakeClient(_ANSWER), _SINGLE)
         reply = await asyncio.wait_for(helper.llm_chat({}, {"prompt": "hello"}), timeout=1)
         assert reply["text"] == "REPLY-MARKER-1"
-        assert len(helper._single_saves) == 1 and rig.events == [] and not rig.audit.conversations
+        assert len(helper._single_saves) == 1
+        assert rig.events == []
+        assert not rig.audit.conversations
         shutdown = asyncio.get_running_loop().create_task(helper.audit_shutdown())
         await asyncio.sleep(0.02)
         assert not shutdown.done(), "the shutdown waits for the save in flight"
         gate.set()
         await shutdown
-        assert not helper._single_saves and len(rig.events) == 1
+        assert not helper._single_saves
+        assert len(rig.events) == 1
     finally:
         await rig.close()
 
@@ -1108,14 +1139,16 @@ async def test_a_working_store_that_fails_is_logged_by_type_and_never_refuses_th
         _install_backend(monkeypatch, _FakeClient(_ANSWER), _SINGLE)
         reply = await helper.llm_chat({}, {"prompt": "PROMPT-MARKER-1"})
         await rig.settled(lambda: True)
-        assert reply["text"] == "REPLY-MARKER-1" and rig.events == []
+        assert reply["text"] == "REPLY-MARKER-1"
+        assert rig.events == []
         assert "transcript.audit single call not saved - ConnectionError" in caplog.text
         monkeypatch.setattr(helper, "_store", None)  # and with no working store at all
         _install_backend(monkeypatch, _FakeClient(_ANSWER), {**_SINGLE, "llm.transcript.store": ""})
         assert (await helper.llm_chat({}, {"prompt": "PROMPT-MARKER-1"}))["text"] == "REPLY-MARKER-1"
         await rig.settled(lambda: True)
         assert "single call not saved - AppException: transcript store not configured" in caplog.text
-        assert rig.events == [] and not rig.audit.conversations
+        assert rig.events == []
+        assert not rig.audit.conversations
         assert "REPLY-MARKER-1" not in caplog.text
         assert caplog.text.count("PROMPT-MARKER-1") == 1, "only the store's own connection error"
     finally:
@@ -1137,7 +1170,8 @@ async def test_a_failed_write_keeps_the_record_and_the_sweep_repairs_it(
         await rig.settled(lambda: "check failed" in caplog.text)
         ((conversation, entry),) = rig.store._records.items()
         assert entry[0] - clock.now == 86400, "the record waits with the audit's grace (1d)"
-        assert not rig.audit.conversations and await rig.store.unaudited() == [conversation]
+        assert not rig.audit.conversations
+        assert await rig.store.unaudited() == [conversation]
         assert f"conversation={conversation} check failed - _RowError sqlstate=23514" in caplog.text
         assert await helper.audit_sweep() == 1
         await rig.settled(lambda: not rig.store._records)

@@ -148,7 +148,8 @@ def _case(section: str, name: str) -> dict[str, Any]:
 
 
 def test_the_vector_file_is_the_shared_contract() -> None:
-    assert VECTORS["contract"] == "agent-question" and VECTORS["version"] == 3
+    assert VECTORS["contract"] == "agent-question"
+    assert VECTORS["version"] == 3
     for section in ("intake_cases", "click_cases", "feed_cases"):
         assert VECTORS[section], section
 
@@ -158,7 +159,8 @@ def test_intake_cases(name: str) -> None:
     case = _case("intake_cases", name)
     if "accepted" in case:
         event = aq.validate_event(case["event"])
-        assert {"accepted": True, "kind": event["kind"], "graph_id": event["graph_id"], "turn": event.get("turn")} == case["accepted"]
+        accepted = {"accepted": True, "kind": event["kind"], "graph_id": event["graph_id"], "turn": event.get("turn")}
+        assert accepted == case["accepted"]
     else:
         with pytest.raises(aq.AppException) as refused:
             aq.validate_event(case["event"])
@@ -264,7 +266,9 @@ def test_the_postgres_settings_follow_the_audit_store(configure: Callable[[dict[
         "host": "db.internal", "port": 6543, "dbname": "agents", "user": "reader", "password": "s3",
         "sslmode": "disable", "connect_timeout": 2, "options": "-c statement_timeout=2500",
     }  # fmt: skip
-    assert settings.postgres_timeout_s == 2.5 and settings.poll_ms == 250 and settings.reply_timeout_ms == 10_000
+    assert settings.postgres_timeout_s == 2.5
+    assert settings.poll_ms == 250
+    assert settings.reply_timeout_ms == 10_000
     assert settings.oauth2_scopes == "openid profile email"
 
 
@@ -282,9 +286,11 @@ async def test_the_intake_accepts_the_event_and_wakes_the_feed(configure: Callab
         assert reply.get_status() == 200, reply.body
         assert reply.body == {"accepted": True, "kind": "approval", "graph_id": "order-assistant", "turn": 2}
         woken = await asyncio.wait_for(queue.get(), 2)
-        assert woken.id == 1 and aq._feed.cursor == 1, "the intake's wake-up made the feed look at once"
+        assert woken.id == 1, "the intake's wake-up made the feed look at once"
+        assert aq._feed.cursor == 1, "the intake's wake-up made the feed look at once"
         bad = await office.request(aq.INTAKE_ROUTE, {"kind": "notice"}, timeout_ms=5000)
-        assert bad.get_status() == 400 and "kind must be one of" in str(bad.body)
+        assert bad.get_status() == 400
+        assert "kind must be one of" in str(bad.body)
         advice = await office.request(aq.INTAKE_ROUTE, advice_event(), timeout_ms=5000)
         assert advice.body == {"accepted": True, "kind": "advice", "graph_id": "order-assistant", "turn": 2}
         assert queue.empty(), "nothing new in the record: the feed has nothing to tell"
@@ -401,18 +407,30 @@ async def test_the_replay_and_the_history_page_the_record(configure: Callable[[d
     seven_rows()
     status, page = await get_json(f"{host}/questions?since=0")
     assert status == 200
-    assert [r["id"] for r in page["rows"]] == [7, 2, 1, 4, 3, 6, 5] and page["next"] == 7 and page["more"] is False
-    assert page["rows"][2]["calls"] == CALLS and page["rows"][2]["ticket"] == "t-1" and page["rows"][1]["state"] is None
+    assert [r["id"] for r in page["rows"]] == [7, 2, 1, 4, 3, 6, 5]
+    assert page["next"] == 7
+    assert page["more"] is False
+    assert page["rows"][2]["calls"] == CALLS
+    assert page["rows"][2]["ticket"] == "t-1"
+    assert page["rows"][1]["state"] is None
     status, tail = await get_json(f"{host}/questions?since=5&limit=1")
-    assert [r["id"] for r in tail["rows"]] == [6] and tail["next"] == 6 and tail["more"] is True
+    assert [r["id"] for r in tail["rows"]] == [6]
+    assert tail["next"] == 6
+    assert tail["more"] is True
     status, newest = await get_json(f"{host}/questions?before=&limit=3")
     assert status == 200
-    assert [r["id"] for r in newest["rows"]] == [5, 6, 3] and newest["next"] == 5 and newest["more"] is True
+    assert [r["id"] for r in newest["rows"]] == [5, 6, 3]
+    assert newest["next"] == 5
+    assert newest["more"] is True
     assert newest["before"] is None
     status, older = await get_json(f"{host}/questions?before=5&limit=3")
-    assert [r["id"] for r in older["rows"]] == [4, 1, 2] and older["next"] == 2 and older["more"] is True
+    assert [r["id"] for r in older["rows"]] == [4, 1, 2]
+    assert older["next"] == 2
+    assert older["more"] is True
     status, oldest = await get_json(f"{host}/questions?before=2&limit=3")
-    assert [r["id"] for r in oldest["rows"]] == [7] and oldest["next"] == 1 and oldest["more"] is False
+    assert [r["id"] for r in oldest["rows"]] == [7]
+    assert oldest["next"] == 1
+    assert oldest["more"] is False
     assert (await get_json(f"{host}/questions?since=x"))[0] == 400
     assert (await get_json(f"{host}/questions?before=x"))[0] == 400
 
@@ -424,7 +442,8 @@ async def test_the_stream_replays_then_follows_the_feed_with_keep_alives(
     put(wait_event(), 1, 1)
     async with aiohttp.ClientSession() as http, http.get(f"{host}/questions/events",
                                                           headers={"accept": "text/event-stream"}) as response:
-        assert response.status == 200 and response.content_type == "text/event-stream"
+        assert response.status == 200
+        assert response.content_type == "text/event-stream"
         reader = response.content
 
         async def frame() -> list[str]:
@@ -437,11 +456,13 @@ async def test_the_stream_replays_then_follows_the_feed_with_keep_alives(
                     continue
                 lines.append(line)
 
-        assert response.headers["cache-control"] == "no-cache" and response.headers["x-accel-buffering"] == "no"
+        assert response.headers["cache-control"] == "no-cache"
+        assert response.headers["x-accel-buffering"] == "no"
         replayed = await frame()
         assert replayed[0] == "event: question", "the engines' SSE dialect: an event name and the data, no id line"
         first_row = json.loads(replayed[1][len("data: "):])
-        assert first_row["ticket"] == "t-answer" and first_row["seq"] == 1, "the row's seq is the cursor"
+        assert first_row["ticket"] == "t-answer", "the row's seq is the cursor"
+        assert first_row["seq"] == 1, "the row's seq is the cursor"
         ping = await frame()
         assert ping == [": ping"], "a keep-alive while nothing changes"
         put(advice_event(), 2, 2)
@@ -449,17 +470,20 @@ async def test_the_stream_replays_then_follows_the_feed_with_keep_alives(
         live = await frame()
         assert live[0] == "event: question"
         advice = json.loads(live[1][len("data: "):])
-        assert advice["kind"] == "advice" and advice["seq"] == 2
-        assert "state" in advice and advice["state"] is None, "a null stays on the wire - the UI reads it"
+        assert advice["kind"] == "advice"
+        assert advice["seq"] == 2
+        assert "state" in advice, "a null stays on the wire - the UI reads it"
+        assert advice["state"] is None, "a null stays on the wire - the UI reads it"
     async with aiohttp.ClientSession() as http, http.get(f"{host}/questions/events",
                                                           headers={"last-event-id": "1"}) as response:
         first = (await asyncio.wait_for(response.content.readline(), 5)).decode()
         second = (await asyncio.wait_for(response.content.readline(), 5)).decode()
-        assert first == "event: question\n" and json.loads(second[len("data: "):])["seq"] == 2, \
-            "the reconnect resumes after the cursor the browser kept"
+        assert first == "event: question\n", "the reconnect resumes after the cursor the browser kept"
+        assert json.loads(second[len("data: "):])["seq"] == 2, "the reconnect resumes after the cursor the browser kept"
     async with aiohttp.ClientSession() as http, http.get(f"{host}/questions/events",
                                                           headers={"last-event-id": "x"}) as response:
-        assert response.status == 400 and "whole number" in (await response.json())["message"]
+        assert response.status == 400
+        assert "whole number" in (await response.json())["message"]
 
 
 async def test_the_ui_configuration_names_the_sign_in(configure: Callable[[dict[str, Any]], Any], host: str) -> None:
@@ -493,41 +517,50 @@ async def test_a_decision_is_forwarded_and_the_row_is_re_read_as_the_recorder_le
                              json={"decisions": decisions, "decided_by": "operator-17"}) as response:
             result = await response.json()
             assert response.status == 200, result
-        assert result["row"]["state"] == "answered" and result["row"]["answered_by"] == "operator-17"
-        assert result["outcome"]["status"] == 200 and result["outcome"]["body"]["type"] == "answer"
+        assert result["row"]["state"] == "answered"
+        assert result["row"]["answered_by"] == "operator-17"
+        assert result["outcome"]["status"] == 200
+        assert result["outcome"]["body"]["type"] == "answer"
         assert fake.posts[0]["body"] == {"ticket": "t-answer", "decisions": decisions, "decided_by": "operator-17"}
         assert fake.posts[0]["authorization"] == "Bearer channel-app-bearer"
         # the feed was told to look: the change reaches every device
         assert [r.id for r in await aq._feed.poll_once()] == [1]
         woken = queue.get_nowait()
-        assert woken.id == row.id and woken.state == "answered"
+        assert woken.id == row.id
+        assert woken.state == "answered"
         async with http.post(f"{host}/questions/{row.id}/decide", json={"decisions": decisions}) as response:
-            assert response.status == 409 and "operator-17" in (await response.json())["message"]
+            assert response.status == 409
+            assert "operator-17" in (await response.json())["message"]
         # a recorder that did not write (or a wait decided elsewhere): the row is reported as it stands
         fake.on_post = None
         expired = put(wait_event(ticket="t-expired", base=base, correlation_id="case-2"), 2, 3)
         async with http.post(f"{host}/questions/{expired.id}/decide", json={"decisions": decisions}) as response:
             body = await response.json()
-        assert body["row"]["state"] == "open" and body["outcome"]["status"] == 410
+        assert body["row"]["state"] == "open"
+        assert body["outcome"]["status"] == 410
         refused = put(wait_event(ticket="t-refused", base=base, correlation_id="case-3"), 3, 4)
         async with http.post(f"{host}/questions/{refused.id}/decide", json={"decisions": decisions}) as response:
             body = await response.json()
-        assert body["row"]["state"] == "open" and body["outcome"]["body"]["error"].startswith("not a call")
+        assert body["row"]["state"] == "open"
+        assert body["outcome"]["body"]["error"].startswith("not a call")
         silent = put(wait_event(ticket="t-silent", base="http://127.0.0.1:9", correlation_id="case-4"), 4, 5)
         configure({aq.REPLY_TIMEOUT: "2s"})
         async with http.post(f"{host}/questions/{silent.id}/decide", json={"decisions": decisions}) as response:
             body = await response.json()
-        assert body["row"]["state"] == "open" and body["outcome"]["status"] == 502
+        assert body["row"]["state"] == "open"
+        assert body["outcome"]["status"] == 502
         # the refusals of the endpoint itself
         async with http.post(f"{host}/questions/{row.id}/decide", data=b"nope") as response:
             assert response.status == 400
         async with http.post(f"{host}/questions/{row.id}/decide", json={"decisions": []}) as response:
-            assert response.status == 400 and "non-empty list" in (await response.json())["message"]
+            assert response.status == 400
+            assert "non-empty list" in (await response.json())["message"]
         async with http.post(f"{host}/questions/999/decide", json={"decisions": decisions}) as response:
             assert response.status == 404
         advice = put(advice_event(), 5, 6)
         async with http.post(f"{host}/questions/{advice.id}/decide", json={"decisions": decisions}) as response:
-            assert response.status == 409 and "advice" in (await response.json())["message"]
+            assert response.status == 409
+            assert "advice" in (await response.json())["message"]
         async with http.post(f"{host}/questions/{advice.id}/seen") as response:
             assert response.status == 404, "the seen endpoint is gone with the state"
     aq._wakeups.unsubscribe(queue)
@@ -545,18 +578,23 @@ async def test_the_transcripts_are_browsed_from_the_audit_store(
     status, page = await get_json(f"{host}/transcripts")
     assert status == 200
     assert [c["conversation"] for c in page["conversations"]] == [CONVERSATION_C, CONVERSATION_B, CONVERSATION_A]
-    assert page["next"] == "2026-11-19T09:00:00.000Z" and page["more"] is False
-    assert "system" not in page["conversations"][0] and "tools" not in page["conversations"][0], "the list is light"
+    assert page["next"] == "2026-11-19T09:00:00.000Z"
+    assert page["more"] is False
+    assert "system" not in page["conversations"][0], "the list is light"
+    assert "tools" not in page["conversations"][0], "the list is light"
     status, older = await get_json(f"{host}/transcripts?before=2026-11-19T11:00:00Z&limit=1")
     assert [c["conversation"] for c in older["conversations"]] == [CONVERSATION_B]
-    assert older["next"] == "2026-11-19T10:00:00.000Z" and older["more"] is True
+    assert older["next"] == "2026-11-19T10:00:00.000Z"
+    assert older["more"] is True
     status, by_case = await get_json(f"{host}/transcripts?correlation_id=order-1002-case")
     assert [c["conversation"] for c in by_case["conversations"]] == [CONVERSATION_C, CONVERSATION_A]
     status, by_graph = await get_json(f"{host}/transcripts?graph_id=plan-assistant")
     assert [c["conversation"] for c in by_graph["conversations"]] == [CONVERSATION_B]
     status, one = await get_json(f"{host}/transcripts/{CONVERSATION_A}")
-    assert status == 200 and one["conversation"]["system"] == "You are a careful assistant."
-    assert [t["turn"] for t in one["turns"]] == [1, 2] and one["turns"][0]["calls"][0]["name"] == "issue_refund"
+    assert status == 200
+    assert one["conversation"]["system"] == "You are a careful assistant."
+    assert [t["turn"] for t in one["turns"]] == [1, 2]
+    assert one["turns"][0]["calls"][0]["name"] == "issue_refund"
     assert (await get_json(f"{host}/transcripts/{'f' * 32}"))[0] == 404
     assert (await get_json(f"{host}/transcripts/not-a-conversation"))[0] == 400
     assert (await get_json(f"{host}/transcripts?before=yesterday"))[0] == 400
@@ -564,7 +602,8 @@ async def test_the_transcripts_are_browsed_from_the_audit_store(
 
 
 async def test_the_oauth2_mode_guards_every_read_and_the_click(
-    configure: Callable[[dict[str, Any]], Any], reply_endpoint: tuple[FakeReply, str], host: str
+    configure: Callable[[dict[str, Any]], Any], reply_endpoint: tuple[FakeReply, str], host: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fake, base = reply_endpoint
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -574,7 +613,7 @@ async def test_the_oauth2_mode_guards_every_read_and_the_click(
                                     serialization.NoEncryption())
     configure({**BASE, aq.AUTH: "oauth2", aq.OAUTH2_ISSUER: ISSUER, aq.OAUTH2_AUDIENCE: AUDIENCE,
                aq.OAUTH2_JWKS_URL: f"{base}/jwks", aq.OAUTH2_CLIENT_ID: "agent-question-ui"})
-    aq._verifier = None
+    monkeypatch.setattr(aq, "_verifier", None)
     now = int(datetime.now(UTC).timestamp())
     token = jwt.encode({"iss": ISSUER, "aud": AUDIENCE, "sub": "u-17", "preferred_username": "operator-17",
                         "iat": now, "exp": now + 300}, pem, algorithm="RS256", headers={"kid": "k1"})
@@ -585,12 +624,14 @@ async def test_the_oauth2_mode_guards_every_read_and_the_click(
             async with http.get(f"{host}{path}") as response:
                 assert response.status == 401, path
         async with http.get(f"{host}/questions/config") as response:
-            assert response.status == 200 and (await response.json())["oauth2"]["client_id"] == "agent-question-ui"
+            assert response.status == 200
+            assert (await response.json())["oauth2"]["client_id"] == "agent-question-ui"
         async with http.post(f"{host}/questions/{row.id}/decide", json={"decisions": decisions}) as response:
             assert response.status == 401
         bearer = {"authorization": f"Bearer {token}"}
         async with http.get(f"{host}/questions?since=0", headers=bearer) as response:
-            assert response.status == 200 and [r["id"] for r in (await response.json())["rows"]] == [1]
+            assert response.status == 200
+            assert [r["id"] for r in (await response.json())["rows"]] == [1]
         async with http.get(f"{host}/transcripts", headers=bearer) as response:
             assert response.status == 200
         async with http.post(f"{host}/questions/{row.id}/decide", json={"decisions": decisions, "decided_by": "spoof"},
@@ -673,9 +714,13 @@ async def test_the_postgres_reader_runs_the_statements_and_maps_the_records() ->
     await reader.open()
     assert pool.opened == (True, 2.5)
     row = await reader.get(7)
-    assert pool.log[-1] == (aq.SQL_GET, (7,)) and row is not None
-    assert row.id == 7 and row.seq == 12 and row.requested_at == "2026-11-19T09:12:05.123Z"
-    assert row.expires_at == "2026-11-21T09:12:05.123Z" and row.public()["calls"] == CALLS
+    assert pool.log[-1] == (aq.SQL_GET, (7,))
+    assert row is not None
+    assert row.id == 7
+    assert row.seq == 12
+    assert row.requested_at == "2026-11-19T09:12:05.123Z"
+    assert row.expires_at == "2026-11-21T09:12:05.123Z"
+    assert row.public()["calls"] == CALLS
     await reader.since(3, 50)
     assert pool.log[-1] == (aq.SQL_SINCE, (3, 50))
     await reader.before(None, 20)
@@ -683,7 +728,8 @@ async def test_the_postgres_reader_runs_the_statements_and_maps_the_records() ->
     await reader.before(9, 20)
     assert pool.log[-1] == (aq.SQL_BEFORE, (9, 9, 20))
     pool.queue = [[(42,)]]
-    assert await reader.latest() == 42 and pool.log[-1] == (aq.SQL_LATEST, ())
+    assert await reader.latest() == 42
+    assert pool.log[-1] == (aq.SQL_LATEST, ())
     pool.queue = [[]]
     assert await reader.latest() == 0
     pool.queue = [[("open", 3), ("advice", 1)]]
@@ -692,13 +738,19 @@ async def test_the_postgres_reader_runs_the_statements_and_maps_the_records() ->
     shown = await reader.conversations("2026-11-19T12:00:00.000Z", 20, "order-1002-case", None)
     assert pool.log[-1] == (aq.SQL_CONVERSATIONS, ("2026-11-19T12:00:00.000Z", "2026-11-19T12:00:00.000Z", "order-1002-case",
                                                   "order-1002-case", None, None, 20))
-    assert shown[0]["conversation"] == CONVERSATION_A and shown[0]["started_at"] == "2026-11-19T09:00:00.000Z"
-    assert shown[0]["turns"] == 2 and shown[0]["input_tokens"] == 120 and "system" not in shown[0]
+    assert shown[0]["conversation"] == CONVERSATION_A
+    assert shown[0]["started_at"] == "2026-11-19T09:00:00.000Z"
+    assert shown[0]["turns"] == 2
+    assert shown[0]["input_tokens"] == 120
+    assert "system" not in shown[0]
     pool.queue = [[_conversation_record(light=False)], [_turn_record()]]
     one = await reader.conversation(CONVERSATION_A)
-    assert [entry[0] for entry in pool.log[-2:]] == [aq.SQL_CONVERSATION, aq.SQL_TURNS] and one is not None
-    assert one["conversation"]["system"] == "You are a careful assistant." and one["conversation"]["tools"] == [{"name": "issue_refund"}]
-    assert one["turns"][0]["turn"] == 1 and one["turns"][0]["status"] == "tool_use"
+    assert [entry[0] for entry in pool.log[-2:]] == [aq.SQL_CONVERSATION, aq.SQL_TURNS]
+    assert one is not None
+    assert one["conversation"]["system"] == "You are a careful assistant."
+    assert one["conversation"]["tools"] == [{"name": "issue_refund"}]
+    assert one["turns"][0]["turn"] == 1
+    assert one["turns"][0]["status"] == "tool_use"
     assert one["turns"][0]["calls"] == [{"id": "toolu_01A", "name": "issue_refund", "input": {}}], "json text is parsed"
     assert one["turns"][0]["ended_at"] == "2026-11-19T09:00:01.000Z"
     pool.queue = [[]]
@@ -711,8 +763,12 @@ def test_a_record_s_json_may_arrive_as_text_and_an_advice_has_no_state() -> None
     record = _record(message='{"kind":"advice"}', decisions="[]", outcome='{"status":410}', kind="advice", ticket=None,
                      link=None, turn=None, expires_at=None, state=None)
     row = aq.row_from_record(record)
-    assert row.message == {"kind": "advice"} and row.decisions == [] and row.outcome == {"status": 410}
-    assert row.turn is None and row.expires_at is None and row.state is None
+    assert row.message == {"kind": "advice"}
+    assert row.decisions == []
+    assert row.outcome == {"status": 410}
+    assert row.turn is None
+    assert row.expires_at is None
+    assert row.state is None
     assert aq.failure(RuntimeError("quotes a row")) == "RuntimeError"
 
 
@@ -749,26 +805,34 @@ async def test_the_host_serves_the_committed_ui_bundle_at_the_root(configure: Ca
         async with aiohttp.ClientSession() as http:
             async with http.get(f"{host}/") as response:
                 index = await response.text()
-                assert response.status == 200 and response.content_type == "text/html"
-                assert '<div id="root">' in index and 'href="/favicon.svg"' in index
+                assert response.status == 200
+                assert response.content_type == "text/html"
+                assert '<div id="root">' in index
+                assert 'href="/favicon.svg"' in index
             scripts = re.findall(r'src="(/assets/[^"]+\.js)"', index)
             styles = re.findall(r'href="(/assets/[^"]+\.css)"', index)
-            assert len(scripts) == 1 and len(styles) == 1, "one script and one stylesheet, hashed"
+            assert len(scripts) == 1, "one script and one stylesheet, hashed"
+            assert len(styles) == 1, "one script and one stylesheet, hashed"
             async with http.get(f"{host}{scripts[0]}") as response:
-                assert response.status == 200 and response.content_type == "text/javascript"
+                assert response.status == 200
+                assert response.content_type == "text/javascript"
             async with http.get(f"{host}{styles[0]}") as response:
-                assert response.status == 200 and response.content_type == "text/css"
+                assert response.status == 200
+                assert response.content_type == "text/css"
             async with http.get(f"{host}/favicon.svg") as response:
-                assert response.status == 200 and response.content_type == "image/svg+xml"
+                assert response.status == 200
+                assert response.content_type == "image/svg+xml"
             async with http.get(f"{host}/questions/app") as response:
                 assert response.status == 404, "the generated page is retired"
             # the engines' actuator endpoints stay at their paths beside the bundle - Kubernetes probes and operations
             for path in ("/info", "/info/routes", "/health", "/env"):
                 async with http.get(f"{host}{path}") as response:
-                    assert response.status == 200 and response.content_type == "application/json", path
+                    assert response.status == 200, path
+                    assert response.content_type == "application/json", path
                     await response.json()
             async with http.get(f"{host}/livenessprobe") as response:
-                assert response.status == 200 and await response.text() == "OK"
+                assert response.status == 200
+                assert await response.text() == "OK"
     finally:
         await runner.cleanup()
         await aq.shutdown()
@@ -799,24 +863,34 @@ async def test_the_platform_hooks_mount_the_routes_and_run_the_boot(
     }  # fmt: skip
     for (method, path), service in expected.items():
         assigned = rest.table.find(method, path)
-        assert assigned is not None and assigned.info.service == service, path
+        assert assigned is not None, path
+        assert assigned.info.service == service, path
         assert (assigned.info.authentication == "question.identity") is (service != "question.config"), path
         registered = default_registry.get(service)
-        assert registered is not None and registered.private, service
+        assert registered is not None, service
+        assert registered.private, service
     events = rest.table.find("GET", "/questions/events")
-    assert events is not None and events.info.stream and events.info.headers is not None
+    assert events is not None
+    assert events.info.stream
+    assert events.info.headers is not None
     decide = rest.table.find("POST", "/questions/7/decide")
-    assert decide is not None and decide.path_params == {"id": "7"}
+    assert decide is not None
+    assert decide.path_params == {"id": "7"}
     assert rest.table.find("POST", "/questions/7/seen") is None, "the seen endpoint is gone with the state"
     runner = web.AppRunner(app)
     with caplog.at_level("WARNING"):
         await runner.setup()
     try:
         assert "The store is in memory" in caplog.text
-        assert aq.reader().name == "memory" and aq._feed.running and aq._feed.cursor == 0
+        assert aq.reader().name == "memory"
+        assert aq._feed.running
+        assert aq._feed.cursor == 0
         info = await aq.question_health({"type": "info"}, None)
-        assert info["service"] == "agent.question.inbox" and info["store"] == "memory" and info["auth"] == "none"
-        assert info["feed"] == 0 and info["rows"] == {}
+        assert info["service"] == "agent.question.inbox"
+        assert info["store"] == "memory"
+        assert info["auth"] == "none"
+        assert info["feed"] == 0
+        assert info["rows"] == {}
         assert await aq.question_health({}, None) == "agent.question.inbox is running fine"
     finally:
         await runner.cleanup()
@@ -868,13 +942,18 @@ async def test_the_reader_finds_the_rows_on_a_live_postgres() -> None:
             )
         row_id, seq = int(inserted[0]), int(inserted[1])
         found = await reader.get(row_id)
-        assert found is not None and found.ticket == f"{cid}-1" and found.state == "open"
+        assert found is not None
+        assert found.ticket == f"{cid}-1"
+        assert found.state == "open"
         assert any(r.id == row_id for r in await reader.since(seq - 1, 10))
-        assert (await reader.before(None, 5))[0].seq >= seq and await reader.latest() >= seq
+        assert (await reader.before(None, 5))[0].seq >= seq
+        assert await reader.latest() >= seq
         assert (await reader.counts()).get("open", 0) >= 1
         conversations = await reader.conversations(None, 10, cid, None)
         assert [c["conversation"] for c in conversations] == [conv]
         one = await reader.conversation(conv)
-        assert one is not None and one["conversation"]["system"] == "sys" and one["turns"][0]["turn"] == 1
+        assert one is not None
+        assert one["conversation"]["system"] == "sys"
+        assert one["turns"][0]["turn"] == 1
     finally:
         await reader.close()

@@ -200,7 +200,8 @@ async def test_the_hosts_paths_and_an_extensions_routes_win_over_a_file(app_dir:
     async with serve_with_routes(FunctionRegistry(), mount) as base:
         status, payload = await fetch_json(f"{base}/info")
         assert status == 200
-        assert isinstance(payload, dict) and "app" in payload  # the actuator, not public/info
+        assert isinstance(payload, dict)
+        assert "app" in payload
         status, _, body = await fetch(f"{base}/hello")
         assert (status, body) == (200, b"the route")  # the extension, not public/hello
 

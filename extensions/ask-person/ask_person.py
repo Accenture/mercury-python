@@ -118,6 +118,8 @@ AUTH_MODES = ("none", "oauth2")
 JWT_ALGORITHMS = ("RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512")
 GRAPH_ID_HEADER = "x-graph-id"
 CORRELATION_HEADER = "x-correlation-id"
+# the media type of the requests to the engine and of the JSON replies
+_APPLICATION_JSON = "application/json"
 AUDITS = ("memory", "postgres")
 
 # configuration keys
@@ -319,6 +321,22 @@ def _audit_postgres(config: AppConfig, timeout_ms: int) -> dict[str, Any]:
     return {key: value for key, value in settings.items() if value is not None}
 
 
+def _check_oauth2(settings: Settings) -> None:
+    """What the oauth2 mode needs before the boot goes on: PyJWT, and the issuer or its JWKS URL -
+    an AskError naming the key; a page that cannot sign a person in is warned of, not refused."""
+    if jwt is None:
+        raise AskError(
+            f"{REPLY_AUTH} is oauth2 but PyJWT is not installed - pip install 'mercury-composable[ask]'"
+        )
+    if not settings.oauth2_issuer and not settings.oauth2_jwks_url:
+        raise AskError(f"{REPLY_AUTH} is oauth2 - set {OAUTH2_ISSUER} or {OAUTH2_JWKS_URL}")
+    if not settings.oauth2_issuer or not settings.oauth2_client_id:
+        log.warning(
+            "%s is oauth2 without %s and %s - the reply page cannot sign a person in; a channel app's "
+            "bearer and a token obtained elsewhere still work", REPLY_AUTH, OAUTH2_ISSUER, OAUTH2_CLIENT_ID,
+        )
+
+
 def load_settings(config: AppConfig) -> Settings:
     """The extension's settings from the application configuration, or an AskError naming the
     key that stops the boot."""
@@ -362,17 +380,7 @@ def load_settings(config: AppConfig) -> Settings:
     if auth not in AUTH_MODES:
         raise AskError(f"{REPLY_AUTH} must be one of {', '.join(AUTH_MODES)}")
     if auth == "oauth2":
-        if jwt is None:
-            raise AskError(
-                f"{REPLY_AUTH} is oauth2 but PyJWT is not installed - pip install 'mercury-composable[ask]'"
-            )
-        if not settings.oauth2_issuer and not settings.oauth2_jwks_url:
-            raise AskError(f"{REPLY_AUTH} is oauth2 - set {OAUTH2_ISSUER} or {OAUTH2_JWKS_URL}")
-        if not settings.oauth2_issuer or not settings.oauth2_client_id:
-            log.warning(
-                "%s is oauth2 without %s and %s - the reply page cannot sign a person in; a channel app's "
-                "bearer and a token obtained elsewhere still work", REPLY_AUTH, OAUTH2_ISSUER, OAUTH2_CLIENT_ID,
-            )
+        _check_oauth2(settings)
     if audit not in AUDITS:
         raise AskError(f"{AUDIT} must be one of {', '.join(AUDITS)}")
     for graph_id, entry in settings.graphs.items():
@@ -442,30 +450,35 @@ def _payload_is_valid(payload: Any) -> bool:
     )
 
 
+# what the invoker sees when a ticket's parts, their encoding or the payload cannot be read - the
+# text is pinned by the shared vectors
+_TICKET_MALFORMED = "Ticket is malformed"
+
+
 def verify_ticket(ticket: str, keys: Sequence[bytes], now: float) -> dict[str, Any]:
     """The payload of a ticket this process issued, or a TicketError: 400 when the ticket is
     malformed or of another version, 403 when no key signs it, 410 when it has expired."""
     parts = ticket.split(".")
     if len(parts) != 3 or not all(parts):
-        raise TicketError(400, "Ticket is malformed")
+        raise TicketError(400, _TICKET_MALFORMED)
     version, encoded, signature = parts
     if version != TICKET_VERSION:
         raise TicketError(400, f"Ticket version {version} is not supported")
     if not BASE64URL.match(encoded) or not BASE64URL.match(signature):
-        raise TicketError(400, "Ticket is malformed")
+        raise TicketError(400, _TICKET_MALFORMED)
     try:
         payload_bytes = _b64u_decode(encoded)
         mac = _b64u_decode(signature)
-    except (ValueError, UnicodeEncodeError) as exc:
-        raise TicketError(400, "Ticket is malformed") from exc
+    except ValueError as exc:  # base64's own error and a UnicodeEncodeError are both ValueErrors
+        raise TicketError(400, _TICKET_MALFORMED) from exc
     if not any(hmac.compare_digest(_mac(payload_bytes, key), mac) for key in keys):
         raise TicketError(403, "Ticket signature is invalid")
     try:
         payload = json.loads(payload_bytes.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        raise TicketError(400, "Ticket is malformed") from exc
+    except ValueError as exc:  # the JSON decoder's own error and a UnicodeDecodeError are both ValueErrors
+        raise TicketError(400, _TICKET_MALFORMED) from exc
     if not _payload_is_valid(payload):
-        raise TicketError(400, "Ticket is malformed")
+        raise TicketError(400, _TICKET_MALFORMED)
     if payload["e"] < now:
         raise TicketError(410, "Ticket expired")
     return payload
@@ -652,29 +665,32 @@ def readvice_request(payload: Mapping[str, Any], graphs: Mapping[str, str]) -> E
     )
 
 
+def _checked_decision(decision: Any) -> Decision:
+    """One decision as the engine takes it, its rules checked in a fixed order - or a
+    ReplyError(400) naming the rule."""
+    if not isinstance(decision, Mapping) or not isinstance(decision.get("id"), str) or not decision["id"]:
+        raise ReplyError(400, "each decision needs the id of its call")
+    has_approved = "approved" in decision
+    has_answer = "answer" in decision
+    if has_approved and has_answer:
+        raise ReplyError(400, "each decision carries approved (with an optional note) or answer, not both")
+    if not has_approved and not has_answer:
+        raise ReplyError(400, "each decision carries approved (with an optional note) or answer")
+    if has_approved and not isinstance(decision["approved"], bool):
+        raise ReplyError(400, "approved must be true or false")
+    if "note" in decision and decision["note"] is not None and not isinstance(decision["note"], str):
+        raise ReplyError(400, "note must be text")
+    if has_answer and "note" in decision:
+        raise ReplyError(400, "a question's decision carries an answer and no note")
+    return dict(decision)
+
+
 def validate_decisions(decisions: Any) -> list[Decision]:
     """The person's decisions, one per waiting call: ``{id, approved, note?}`` for a tool call,
     ``{id, answer}`` for a question - or a ReplyError(400) naming the rule."""
     if not isinstance(decisions, list) or not decisions:
         raise ReplyError(400, "decisions must be a non-empty list, one per waiting call")
-    result: list[Decision] = []
-    for decision in decisions:
-        if not isinstance(decision, Mapping) or not isinstance(decision.get("id"), str) or not decision["id"]:
-            raise ReplyError(400, "each decision needs the id of its call")
-        has_approved = "approved" in decision
-        has_answer = "answer" in decision
-        if has_approved and has_answer:
-            raise ReplyError(400, "each decision carries approved (with an optional note) or answer, not both")
-        if not has_approved and not has_answer:
-            raise ReplyError(400, "each decision carries approved (with an optional note) or answer")
-        if has_approved and not isinstance(decision["approved"], bool):
-            raise ReplyError(400, "approved must be true or false")
-        if "note" in decision and decision["note"] is not None and not isinstance(decision["note"], str):
-            raise ReplyError(400, "note must be text")
-        if has_answer and "note" in decision:
-            raise ReplyError(400, "a question's decision carries an answer and no note")
-        result.append(dict(decision))
-    return result
+    return [_checked_decision(decision) for decision in decisions]
 
 
 def stamp_decisions(decisions: Sequence[Decision], who: str, at: str) -> list[Decision]:
@@ -844,17 +860,17 @@ class MemoryQuestionStore:
         self._next_id = 0
         self._seq = 0
 
-    async def open(self) -> None:
+    async def open(self) -> None:  # NOSONAR - async by contract: the boot awaits it
         return None
 
-    async def close(self) -> None:
+    async def close(self) -> None:  # NOSONAR - async by contract: the shutdown awaits it
         return None
 
     def _bump(self) -> int:
         self._seq += 1
         return self._seq
 
-    async def record(self, event: Mapping[str, Any], now: str) -> Row:
+    async def record(self, event: Mapping[str, Any], now: str) -> Row:  # NOSONAR - async by contract: question.audit awaits it
         fields = row_fields(event, now)
         key = wait_key(event)
         existing = self._rows.get(self._keys[key]) if key is not None and key in self._keys else None
@@ -870,8 +886,10 @@ class MemoryQuestionStore:
         self._rows[row.id] = row
         return row
 
-    async def answer(self, key: tuple[str, str, int], decisions: list[dict[str, Any]], who: str,
-                     state: str, outcome: dict[str, Any], now: str) -> Row | None:
+    async def answer(  # NOSONAR - async by contract: question.audit awaits it
+        self, key: tuple[str, str, int], decisions: list[dict[str, Any]], who: str,
+        state: str, outcome: dict[str, Any], now: str,
+    ) -> Row | None:
         row_id = self._keys.get(key)
         row = self._rows.get(row_id) if row_id is not None else None
         if row is None:
@@ -881,22 +899,23 @@ class MemoryQuestionStore:
         row = replace(row, seq=self._bump(), state=state, decisions=decisions, outcome=outcome,
                       answered_by=who, answered_at=now, updated_at=now)
         self._rows[row.id] = row
-        return row
+        return row  # NOSONAR - a Row: replace() answers with the type of the row it was given
 
-    async def expire(self, now: str) -> list[Row]:
+    async def expire(self, now: str) -> list[Row]:  # NOSONAR - async by contract: the sweep awaits it
         changed: list[Row] = []
-        for row in list(self._rows.values()):
+        # no copy: a change replaces the value under the key being visited, and adds or removes none
+        for row in self._rows.values():
             if row.state == "open" and row.kind in WAIT_KINDS and row.expires_at and row.expires_at < now:
                 row = replace(row, seq=self._bump(), state="expired", updated_at=now)
                 self._rows[row.id] = row
                 changed.append(row)
         return changed
 
-    async def since(self, seq: int, limit: int) -> list[Row]:
+    async def since(self, seq: int, limit: int) -> list[Row]:  # NOSONAR - async by contract: a reader awaits it
         rows = sorted((r for r in self._rows.values() if r.seq > seq), key=lambda r: r.seq)
         return rows[:limit]
 
-    async def counts(self) -> dict[str, int]:
+    async def counts(self) -> dict[str, int]:  # NOSONAR - async by contract: ask.health awaits it
         result: dict[str, int] = {}
         for row in self._rows.values():
             label = row.state or row.kind
@@ -1006,7 +1025,7 @@ class PostgresQuestionStore:
         async with self._pool.connection() as connection:
             cursor = await connection.execute(sql, params)
             records = await cursor.fetchall()
-        return [row_from_record(record) for record in records]
+        return [row_from_record(entry) for entry in records]
 
     async def record(self, event: Mapping[str, Any], now: str) -> Row:
         fields = row_fields(event, now)
@@ -1073,9 +1092,11 @@ _sweeper: asyncio.Task[None] | None = None
 
 def question_store() -> QuestionStore:
     global _store
-    if _store is None:
-        _store = MemoryQuestionStore()
-    return _store
+    store = _store
+    if store is None:
+        store = MemoryQuestionStore()
+        _store = store
+    return store
 
 
 async def question_audit(_headers: dict[str, str], body: Body) -> Any:
@@ -1104,7 +1125,8 @@ async def question_audit(_headers: dict[str, str], body: Body) -> Any:
                 return {"recorded": False, "error": "no wait recorded"}
             log.info("%s recorded the answer on %d by %s - %s", AUDIT_ROUTE, row.id, row.answered_by, row.state)
             return {"recorded": True, "id": row.id, "seq": row.seq, "state": row.state}
-    except Exception as exc:  # noqa: BLE001 - off the request path: logged by type, reported to the caller
+    # off the request path: logged by type, reported to the caller
+    except Exception as exc:  # noqa: BLE001
         log.warning("%s could not write - %s", AUDIT_ROUTE, failure(exc))
         return {"recorded": False, "error": failure(exc)}
     raise AppException(400, f"{AUDIT_ROUTE} takes record or answer")
@@ -1118,16 +1140,20 @@ _http: aiohttp.ClientSession | None = None
 
 def _po() -> PostOffice:
     global _post_office
-    if _post_office is None:
-        _post_office = PostOffice()
-    return _post_office
+    office = _post_office
+    if office is None:
+        office = PostOffice()
+        _post_office = office
+    return office
 
 
 def _session() -> aiohttp.ClientSession:
     global _http
-    if _http is None or _http.closed:
-        _http = aiohttp.ClientSession()
-    return _http
+    session = _http
+    if session is None or session.closed:
+        session = aiohttp.ClientSession()
+        _http = session
+    return session
 
 
 async def deliver(event: Mapping[str, Any], settings: Settings) -> list[dict[str, Any]]:
@@ -1249,7 +1275,8 @@ class OAuth2Verifier:
         self.jwks_url = jwks_url
         self._keys: list[dict[str, Any]] = []
 
-    async def _fetch_json(self, url: str) -> Any:
+    @staticmethod
+    async def _fetch_json(url: str) -> Any:
         async with _session().get(url, timeout=aiohttp.ClientTimeout(total=10)) as response:
             if response.status != 200:
                 raise ReplyError(503, f"the issuer's keys are not reachable - {response.status}")
@@ -1307,14 +1334,16 @@ _verifier: OAuth2Verifier | None = None
 
 def _oauth2(settings: Settings) -> OAuth2Verifier:
     global _verifier
+    verifier = _verifier
     if (
-        _verifier is None
-        or _verifier.issuer != settings.oauth2_issuer
-        or _verifier.audience != settings.oauth2_audience
-        or (settings.oauth2_jwks_url and _verifier.jwks_url != settings.oauth2_jwks_url)
+        verifier is None
+        or verifier.issuer != settings.oauth2_issuer
+        or verifier.audience != settings.oauth2_audience
+        or (settings.oauth2_jwks_url and verifier.jwks_url != settings.oauth2_jwks_url)
     ):
-        _verifier = OAuth2Verifier(settings.oauth2_issuer, settings.oauth2_audience, settings.oauth2_jwks_url)
-    return _verifier
+        verifier = OAuth2Verifier(settings.oauth2_issuer, settings.oauth2_audience, settings.oauth2_jwks_url)
+        _verifier = verifier
+    return verifier
 
 
 async def identify(
@@ -1528,7 +1557,7 @@ def _html(status: int, text: str) -> EventEnvelope:
 def _json_reply(body: Any, status: int = 200) -> EventEnvelope:
     """A JSON reply as the page's script and the UI read it: serialized here, so a null stays a null
     (the engines' renderer would omit it), under its content type."""
-    return (EventEnvelope().set_status(status).set_header("content-type", "application/json")
+    return (EventEnvelope().set_status(status).set_header("content-type", _APPLICATION_JSON)
             .set_body(json.dumps(body)))
 
 
@@ -1568,7 +1597,7 @@ async def ask_config(_headers: dict[str, str], _body: Body) -> Any:
 
 async def _engine(request: EngineRequest, timeout_ms: int) -> tuple[int, dict[str, Any]]:
     """Send a request to the graph's entry and map what comes back."""
-    headers = {**request.headers, "content-type": "application/json", "accept": "application/json"}
+    headers = {**request.headers, "content-type": _APPLICATION_JSON, "accept": _APPLICATION_JSON}
     try:
         async with _session().post(
             request.url,
@@ -1718,7 +1747,8 @@ async def boot() -> None:
                  store.name)
     try:
         await store.open()
-    except Exception as exc:  # noqa: BLE001 - an outage, not a deployment error: the writes fail by type until it answers
+    # an outage, not a deployment error: the writes fail by type until it answers
+    except Exception as exc:  # noqa: BLE001
         log.warning("The question record (%s) is not answering at start - %s", store.name, failure(exc))
     if _sweeper is None:
         _sweeper = asyncio.get_running_loop().create_task(_sweep(settings.audit_sweep_ms), name="question-audit-sweep")

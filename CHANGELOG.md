@@ -424,6 +424,26 @@
     that reads these endpoints with its own client sees the error body gain `status`; nothing else changes. The Node
     pack follows.
 
+11. **Code quality: the findings of a local SonarQube and IDE round (2026-11-29) on this release's code, with no
+    behaviour change** - in lockstep with the Node pack. The 32 functions above the cognitive-complexity threshold of
+    15 are split along their natural seams, every check in the order it ran and with the message it raised, so the
+    shared vector files pass unchanged: in the built-in agent tools the listing and the search, the page ranges, the
+    HTML reader's start tag, the address resolution, a fetch and its redirects, the crawl, the database's errors,
+    the value renderer, the ingest plan, the schema, the boot and `describe`'s states; in REST automation the stages
+    of a request (its ids, its body, its request model), the parts of an upload, an interceptor's reply, a stream's
+    head and segments, a built-in's headers, the static-content filter, an entry's service and methods, a JSON body
+    and the response mapping; the attachments loader; the settings and validators of ask-person and agent-question,
+    and the click of `question.decide`. Repeated literals are constants (the media types, three tool routes, the
+    `(cut)` mark of a log line, two configuration keys, two messages); the two expressions of the graph tools that
+    spelled out `[A-Za-z0-9_]` use `\w` under `re.ASCII`, which keeps them to those characters; a `list()` copy
+    stays only where the loop changes the size of what it walks. In the tests every composite assertion is split
+    into single ones, a `pytest.raises` block holds the one call that must raise, and a module global is patched
+    through `monkeypatch`. PyCharm's own findings are taken where a local beside an existing guard, a
+    `@staticmethod` or a rename settles them. A finding kept on purpose says why on its line (`# NOSONAR - ...`):
+    a method that is `async` because its interface is - the in-memory stores beside their PostgreSQL and Redis
+    siblings, a callback the host awaits - the copy in the memory store's sweep, and one false positive on
+    `dataclasses.replace`. **Upgrade note:** none.
+
 ### Documentation
 
 1. **The documentation site gains the REST Automation guide, and the references follow.** `docs/guides/rest-automation.md`

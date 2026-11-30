@@ -70,6 +70,11 @@ rest:
 # the reserved envelope metadata that never reaches the HTTP wire (the engines' protected
 # metadata: the my_* keys of the worker's header view)
 _PROTECTED_PREFIX = "my_"
+# the media types the edge dispatches a request body by and negotiates a response in
+_APPLICATION_JSON = "application/json"
+_APPLICATION_XML = "application/xml"
+_TEXT_HTML = "text/html"
+_TEXT_PLAIN = "text/plain"
 HTML_START = "<html><body><pre>\n"
 HTML_END = "\n</pre></body></html>"
 
@@ -349,6 +354,24 @@ def _parse_header_blocks(section: Any) -> dict[str, HeaderInfo]:
     return blocks
 
 
+def _parse_static_filter(filter_section: Any) -> SimpleHttpFilter:
+    """The ``filter`` of the ``static-content`` block. Its faults are reported in this order: a
+    ``path`` that is not a list, a missing ``service``, a ``path`` or ``exclusion`` pattern with
+    invalid syntax."""
+    paths = filter_section.get("path") if isinstance(filter_section, Mapping) else None
+    if not isinstance(paths, list):
+        raise AppException(400, "static-content.filter.path must be a list")
+    path_list = [p for p in paths if isinstance(p, str)]
+    service = _text(filter_section.get("service")) if isinstance(filter_section, Mapping) else None
+    if service is None:
+        raise AppException(400, "static-content.filter.service is required")
+    exclusion = filter_section.get("exclusion") if isinstance(filter_section, Mapping) else None
+    exclusion_list = [p for p in exclusion if isinstance(p, str)] if isinstance(exclusion, list) else []
+    if not path_list or not _valid_patterns(path_list) or not _valid_patterns(exclusion_list):
+        raise AppException(400, "static-content.filter path/exclusion has invalid syntax")
+    return SimpleHttpFilter(path_list, exclusion_list, service)
+
+
 def _parse_static_content(data: Mapping[str, Any]) -> StaticContentConfig:
     result = StaticContentConfig()
     section = data.get("static-content")
@@ -361,24 +384,13 @@ def _parse_static_content(data: Mapping[str, Any]) -> StaticContentConfig:
             raise AppException(400, "static-content.no-cache-pages has invalid syntax")
         result.no_cache_pages = listed
     if "filter" in section:
-        filter_section = section.get("filter")
-        paths = filter_section.get("path") if isinstance(filter_section, Mapping) else None
-        if not isinstance(paths, list):
-            raise AppException(400, "static-content.filter.path must be a list")
-        path_list = [p for p in paths if isinstance(p, str)]
-        service = _text(filter_section.get("service")) if isinstance(filter_section, Mapping) else None
-        if service is None:
-            raise AppException(400, "static-content.filter.service is required")
-        exclusion = filter_section.get("exclusion") if isinstance(filter_section, Mapping) else None
-        exclusion_list = [p for p in exclusion if isinstance(p, str)] if isinstance(exclusion, list) else []
-        if not path_list or not _valid_patterns(path_list) or not _valid_patterns(exclusion_list):
-            raise AppException(400, "static-content.filter path/exclusion has invalid syntax")
-        result.filter = SimpleHttpFilter(path_list, exclusion_list, service)
+        result.filter = _parse_static_filter(section.get("filter"))
     return result
 
 
-def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str, CorsInfo],
-                 header_blocks: Mapping[str, HeaderInfo]) -> RouteInfo:
+def _parse_service(index: int, entry: Mapping[str, Any]) -> str:
+    """The entry's function route. What a language pack does not serve is refused by name: the
+    A/B dual service, the HTTP relay and a flow binding."""
     service_value = _lookup(entry, "service")
     if isinstance(service_value, list):
         raise AppException(
@@ -397,10 +409,11 @@ def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str,
         raise AppException(
             400, f"rest[{index}] flow binding is not available in a language pack - flows run in the"
                  f" engines ({binding})")
-    url = _text(_lookup(entry, "url"))
-    if url is None:
-        raise AppException(400, f"rest[{index}] missing 'url'")
-    raw_methods = _lookup(entry, "methods")
+    return service
+
+
+def _parse_methods(index: int, raw_methods: Any) -> list[str]:
+    """The entry's methods in upper case; each must be text and one the grammar allows."""
     if not isinstance(raw_methods, list):
         raise AppException(400, f"rest[{index}] missing 'methods' list")
     methods: list[str] = []
@@ -413,6 +426,16 @@ def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str,
             allowed = ", ".join(f'"{m}"' for m in ALLOWED_METHODS)
             raise AppException(400, f"rest[{index}] invalid method '{method}' (allowed: [{allowed}])")
         methods.append(method)
+    return methods
+
+
+def _parse_route(index: int, entry: Mapping[str, Any], cors_blocks: Mapping[str, CorsInfo],
+                 header_blocks: Mapping[str, HeaderInfo]) -> RouteInfo:
+    service = _parse_service(index, entry)
+    url = _text(_lookup(entry, "url"))
+    if url is None:
+        raise AppException(400, f"rest[{index}] missing 'url'")
+    methods = _parse_methods(index, _lookup(entry, "methods"))
     cors: CorsInfo | None = None
     cors_id = _text(_lookup(entry, "cors"))
     if cors_id is not None:
@@ -445,7 +468,9 @@ def substitute_values(data: Any, resolve: Callable[[str], Any]) -> Any:
     substitution (the engines resolve ``${api.origin:*}`` in a cors line the same way)."""
     if isinstance(data, str):
         resolved = resolve(data)
-        return data if resolved is None else resolved if isinstance(resolved, str) else str(resolved)
+        if resolved is None:
+            return data
+        return resolved if isinstance(resolved, str) else str(resolved)
     if isinstance(data, list):
         return [substitute_values(item, resolve) for item in data]
     if isinstance(data, Mapping):
@@ -584,6 +609,22 @@ class ParsedBody(NamedTuple):
     value: Any
 
 
+def _parse_json_body(data: bytes) -> ParsedBody:
+    """A body declared ``application/json``: an empty one is ``{}``, one in matching brackets is
+    parsed, and a parse failure - like anything else - stays the raw text."""
+    text = data.decode("utf-8", errors="replace")
+    trimmed = text.strip()
+    if not trimmed:
+        return ParsedBody("value", {})
+    if (trimmed.startswith("{") and trimmed.endswith("}")) or \
+            (trimmed.startswith("[") and trimmed.endswith("]")):
+        try:
+            return ParsedBody("value", json.loads(text))
+        except ValueError:
+            return ParsedBody("value", text)
+    return ParsedBody("value", text)
+
+
 def parse_body(content_type: str | None, data: bytes) -> ParsedBody:
     """The engines' content-type dispatch: ``application/json`` - an empty body is ``{}``, a body
     in matching brackets is parsed and a parse failure falls back to the raw text, anything else
@@ -591,25 +632,15 @@ def parse_body(content_type: str | None, data: bytes) -> ParsedBody:
     ``text/html`` and ``text/plain`` - text; ``application/x-www-form-urlencoded`` - form fields;
     anything else or no content type - raw bytes, an empty payload None."""
     ct = base_content_type(content_type) or "?"
-    if ct.startswith("application/json"):
-        text = data.decode("utf-8", errors="replace")
-        trimmed = text.strip()
-        if not trimmed:
-            return ParsedBody("value", {})
-        if (trimmed.startswith("{") and trimmed.endswith("}")) or \
-                (trimmed.startswith("[") and trimmed.endswith("]")):
-            try:
-                return ParsedBody("value", json.loads(text))
-            except ValueError:
-                return ParsedBody("value", text)
-        return ParsedBody("value", text)
+    if ct.startswith(_APPLICATION_JSON):
+        return _parse_json_body(data)
     if ct == "application/x-www-form-urlencoded":
         fields: dict[str, str] = {}
         for pair in (p for p in data.decode("utf-8", errors="replace").split("&") if p):
             name, _, value = pair.partition("=")
             fields[url_decode(name)] = url_decode(value)
         return ParsedBody("form", fields)
-    if ct.startswith(("application/xml", "text/html", "text/plain")):
+    if ct.startswith((_APPLICATION_XML, _TEXT_HTML, _TEXT_PLAIN)):
         return ParsedBody("value", data.decode("utf-8", errors="replace"))
     if not data:
         return ParsedBody("value", None)
@@ -622,26 +653,26 @@ def accept_fallback_type(accept: str | None) -> str | None:
     content-type header at all, anything else ``text/plain``."""
     if accept is None:
         return None
-    if "text/html" in accept:
-        return "text/html"
-    if "application/json" in accept or "*/*" in accept or "application/xml" in accept:
-        return "application/json"
-    return "text/plain"
+    if _TEXT_HTML in accept:
+        return _TEXT_HTML
+    if _APPLICATION_JSON in accept or "*/*" in accept or _APPLICATION_XML in accept:
+        return _APPLICATION_JSON
+    return _TEXT_PLAIN
 
 
 def negotiate_stream_type(accept: str | None) -> str:
     """The content type of a streamed response when the head sets none."""
     if accept is None:
-        return "application/json"
-    if "*/*" in accept or "application/json" in accept:
-        return "application/json"
+        return _APPLICATION_JSON
+    if "*/*" in accept or _APPLICATION_JSON in accept:
+        return _APPLICATION_JSON
     if "text/event-stream" in accept:
         return "text/event-stream"
-    if "text/html" in accept:
-        return "text/html"
-    if "application/xml" in accept:
-        return "application/xml"
-    return "text/plain"
+    if _TEXT_HTML in accept:
+        return _TEXT_HTML
+    if _APPLICATION_XML in accept:
+        return _APPLICATION_XML
+    return _TEXT_PLAIN
 
 
 def strip_nulls(value: Any) -> Any:
@@ -685,7 +716,7 @@ def render_payload(body: Any, content_type: str | None) -> bytes:
     if isinstance(body, (bytes, bytearray)):
         return bytes(body)
     text = pretty_json(body)
-    if content_type is not None and content_type.startswith("text/html") and isinstance(body, (Mapping, list)):
+    if content_type is not None and content_type.startswith(_TEXT_HTML) and isinstance(body, (Mapping, list)):
         return f"{HTML_START}{text}{HTML_END}".encode()
     return text.encode("utf-8")
 
@@ -708,6 +739,48 @@ class MappedResponse(NamedTuple):
     body: bytes
 
 
+def _standard_error(status: int, body: Any, reply_headers: Mapping[str, str]) -> tuple[Any, bool]:
+    """A failure - an error status with a text body and no headers of its own - as the standard
+    error body, unless the text already looks like JSON or XML; the body to render, and whether it
+    was replaced."""
+    if status >= 400 and isinstance(body, str) and not reply_headers:
+        message = body.strip()
+        if not message.startswith(("{", "[", "<")):
+            return error_body(status, message), True
+    return body, False
+
+
+def _withheld(key: str, value: str) -> bool:
+    """A reply header that never reaches the wire: the reserved ``my_*`` metadata, a streaming
+    handle and ``x-ttl``."""
+    if key.startswith(_PROTECTED_PREFIX):
+        return True
+    if key == "x-stream-id" and value.startswith("stream.") and ".in" in value:
+        return True
+    return key == "x-ttl"
+
+
+def _split_reply_headers(reply_headers: Mapping[str, str],
+                         is_head: bool) -> tuple[dict[str, str], list[str], str | None]:
+    """A reply's headers by their role: the lines for the wire under lowercase names, the cookies
+    of ``set-cookie`` and the function-set content type (not for HEAD)."""
+    content_type: str | None = None
+    cookies: list[str] = []
+    headers: dict[str, str] = {}
+    for name, value in reply_headers.items():
+        key = name.lower()
+        if _withheld(key, value):
+            continue
+        if key == "content-type":
+            if not is_head:
+                content_type = value.lower()
+        elif key == "set-cookie":
+            cookies.extend(c.strip() for c in value.split("|"))
+        else:
+            headers[key] = value
+    return headers, cookies, content_type
+
+
 def map_response(*, status: int, reply_headers: Mapping[str, str], body: Any, accept: str | None,
                  is_head: bool, transform: HeaderTransform | None, cors: CorsInfo | None,
                  cid: str, cid_header: str) -> MappedResponse:
@@ -719,34 +792,12 @@ def map_response(*, status: int, reply_headers: Mapping[str, str], body: Any, ac
     separated by ``|`` become one header each; the entry's response transform filters the headers
     (content type and cookies bypass it); the correlation id is echoed under its header name
     unless the function set one; the CORS headers come last; a HEAD response carries no body."""
-    standard_error = False
-    if status >= 400 and isinstance(body, str) and not reply_headers:
-        message = body.strip()
-        if not message.startswith(("{", "[", "<")):
-            body = error_body(status, message)
-            standard_error = True
-    content_type: str | None = None
-    cookies: list[str] = []
-    headers: dict[str, str] = {}
-    for name, value in reply_headers.items():
-        key = name.lower()
-        if key.startswith(_PROTECTED_PREFIX):
-            continue
-        if key == "x-stream-id" and value.startswith("stream.") and ".in" in value:
-            continue
-        if key == "x-ttl":
-            continue
-        if key == "content-type":
-            if not is_head:
-                content_type = value.lower()
-        elif key == "set-cookie":
-            cookies.extend(c.strip() for c in value.split("|"))
-        else:
-            headers[key] = value
+    body, standard_error = _standard_error(status, body, reply_headers)
+    headers, cookies, content_type = _split_reply_headers(reply_headers, is_head)
     if content_type is None and not is_head:
         content_type = accept_fallback_type(accept)
     if standard_error and content_type is None and not is_head:
-        content_type = "application/json"
+        content_type = _APPLICATION_JSON
     payload = b"" if is_head else render_payload(body, content_type)
     if transform is not None:
         headers = transform.apply(headers)
