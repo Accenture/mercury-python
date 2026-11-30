@@ -496,6 +496,16 @@
     `Content-Transfer-Encoding: base64` was decoded and is refused, and so is a part with a content encoding,
     whose bytes were cut at 256 KiB without a word.
 
+13. **The agent-question UI's bundle carries the license notices of the packages compiled into it.** The bundle in
+    `extensions/agent-question/resources/public`, built in the Node.js pack and committed in both packs, compiles
+    in six npm packages of other parties - React, `react-dom`, `scheduler` and `jwt-decode` under the MIT
+    license, `oidc-client-ts` and the Material Design icon paths of `@mdi/js` under the Apache License 2.0 -
+    whose licenses ask for the notice to accompany every copy. The minified chunk carried none. The UI's build
+    now writes them to `assets/THIRD-PARTY-LICENSES.md`, one entry per package with its version, its license and
+    the license text, and the deploy brought the file here beside the chunk: it is the Node.js pack's file byte
+    for byte, and no other file of the bundle changed. A test in `tests/test_agent_question.py` holds the bundle
+    to it. **Upgrade note:** none - the source distribution carries the file with the bundle.
+
 ### Changed
 
 1. **The agent-question app reads the question record and writes nothing: the backend of the React UI (RFC-0014

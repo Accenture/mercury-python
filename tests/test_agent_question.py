@@ -1290,6 +1290,17 @@ async def test_the_host_serves_the_committed_ui_bundle_at_the_root(configure: Ca
         await aq.shutdown()
 
 
+def test_the_ui_bundle_carries_the_license_notices_of_the_packages_compiled_into_it() -> None:
+    """The bundle is built in the Node.js pack, whose build writes the notices beside the chunk, and the deploy
+    brings the file here with the bundle. Without it the chunk is other parties' code with no notice."""
+    notices = (PUBLIC / "assets" / "THIRD-PARTY-LICENSES.md").read_text(encoding="utf-8")
+    entries = [line for line in notices.splitlines() if line.startswith("## ")]
+    for package in ("react", "react-dom", "oidc-client-ts", "@mdi/js"):
+        assert any(entry.startswith(f"## {package} - ") for entry in entries), (
+            f"no notice for {package} among {len(entries)} entries - npm run release in the Node.js pack's UI"
+        )
+
+
 # --- the hooks and the boot ---------------------------------------------------------------------------
 
 

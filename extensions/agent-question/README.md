@@ -57,6 +57,8 @@ this app's `resources/public` and committed here, which the host serves from the
 (`static.html.folder`): open `http://127.0.0.1:8092/`. The engines' actuator endpoints (`/info`, `/info/routes`, `/health`, `/env`, `/livenessprobe`) stay at their paths
 beside the bundle - a host path always wins over a file - so a container manager's probes work unchanged, and the UI
 offers them as a menu. The development page this app used to generate at `/questions/app` is retired; a change to the UI is a build in the Node.js pack and a commit of the bundle here.
+The bundle carries the license notices of the npm packages compiled into it, written by the UI's build:
+`resources/public/assets/THIRD-PARTY-LICENSES.md`.
 
 The Node.js twin (mercury-nodejs `extensions/agent-question`) serves the same routes, pinned by the same vector file.
 
