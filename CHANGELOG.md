@@ -626,6 +626,17 @@
     siblings, a callback the host awaits - the copy in the memory store's sweep, and one false positive on
     `dataclasses.replace`. **Upgrade note:** none.
 
+12. **The license file at the project root is named `LICENSE`, as in the other repositories of the Mercury family.**
+    It was `LICENSE.txt`. `pyproject.toml` names the file in `license-files` and in the source distribution's list,
+    and the README links to it. Its copyright line names Accenture Technology, the holder that `authors` already
+    names. The build does not fail when one of the manifest's entries names a file that does not exist: with the
+    file renamed and the manifest unchanged, it built both distributions without the license text and without a
+    `License-File` line in their metadata. `tests/test_packaging.py` (two tests) fails in that case: every
+    `license-files` pattern matches a file, and every entry of the source distribution's list exists.
+    **Upgrade note:** the source distribution carries `LICENSE` at its root and the wheel
+    `dist-info/licenses/LICENSE`, where each carried `LICENSE.txt`; a script that reads the license by its file name
+    reads the new name.
+
 ### Documentation
 
 1. **The documentation site gains the REST Automation guide, and the references follow.** `docs/guides/rest-automation.md`
