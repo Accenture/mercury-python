@@ -75,7 +75,14 @@
   built-in agent tools (`extensions/agent-tools`): `graph` = `neo4j` >=6,<7 (the knowledge-graph tools over Bolt) and
   `documents` = `pypdf` >=6,<7 + `python-docx` >=1.1,<2 (`file.extract`), both 2026-11-17, and for the ask-a-person
   main flow (`extensions/ask-person`): `ask` = `PyJWT[crypto]` >=2.9,<3 (the reply page's `oauth2` mode), 2026-11-19
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-11-30 | uses: 10 | tier: active | origin: 2026-08-22-171555 -->
+  **The license file is `LICENSE` at the project root (renamed from `LICENSE.txt` by the maintainer on 2026-12-01, the
+  name the family's other repositories use; #94, merge `d1d01ff`).** `pyproject.toml` names it in `license-files` and
+  in the sdist's `only-include`. Hatchling does not fail when either names a file that does not exist: with the file
+  renamed and the manifest unchanged it built both distributions without the license text and without a
+  `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
+  exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
+  builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 11 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -405,11 +412,11 @@
   upstream). Run: `uvx ruff check .` / `uvx basedpyright` / `.venv/bin/pytest -q`.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-11-30 | uses: 23 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-01 | uses: 24 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-11-30 | uses: 13 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-01 | uses: 14 | tier: active | origin: 2026-08-22-171555 -->
 - **Each example app lives in a folder of its own, with a README and its own `resources/` (Eric, 2026-10-01; PR #38).**
   `examples/demo-app/` (the minimal polyglot app: `hello.python`, `hello.declarative`, `hello.chain`, `hello.sync.chain`,
   `hello.tokens`, the private `demo.suffix.helper` and `demo.health`) and `examples/llm-helper/`; run one as
