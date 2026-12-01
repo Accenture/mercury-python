@@ -75,7 +75,7 @@
   built-in agent tools (`extensions/agent-tools`): `graph` = `neo4j` >=6,<7 (the knowledge-graph tools over Bolt) and
   `documents` = `pypdf` >=6,<7 + `python-docx` >=1.1,<2 (`file.extract`), both 2026-11-17, and for the ask-a-person
   main flow (`extensions/ask-person`): `ask` = `PyJWT[crypto]` >=2.9,<3 (the reply page's `oauth2` mode), 2026-11-19
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-11-25 | uses: 9 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-11-30 | uses: 10 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -251,7 +251,7 @@
   wait - the record is an audit log, never consulted to render a wait; the agent-question app reads it.
   **2026-11-25:** the page and the endpoints are `rest.yaml` entries behind private functions, the identity an
   authentication function's finding in the session map; nothing is mounted on the host ([[rest-automation-python]]).
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-11-25 | uses: 7 | tier: active | origin: 2026-11-19-054804 -->
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-11-25 | uses: 7 | tier: archive-candidate | origin: 2026-11-19-054804 -->
 
 - **The agent-question app is the first channel of RFC-0014: a store-and-forward inbox for the person an agent asks,
   a standalone application on the package that the main flow knows nothing of (build plan step 3; built here
@@ -297,7 +297,12 @@
   **2026-11-25:** the person's side is `rest.yaml` entries behind private functions - the stream a streaming entry
   whose interceptor opens at once and follows the feed from a task, the UI's contract unchanged (the row's `seq` is
   the cursor, nulls kept); nothing is mounted on the host ([[rest-automation-python]]).
-  <!-- id: agent-question-app | created: 2026-11-19 | last_used: 2026-11-25 | uses: 8 | tier: active | origin: 2026-11-19-071444 -->
+  **The UI's bundle carries its license notices (2026-11-30, the maintainer: "Please add"; #93, merge `9745acb`; the
+  twin of mercury-nodejs #154, merge `7978554`; both MERGED 2026-12-01):**
+  `resources/public/assets/THIRD-PARTY-LICENSES.md`, written by the UI's build in the Node.js
+  pack and deployed here with the bundle - generated, never edited here; `tests/test_agent_question.py` fails when
+  it is missing or lacks the entry of one of the UI's four dependencies.
+  <!-- id: agent-question-app | created: 2026-11-19 | last_used: 2026-11-30 | uses: 9 | tier: active | origin: 2026-11-19-071444 -->
 
 - **The host serves static web content from `resources/public` next to the application file - the engines' `public`
   folder (Eric, 2026-11-20; PR #73, the Node twin mercury-nodejs #138).** `static.html.folder` is honoured as the Java
@@ -315,7 +320,7 @@
   **How to apply:** a web bundle goes into `resources/public` next to the application file and nothing else is
   configured; a host path or an extension route always wins over a file of the same name; a relative folder is never
   the working directory's.
-  <!-- id: static-content-resources-public | created: 2026-11-20 | last_used: 2026-11-25 | uses: 5 | tier: active | origin: 2026-11-20-075621 -->
+  <!-- id: static-content-resources-public | created: 2026-11-20 | last_used: 2026-11-25 | uses: 5 | tier: archive-candidate | origin: 2026-11-20-075621 -->
 
 - **`Platform.on_shutdown` runs the moment the application starts to stop - aiohttp's `on_shutdown`, while the host
   still holds its connections and before it waits for the requests in flight - and an extension that holds a stream
@@ -366,7 +371,7 @@
   apply:** a new endpoint is a `rest.yaml` entry and a `@preload` function reading `AsyncHttpRequest(body)`, never a
   mounted route; a behaviour of the edge is first a vector case, then code, in both packs; the grammar's messages
   are the engines' and a pack never grows a dialect; what the engines defer stays deferred until a field request.
-  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-11-25 | uses: 6 | tier: active | origin: 2026-11-25-005844 -->
+  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-11-30 | uses: 8 | tier: active | origin: 2026-11-25-005844 -->
 
 - **`graph.ingest` reaches a node through the label `_Ingested` and its uniqueness constraint; a match on `key`
   without a label is never written (2026-11-27, PR #89, merge `9aae5f3`, MERGED; the Node twin mercury-nodejs #150,
@@ -387,7 +392,7 @@
   node names the label; a new graph tool that writes nodes with a `key` adds it; a schema change never shares a
   transaction with a write; a refusal names its repair; measure on a graph of production size, since 300 nodes
   hide a scan.
-  <!-- id: graph-ingest-label-and-constraint | created: 2026-11-27 | last_used: 2026-11-27 | uses: 1 | tier: working | origin: 2026-11-27-205521 -->
+  <!-- id: graph-ingest-label-and-constraint | created: 2026-11-27 | last_used: 2026-11-27 | uses: 1 | tier: active | origin: 2026-11-27-205521 -->
 
 ## Conventions
 
@@ -400,11 +405,11 @@
   upstream). Run: `uvx ruff check .` / `uvx basedpyright` / `.venv/bin/pytest -q`.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-11-25 | uses: 20 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-11-30 | uses: 23 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-11-25 | uses: 10 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-11-30 | uses: 13 | tier: active | origin: 2026-08-22-171555 -->
 - **Each example app lives in a folder of its own, with a README and its own `resources/` (Eric, 2026-10-01; PR #38).**
   `examples/demo-app/` (the minimal polyglot app: `hello.python`, `hello.declarative`, `hello.chain`, `hello.sync.chain`,
   `hello.tokens`, the private `demo.suffix.helper` and `demo.health`) and `examples/llm-helper/`; run one as
@@ -435,7 +440,7 @@
   the MCP binding driven live from the Java engine). **How to apply:** a release thread names the live drive and the report
   it left before the publication, and a release with no drive is not cut; the cadence and the supply-chain posture stay
   Eric's (design P5/D6).
-  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-11-25 | uses: 1 | tier: working | origin: 2026-11-25-002254 -->
+  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-11-25 | uses: 1 | tier: archive-candidate | origin: 2026-11-25-002254 -->
 
 - **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
   (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding
@@ -463,7 +468,7 @@
   - `agent_tools.py`, `tests/test_agent_tools.py` and `tests/test_mcp_recipes.py` are `ruff format` clean and stay
     so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-11-30 | uses: 3 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
