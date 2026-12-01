@@ -82,4 +82,4 @@
     overwritten; `attachable` by the first bytes; the helper turns REST automation on in its own application.yml.
   → proposal: RFC-0018 (mercury-composable)
   → serves: vision-mercury-python
-  <!-- id: bp-rest-automation-python | created: 2026-11-24 | last_used: 2026-11-25 | uses: 9 | tier: working | origin: 2026-11-24-233943 -->
+  <!-- id: bp-rest-automation-python | created: 2026-11-24 | last_used: 2026-12-01 | uses: 10 | tier: working | origin: 2026-11-24-233943 -->

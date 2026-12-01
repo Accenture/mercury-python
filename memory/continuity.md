@@ -13,12 +13,15 @@
 ## Project State
 
 - **project:** mercury-python (PyPI: `mercury-composable`)
-- **status:** **v4.12.30 PUBLISHED to PyPI 2026-11-16 and VERIFIED** (PR #58 merge `239e741`, the tag `v4.12.30` on the merge
-  commit, the GitHub release 09:11:00Z as Latest, CI green on the tag commit; the wheel uploaded 09:22:39Z and the sdist
-  09:22:40Z, `mercury-composable` 4.12.30 the latest; the sdist's and the wheel's 22 `src/mercury_composable` files identical
-  to the tag's 22 (SHA-256), the wheel's `__version__` 4.12.30, three runtime dependencies and the extras `llm`, `bedrock`,
-  `redis` and `mcp`). The 4.12.30 line carries the pack's half of the engines' agent loop (ADR-0033): the loop contract with
-  the transcript stores, the Bedrock backend and the MCP binding (the catch-up [[pack-catch-up-4-12-25]], closed) — the
+- **status:** **v4.12.31 PUBLISHED to PyPI 2026-12-01 and VERIFIED** (PR #95 merge `300cd65`, the tag `v4.12.31` on the merge
+  commit, the GitHub release 03:15:04Z, CI green on the tag commit; the wheel uploaded 03:47:50Z and the sdist 03:47:53Z,
+  `mercury-composable` 4.12.31 the latest; both files' SHA-256 equal the built files'; the wheel's 26
+  `src/mercury_composable` files identical to the tag's 26 and the sdist's 127 files to the tag's, `PKG-INFO` generated;
+  `Requires-Python >=3.11`, the license shipped as `LICENSE`). The 4.12.31 line carries the pack's half of the agent work
+  the engines released as 4.12.31 - the transcript audit store (ADR-0035), the built-in agent tools (ADR-0036),
+  ask-a-person with the agent-question app (RFC-0014), a single call's attachments and audit, and `rest.yaml` as the
+  router of a pack application - driven live from both engines the same day, after the publication (mercury's
+  `docs/test-reports/release-4-12-31-live-drive.md`; the readings are [[live-drive-readings-20261201]]) — the
   Python member of the Mercury Composable polyglot initiative: a lightweight Event-over-HTTP function host + thin client,
   repurposed August 2026 (legacy language pack in tagged releases v1.11.39–v2.5.0).
 - **last_enabled:** 2026-08-22
@@ -82,7 +85,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 11 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 12 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -224,7 +227,7 @@
   `docs/test-reports/transcript-audit-live-drive.md`): every turn recorded off the turn's path, a stopped database repaired by
   the sweep; #62 added a server-side `statement_timeout` from `.timeout.ms`, because a paused database stalls a pooled
   statement where a stopped one fails it.
-  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-11-24 | uses: 10 | tier: archive-candidate | origin: 2026-11-17-080036 -->
+  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-01 | uses: 11 | tier: active | origin: 2026-11-17-080036 -->
 
 - **Ask a person, the main flow: the pack carries an agent loop's wait to a person and brings the decision back, knowing
   no channel and keeping no store (RFC-0014 in mercury-composable, build plan step 1; Eric's concept and rulings R1-R8 of
@@ -412,11 +415,11 @@
   upstream). Run: `uvx ruff check .` / `uvx basedpyright` / `.venv/bin/pytest -q`.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-01 | uses: 24 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-01 | uses: 25 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-01 | uses: 14 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-01 | uses: 15 | tier: active | origin: 2026-08-22-171555 -->
 - **Each example app lives in a folder of its own, with a README and its own `resources/` (Eric, 2026-10-01; PR #38).**
   `examples/demo-app/` (the minimal polyglot app: `hello.python`, `hello.declarative`, `hello.chain`, `hello.sync.chain`,
   `hello.tokens`, the private `demo.suffix.helper` and `demo.health`) and `examples/llm-helper/`; run one as
@@ -447,7 +450,7 @@
   the MCP binding driven live from the Java engine). **How to apply:** a release thread names the live drive and the report
   it left before the publication, and a release with no drive is not cut; the cadence and the supply-chain posture stay
   Eric's (design P5/D6).
-  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-11-25 | uses: 1 | tier: archive-candidate | origin: 2026-11-25-002254 -->
+  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-01 | uses: 2 | tier: active | origin: 2026-11-25-002254 -->
 
 - **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
   (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding

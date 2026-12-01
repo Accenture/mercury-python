@@ -16,6 +16,11 @@
   - **Next:** the schema page in
     mercury-composable; the reader's filter on the kind of row (`tools IS NULL`) in the agent-question backend and
     its UI; a live drive with the database stopped and stalled.
+  - **Driven live 2026-12-01, from both engines (the 4.12.31 drive, after the publication):** with
+    `llm.transcript.audit.single=true` the triage graph's `llm.chat` call and the streaming relay's `llm.stream` call
+    are rows of the audit store with `tools` null, the triage row carrying its graph id and node; every one closed
+    `done`. A single call's row names the model as the provider reports it, a loop's row the configured name
+    ([[live-drive-readings-20261201]]). Still next: a drive with the database stopped and stalled.
   → proposal: RFC-0015 (mercury-composable)
   → serves: vision-mercury-python
-  <!-- id: bp-llm-single-call-audit-python | created: 2026-11-24 | last_used: 2026-11-24 | uses: 1 | tier: working | origin: 2026-11-24-055310 -->
+  <!-- id: bp-llm-single-call-audit-python | created: 2026-11-24 | last_used: 2026-12-01 | uses: 2 | tier: working | origin: 2026-11-24-055310 -->

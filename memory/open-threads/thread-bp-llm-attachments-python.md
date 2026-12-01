@@ -33,4 +33,4 @@
     object-store download stays the later iteration (PR #84, MERGED 2026-11-25).
   → proposal: RFC-0016 (mercury-composable)
   → serves: vision-mercury-python
-  <!-- id: bp-llm-attachments-python | created: 2026-11-24 | last_used: 2026-11-25 | uses: 3 | tier: working | origin: 2026-11-24-055310 -->
+  <!-- id: bp-llm-attachments-python | created: 2026-11-24 | last_used: 2026-12-01 | uses: 4 | tier: working | origin: 2026-11-24-055310 -->
