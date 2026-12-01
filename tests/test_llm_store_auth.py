@@ -1,0 +1,445 @@
+"""The LLM helper's stores signing in with the cloud's workload identity - no network, no AWS account.
+
+A store's ``auth`` setting is ``password`` (the default, the password setting as before) or ``aws``:
+an IAM authentication token from the AWS credential chain at each new connection, which Amazon
+ElastiCache and Amazon RDS for PostgreSQL accept in place of a password. The tests pin the token's
+form against botocore's own presigner with fixed credentials and a fixed clock, the renewal of a
+cached token, how each store is built with it, and that every setting it needs is checked when the
+helper starts, by name.
+"""
+
+from __future__ import annotations
+
+import datetime
+import logging
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import botocore.auth
+import pytest
+from botocore.credentials import Credentials
+from botocore.hooks import HierarchicalEmitter
+from botocore.model import ServiceId
+from botocore.signers import RequestSigner
+from test_llm_helper import helper
+
+from mercury_composable import AppException
+
+_NOW = datetime.datetime(2026, 12, 1, 12, 0, 0)
+_REGION = "us-east-1"
+_CREDENTIALS = Credentials(
+    "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "session-token"
+)
+
+
+class _Session:
+    """A boto3 session with fixed credentials, or none."""
+
+    def __init__(self, credentials: Credentials | None = _CREDENTIALS) -> None:
+        self._credentials = credentials
+
+    def get_credentials(self) -> Credentials | None:
+        return self._credentials
+
+    def client(self, name: str, region_name: str) -> Any:
+        import boto3
+
+        return boto3.client(
+            name,
+            region_name=region_name,
+            aws_access_key_id=_CREDENTIALS.access_key,
+            aws_secret_access_key=_CREDENTIALS.secret_key,
+            aws_session_token=_CREDENTIALS.token,
+        )
+
+
+@pytest.fixture
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda *_args, **_kw: _NOW)
+
+
+def _settings(monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]) -> None:
+    monkeypatch.setattr(helper, "_store", None)
+    monkeypatch.setattr(helper, "_audit", None)
+    monkeypatch.setattr(helper, "_prop", lambda key, default=None: settings.get(key, default))
+
+
+# --- the tokens ------------------------------------------------------------------------------
+
+
+def test_an_elasticache_token_is_the_presigned_connect_request_botocore_makes(
+    fixed_clock: None,
+) -> None:
+    """AWS's documented form: GET http://<cache>/?Action=connect&User=<user>, presigned with SigV4
+    for elasticache, 900 seconds, without the scheme. Checked against botocore's RequestSigner,
+    the other way to make it, with the same credentials and clock."""
+    token = helper.elasticache_signer("transcripts", "llm-helper", _REGION, _Session())()
+
+    events = HierarchicalEmitter()  # held here: the signer keeps only a weak reference to it
+    signer = RequestSigner(
+        ServiceId("elasticache"), _REGION, "elasticache", "v4", _CREDENTIALS, events
+    )
+    presigned = signer.generate_presigned_url(
+        {
+            "method": "GET",
+            "url": "http://transcripts/?Action=connect&User=llm-helper",
+            "body": {},
+            "headers": {},
+            "context": {},
+        },
+        operation_name="connect",
+        expires_in=900,
+        region_name=_REGION,
+    )
+    assert token == str(presigned).removeprefix("http://")
+    assert not token.startswith("http")
+    query = parse_qs(urlsplit("http://" + token).query)
+    assert query["Action"] == ["connect"]
+    assert query["User"] == ["llm-helper"]
+    assert query["X-Amz-Expires"] == ["900"]
+    assert query["X-Amz-Credential"] == [f"AKIDEXAMPLE/20261201/{_REGION}/elasticache/aws4_request"]
+    assert query["X-Amz-Security-Token"] == ["session-token"]
+
+
+def test_an_rds_token_is_boto3s_auth_token_for_the_user_on_the_host(fixed_clock: None) -> None:
+    token = helper.rds_signer("db.internal", 5432, "llm_helper", _REGION, _Session())()
+    assert token.startswith("db.internal:5432/?")
+    query = parse_qs(urlsplit("http://" + token).query)
+    assert query["Action"] == ["connect"]
+    assert query["DBUser"] == ["llm_helper"]
+    assert query["X-Amz-Expires"] == ["900"]
+    assert query["X-Amz-Credential"] == [f"AKIDEXAMPLE/20261201/{_REGION}/rds-db/aws4_request"]
+
+
+@pytest.mark.parametrize(
+    "signer",
+    [
+        lambda session: helper.elasticache_signer("transcripts", "u", _REGION, session),
+        lambda session: helper.rds_signer("db.internal", 5432, "u", _REGION, session),
+    ],
+    ids=["elasticache", "rds"],
+)
+def test_a_token_without_aws_credentials_is_a_503_that_names_the_chain(signer: Any) -> None:
+    with pytest.raises(AppException) as raised:
+        signer(_Session(credentials=None))()
+    assert raised.value.status == 503
+    assert raised.value.message == helper.MISSING_AWS_CREDENTIAL
+
+
+def test_a_token_is_signed_once_and_renewed_a_minute_before_it_expires() -> None:
+    signed: list[float] = []
+    now = [1000.0]
+
+    def sign() -> str:
+        signed.append(now[0])
+        return f"token-{len(signed)}"
+
+    token = helper.StoreToken(sign, 900, clock=lambda: now[0])
+    assert token.get() == "token-1"
+    now[0] += 900 - 60 - 1  # 13 min 59 s later: still the same token
+    assert token.get() == "token-1"
+    now[0] += 1  # 14 minutes after signing: renewed
+    assert token.get() == "token-2"
+    assert signed == [1000.0, 1840.0]
+
+
+async def test_a_token_is_signed_off_the_event_loop() -> None:
+    import threading
+
+    threads: list[str] = []
+
+    def sign() -> str:
+        threads.append(threading.current_thread().name)
+        return "token"
+
+    assert await helper.StoreToken(sign, 900).get_async() == "token"
+    assert threads != [threading.main_thread().name]
+
+
+# --- the seam: a store knows a user and a token, never the cloud --------------------------------
+
+
+async def test_any_token_source_signs_in_both_stores_with_no_change_to_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A source registered beside aws is offered by the auth setting and used by both stores: the
+    stores see a user and a token, never which cloud made it."""
+    seen: list[Any] = []
+
+    def source(endpoint: Any) -> Any:
+        seen.append(endpoint)
+        return helper.StoreToken(lambda: f"{endpoint.kind}-token", 3600)
+
+    monkeypatch.setitem(helper.TOKEN_SOURCES, "test", source)
+    _settings(
+        monkeypatch,
+        {
+            "llm.transcript.store": "redis",
+            "llm.transcript.redis.host": "cache.internal",
+            "llm.transcript.redis.username": "llm-helper",
+            "llm.transcript.redis.ssl": "true",
+            "llm.transcript.redis.auth": "test",
+            "llm.transcript.audit": "postgres",
+            "llm.transcript.audit.postgres.host": "db.internal",
+            "llm.transcript.audit.postgres.username": "llm_helper",
+            "llm.transcript.audit.postgres.auth": "test",
+        },
+    )
+    provider = helper.get_store()._client.connection_pool.connection_kwargs["credential_provider"]
+    assert await provider.get_credentials_async() == ("llm-helper", "redis-token")
+    settings = await helper.get_audit_store()._pool._resolve_kwargs()
+    assert (settings["user"], settings["password"]) == ("llm_helper", "postgres-token")
+    assert [(e.kind, e.prefix, e.host, e.port, e.user) for e in seen] == [
+        ("redis", "llm.transcript.redis.", "cache.internal", 6379, "llm-helper"),
+        ("postgres", "llm.transcript.audit.postgres.", "db.internal", 5432, "llm_helper"),
+    ]
+
+
+def test_the_auth_setting_names_every_source_it_offers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(helper.TOKEN_SOURCES, "test", lambda _endpoint: None)
+    _settings(monkeypatch, {**_REDIS_AWS, "llm.transcript.redis.auth": "azure"})
+    with pytest.raises(AppException) as raised:
+        helper.get_store()
+    assert raised.value.message == ("llm.transcript.redis.auth must be one of: password, aws, test")
+
+
+# --- the transcript store on Redis -------------------------------------------------------------
+
+_REDIS_AWS = {
+    "llm.transcript.store": "redis",
+    "llm.transcript.redis.host": "transcripts.cache.internal",
+    "llm.transcript.redis.username": "llm-helper",
+    "llm.transcript.redis.ssl": "true",
+    "llm.transcript.redis.auth": "aws",
+    "llm.transcript.redis.aws.cache": "transcripts",
+    "llm.aws.region": _REGION,
+}
+
+
+def _fixed_signer(made: list[tuple[Any, ...]]) -> Any:
+    def signer(*args: Any) -> Any:
+        made.append(args[:-1])  # the session is the last argument
+        return lambda: "test-token"
+
+    return signer
+
+
+async def test_the_redis_store_signs_in_with_a_token_from_its_credential_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(helper, "elasticache_signer", _fixed_signer(made))
+    _settings(monkeypatch, _REDIS_AWS)
+    store = helper.get_store()
+    kwargs = store._client.connection_pool.connection_kwargs
+    assert "password" not in kwargs or kwargs["password"] is None
+    provider = kwargs["credential_provider"]
+    assert provider.get_credentials() == ("llm-helper", "test-token")
+    assert await provider.get_credentials_async() == ("llm-helper", "test-token")
+    assert made == [("transcripts", "llm-helper", _REGION)]
+    assert store._client.connection_pool.connection_class.__name__ == "SSLConnection"
+
+
+def test_the_redis_store_signs_in_with_its_password_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = {
+        "llm.transcript.store": "redis",
+        "llm.transcript.redis.username": "llm-helper",
+        "llm.transcript.redis.password": "test-only-password",
+    }
+    _settings(monkeypatch, settings)
+    kwargs = helper.get_store()._client.connection_pool.connection_kwargs
+    assert (kwargs["username"], kwargs["password"]) == ("llm-helper", "test-only-password")
+    assert kwargs.get("credential_provider") is None
+
+
+_REDIS_REFUSALS = [
+    (
+        {"llm.transcript.redis.auth": "azure"},
+        500,
+        "llm.transcript.redis.auth must be one of: password, aws",
+    ),
+    (
+        {"llm.transcript.redis.username": ""},
+        500,
+        (
+            "llm.transcript.redis.auth aws needs llm.transcript.redis.username - the user the token "
+            "signs in"
+        ),
+    ),
+    (
+        {"llm.transcript.redis.password": "test-only-password"},
+        500,
+        "llm.transcript.redis.auth aws signs in with a token - remove llm.transcript.redis.password",
+    ),
+    (
+        {"llm.transcript.redis.ssl": "false"},
+        500,
+        (
+            "llm.transcript.redis.auth aws needs llm.transcript.redis.ssl true - the token must travel "
+            "over TLS"
+        ),
+    ),
+    (
+        {"llm.transcript.redis.aws.cache": ""},
+        500,
+        (
+            "llm.transcript.redis.auth aws needs llm.transcript.redis.aws.cache - the replication "
+            "group the token names"
+        ),
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("change", "status", "message"),
+    _REDIS_REFUSALS,
+    ids=["unknown-auth", "no-user", "password-too", "no-tls", "no-cache"],
+)
+def test_the_redis_store_refuses_a_sign_in_setting_by_name(
+    change: dict[str, str], status: int, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settings(monkeypatch, {**_REDIS_AWS, **change})
+    with pytest.raises(AppException) as raised:
+        helper.get_store()
+    assert (raised.value.status, raised.value.message) == (status, message)
+
+
+def test_signing_in_with_aws_without_a_region_is_a_503_that_names_the_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+    settings = {key: value for key, value in _REDIS_AWS.items() if key != "llm.aws.region"}
+    _settings(monkeypatch, settings)
+    with pytest.raises(AppException) as raised:
+        helper.get_store()
+    assert (raised.value.status, raised.value.message) == (503, helper.MISSING_AWS_REGION)
+
+
+def test_signing_in_with_aws_without_boto3_is_a_503_that_names_the_extra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = helper.importlib.util.find_spec
+    monkeypatch.setattr(
+        helper.importlib.util, "find_spec", lambda name: None if name == "boto3" else real(name)
+    )
+    _settings(monkeypatch, _REDIS_AWS)
+    with pytest.raises(AppException) as raised:
+        helper.get_store()
+    assert raised.value.status == 503
+    assert "mercury-composable[aws]" in raised.value.message
+
+
+async def test_a_wrong_sign_in_setting_stops_the_start_by_name(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _settings(monkeypatch, {**_REDIS_AWS, "llm.transcript.redis.ssl": "false"})
+    monkeypatch.setattr(helper, "_check_settings", lambda: None)
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(SystemExit):
+        await helper.settings_boot()
+    errors = [record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR]
+    assert errors == [
+        (
+            "llm.helper cannot start - llm.transcript.redis.auth aws needs llm.transcript.redis.ssl "
+            "true - the token must travel over TLS"
+        )
+    ]
+
+
+# --- the audit store on PostgreSQL ---------------------------------------------------------------
+
+_POSTGRES_AWS = {
+    "llm.transcript.audit": "postgres",
+    "llm.transcript.audit.postgres.host": "audit.db.internal",
+    "llm.transcript.audit.postgres.port": "5432",
+    "llm.transcript.audit.postgres.database": "mercury",
+    "llm.transcript.audit.postgres.username": "llm_helper",
+    "llm.transcript.audit.postgres.auth": "aws",
+    "llm.aws.region": _REGION,
+}
+
+
+async def test_the_audit_store_gives_every_new_connection_a_fresh_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(helper, "rds_signer", _fixed_signer(made))
+    _settings(monkeypatch, _POSTGRES_AWS)
+    pool = helper.get_audit_store()._pool
+    assert callable(pool.kwargs)  # psycopg_pool calls it for each connection it opens
+    settings = await pool._resolve_kwargs()
+    assert settings["password"] == "test-token"
+    assert (settings["host"], settings["port"], settings["user"]) == (
+        "audit.db.internal",
+        5432,
+        "llm_helper",
+    )
+    assert settings["sslmode"] == "require"
+    assert made == [("audit.db.internal", 5432, "llm_helper", _REGION)]
+
+
+def test_the_audit_store_signs_in_with_its_password_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = {
+        key: value
+        for key, value in _POSTGRES_AWS.items()
+        if key != "llm.transcript.audit.postgres.auth"
+    }
+    _settings(monkeypatch, {**settings, "llm.transcript.audit.postgres.password": "test-only"})
+    kwargs = helper.get_audit_store()._pool.kwargs
+    assert isinstance(kwargs, dict)
+    assert kwargs["password"] == "test-only"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            {"llm.transcript.audit.postgres.ssl": "false"},
+            (
+                "llm.transcript.audit.postgres.auth aws needs llm.transcript.audit.postgres.ssl true - "
+                "the token must travel over TLS"
+            ),
+        ),
+        (
+            {"llm.transcript.audit.postgres.password": "test-only"},
+            (
+                "llm.transcript.audit.postgres.auth aws signs in with a token - remove "
+                "llm.transcript.audit.postgres.password"
+            ),
+        ),
+        (
+            {"llm.transcript.audit.postgres.username": ""},
+            (
+                "llm.transcript.audit.postgres.auth aws needs llm.transcript.audit.postgres.username - "
+                "the user the token signs in"
+            ),
+        ),
+    ],
+    ids=["no-tls", "password-too", "no-user"],
+)
+def test_the_audit_store_refuses_a_sign_in_setting_by_name(
+    change: dict[str, str], message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _settings(monkeypatch, {**_POSTGRES_AWS, **change})
+    with pytest.raises(AppException) as raised:
+        helper.get_audit_store()
+    assert (raised.value.status, raised.value.message) == (500, message)
+
+
+def test_the_helper_logs_no_token(caplog: pytest.LogCaptureFixture, fixed_clock: None) -> None:
+    """The helper's own log never carries a token. botocore logs the signature it computes at
+    DEBUG (``botocore.auth``), as it does for every request it signs; that logger is the
+    installation's to keep above DEBUG."""
+    caplog.set_level(logging.DEBUG)
+    token = helper.StoreToken(
+        helper.elasticache_signer("transcripts", "llm-helper", _REGION, _Session()), 900
+    ).get()
+    signature = parse_qs(urlsplit("http://" + token).query)["X-Amz-Signature"][0]
+    own = [record for record in caplog.records if not record.name.startswith("botocore")]
+    assert all(signature not in record.getMessage() for record in own)
