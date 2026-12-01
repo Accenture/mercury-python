@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+1. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
+   `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
+   connection then signs in as the store's user with a short-lived token made from the identity the deployment
+   already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
+   minute before it expires; a source is a function in `TOKEN_SOURCES`, so another cloud's joins without a change to
+   them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
+   which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
+   names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
+   what the source needs stops the start by name. `tests/test_llm_store_auth.py` pins the ElastiCache token against
+   botocore's own presigner with fixed credentials and a fixed clock.
+
 ## Version 4.12.31, 11/30/2026
 
 The pack's half of the agent work the engines release as 4.12.31, in lockstep with the Node.js pack, and the pack as an
