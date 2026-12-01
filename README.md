@@ -361,4 +361,4 @@ PyCharm: use interpreter type **uv** pointing at the project `.venv`, and set
 
 ## License
 
-Apache 2.0 — see [LICENSE.txt](LICENSE.txt).
+Apache 2.0 — see [LICENSE](LICENSE).
