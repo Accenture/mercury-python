@@ -75,6 +75,26 @@ def build(registry: FunctionRegistry, side: list[EventEnvelope]) -> None:
     async def silent(_headers: dict[str, str], _event: EventEnvelope) -> None:
         await asyncio.sleep(0)
 
+    def labelled(to: str | None, note: bool) -> EventEnvelope:
+        # an envelope that carries annotations of its own; the execution annotates, or does not
+        if note:
+            annotate_trace("destination", "unit-test")
+        reply = EventEnvelope(to=to, body="labelled")
+        reply.annotations = {"destination": "from-the-envelope", "mine": "x"}
+        return reply
+
+    async def returning_noted(_headers: dict[str, str], _body: Body) -> EventEnvelope:
+        return labelled(None, True)
+
+    async def returning_bare(_headers: dict[str, str], _body: Body) -> EventEnvelope:
+        return labelled(None, False)
+
+    async def sending_noted(_headers: dict[str, str], event: EventEnvelope) -> None:
+        registry.send_event(labelled(event.reply_to, True))
+
+    async def sending_bare(_headers: dict[str, str], event: EventEnvelope) -> None:
+        registry.send_event(labelled(event.reply_to, False))
+
     async def aside(_headers: dict[str, str], event: EventEnvelope) -> None:
         side.append(event)
 
@@ -88,6 +108,10 @@ def build(registry: FunctionRegistry, side: list[EventEnvelope]) -> None:
     registry.register("unit.busy", busy, interceptor=True)
     registry.register("unit.silent", silent, interceptor=True)
     registry.register("unit.side", aside, interceptor=True)
+    registry.register("unit.returning.noted", returning_noted)
+    registry.register("unit.returning.bare", returning_bare)
+    registry.register("unit.sending.noted", sending_noted, interceptor=True)
+    registry.register("unit.sending.bare", sending_bare, interceptor=True)
     registry.register("unit.callback", callback)
 
 
@@ -197,6 +221,38 @@ async def test_only_the_answer_takes_the_execution(
         assert event.exec_time is None
         assert event.span_id is None
         assert event.annotations == {}
+
+
+@pytest.mark.parametrize("route", ["unit.returning.noted", "unit.sending.noted"])
+async def test_an_answer_holds_the_annotations_of_its_execution_and_no_others(
+        host: Host, caplog: pytest.LogCaptureFixture, route: str) -> None:
+    # the Java engine's rule: a returned envelope transports its body, its headers and its
+    # status, and the answer's annotations are those the execution wrote with annotate_trace
+    reply = await request(host, route, caplog)
+    assert reply.body == "labelled"
+    assert reply.annotations == NOTE
+    assert one(caplog, route)["annotations"] == NOTE
+
+
+@pytest.mark.parametrize("route", ["unit.returning.bare", "unit.sending.bare"])
+async def test_an_execution_that_annotates_nothing_answers_with_no_annotations(
+        host: Host, caplog: pytest.LogCaptureFixture, route: str) -> None:
+    reply = await request(host, route, caplog)
+    assert reply.body == "labelled"
+    assert reply.annotations == {}
+    assert "annotations" not in one(caplog, route)
+
+
+@pytest.mark.parametrize("route", ["unit.returning.noted", "unit.sending.noted"])
+async def test_an_execution_without_a_trace_answers_with_its_annotations_too(
+        host: Host, caplog: pytest.LogCaptureFixture, route: str) -> None:
+    # the Java engine's worker attaches them whether or not the request carries a trace: a
+    # function there always has a trace context, and without a trace its id is empty
+    with caplog.at_level("INFO", logger="distributed.tracing"):
+        reply = await PostOffice(registry=host.registry).request(route, {}, timeout_ms=5000)
+    assert reply.trace_id is None
+    assert reply.annotations == NOTE
+    assert datasets(caplog, route) == []
 
 
 async def test_a_function_answered_through_a_reply_route_runs_under_the_trace(

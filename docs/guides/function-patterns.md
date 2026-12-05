@@ -114,6 +114,11 @@ info = get_trace()            # trace_id, trace_path, cid, my_correlation_id,
 annotate_trace("model", "v3") # rides back on the reply envelope AND the trace record
 ```
 
+An answer carries the annotations of its execution and no others, as in the Java
+engine: write them with `annotate_trace()`. An envelope that a function returns, or
+that an interceptor sends as its answer, transports its body, its headers and its
+status; annotations set on that envelope are replaced by the execution's.
+
 Outbound calls carry the current span (the receiver's parent), the business
 correlation-id (`my_cid` tag), and a W3C `traceparent` header when the trace id
 is W3C-shaped. Non-RPC executions emit the engines' distributed-trace dataset

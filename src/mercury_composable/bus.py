@@ -103,8 +103,8 @@ def stamp_answer(event: EventEnvelope) -> None:
         event.set_trace(info.trace_id, info.trace_path or execution.reply_to)
     if info.span_id:
         event.set_span_id(info.span_id)
-    if info.annotations:
-        event.annotations.update(info.annotations)
+    # the answer's annotations are the execution's, as a worker's reply holds them
+    event.annotations = dict(info.annotations)
     if event.exec_time is None:
         event.exec_time = round((time.perf_counter() - execution.started) * 1000, 3)
 
@@ -399,8 +399,10 @@ class EventBus:
             # the responder's span rides the reply, so the caller's round-trip record chains
             # onto it - the engines' WorkerHandler contract
             reply.span_id = info.span_id
-        if info.annotations:
-            reply.annotations.update(info.annotations)
+        # the answer's annotations are those the execution wrote with annotate_trace: a returned
+        # envelope transports its body, its headers and its status (the Java engine's
+        # WorkerHandler, which sets the response's annotations from the trace)
+        reply.annotations = dict(info.annotations)
         self._forward(_emit_trace(delivery, info, start_iso, exec_time,
                                   reply.get_status(), not reply.has_error(),
                                   str(reply.body) if reply.has_error() else None))
