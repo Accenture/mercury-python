@@ -1636,8 +1636,12 @@ are dropped. Plain-<code>def</code> handlers can stream too — the writer bridg
 executor thread back to the host loop.</p>
 <p>An interceptor's return value is never auto-replied. To answer single-shot from an
 interceptor (a relay that sometimes buffers, for example), send a plain envelope to
-<code>event.reply_to</code> yourself. An uncaught exception becomes the standard error envelope
-to the caller — single-shot before the stream starts, in-band after.</p>
+<code>event.reply_to</code> yourself through <code>registry.send_event()</code>. That answer takes the
+execution's span, its trace annotations and its execution time when it is sent, as a
+returned answer does, so the caller's trace record of the call is complete; an answer
+you pass on from another function keeps that function's execution time. An uncaught
+exception becomes the standard error envelope to the caller — single-shot before the
+stream starts, in-band after.</p>
 <h2 id="how-it-crosses-the-wire">How it crosses the wire<a class="headerlink" href="#how-it-crosses-the-wire" title="Permanent link">&para;</a></h2>
 <p>When a calling engine (or <code>curl</code>) invokes your streaming function through
 <code>POST /api/event</code> with <code>Accept: text/event-stream</code>, the host answers the same call
