@@ -63,6 +63,13 @@ follows the engines' rules, so a span lineage stays continuous from an engine in
   `InboxBase`): the `PostOffice` records a local call with the responder's span, which rides
   the reply, the caller's span as parent, the responder's `exec_time` and the `round_trip`
   it measured;
+- a function that answers for itself, an interceptor that sends its answer to the request's
+  reply address, is recorded by the same rules. The answer takes the execution's span, its
+  annotations and the time since the execution started when it is sent, so the caller's
+  record of a request-response call holds them; it takes the sender and the trace too, so a
+  function that receives the answer through a reply route runs under the trace, as the child
+  of that execution. An answer passed on from another function keeps that function's
+  `exec_time` and sender, and a stream's segments are the stream writer's;
 - a traced call arriving at `/api/event` leaves what a Java or Rust callee leaves for it:
   `http.request` (`POST /api/event`, the edge's round trip, parented onto the caller's span —
   the envelope's span, else the `traceparent` header's; the backend's SERVER span),
