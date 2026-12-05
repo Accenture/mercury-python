@@ -28,6 +28,15 @@
    Node.js pack and the engines write `annotations`, and the OpenTelemetry forwarder reads that key, so the
    annotations of such a call were on the log line under another name and on no exported span. **Upgrade note:**
    read - a log query that reads `notes` of a `distributed.tracing` record reads `annotations`.
+3. **An answer carries the annotations of its execution, and no others.** The worker merged the execution's
+   annotations into those of an envelope that a function returned, so a key that the envelope carried and the
+   execution did not write stayed on the answer. The Node.js pack merged them the other way round: a key that both
+   wrote ended with the execution's value here and with the envelope's value there. The Java engine's worker does
+   neither. A returned envelope transports its body, its headers and its status, and the answer's annotations are
+   those the execution wrote; the Rust engine does the same. Both packs now follow that rule, with or without a
+   trace, for a returned answer and for the answer an interceptor sends. **Upgrade note:** read - a function that
+   returned an envelope carrying annotations, such as the reply of a call it passed on, answers without them; an
+   annotation is written with `annotate_trace()`.
 
 ## Version 4.12.31, 11/30/2026
 
