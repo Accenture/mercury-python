@@ -1713,6 +1713,10 @@ function (agent, MCP tool) → engine</em> stays one connected trace tree:</p>
 <a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>                              <span class="c1"># span_id, parent_span_id - or None</span>
 <a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">annotate_trace</span><span class="p">(</span><span class="s2">"model"</span><span class="p">,</span> <span class="s2">"v3"</span><span class="p">)</span> <span class="c1"># rides back on the reply envelope AND the trace record</span>
 </code></pre></div>
+<p>An answer carries the annotations of its execution and no others, as in the Java
+engine: write them with <code>annotate_trace()</code>. An envelope that a function returns, or
+that an interceptor sends as its answer, transports its body, its headers and its
+status; annotations set on that envelope are replaced by the execution's.</p>
 <p>Outbound calls carry the current span (the receiver's parent), the business
 correlation-id (<code>my_cid</code> tag), and a W3C <code>traceparent</code> header when the trace id
 is W3C-shaped. Non-RPC executions emit the engines' distributed-trace dataset
