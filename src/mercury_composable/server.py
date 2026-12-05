@@ -72,7 +72,7 @@ from .rest_automation import (
     unrendered,
 )
 from .static_content import StaticContent, resolve_folder
-from .trace import MY_CID_TAG, MY_CORRELATION_ID
+from .trace import MY_CID_TAG, MY_CORRELATION_ID, RPC_TAG
 
 OCTET_STREAM = "application/octet-stream"
 X_TTL = "x-ttl"
@@ -362,6 +362,11 @@ class EventApiServer:
         bus = self.registry.bus
         sink_route, queue = bus.open_sink()
         capable = TEXT_EVENT_STREAM in (request.headers.get("accept") or "")
+        # the execution of a request-response call writes no record of its own (the rpc tag),
+        # so the host writes the function's round trip, as it does for a function that returns
+        # its answer; any other call leaves the record its execution writes
+        rpc = edge if event.tags.get(RPC_TAG) else None
+        dispatched, started = iso_utc(), time.perf_counter()
         try:
             bus.publish_envelope(service, _handler_event(service, event, headers, sink_route))
             try:
@@ -369,6 +374,9 @@ class EventApiServer:
             except TimeoutError:
                 log.warning("Event %s timeout for %d ms (trace_id=%s)",
                             event.to, ttl, event.trace_id)
+                if rpc:
+                    timeout = EventEnvelope().set_status(408).set_body(f"Timeout for {ttl} ms")
+                    rpc.record_function(event.sender, timeout, dispatched, started)
                 if edge:
                     edge.record_edge(408, f"Timeout for {ttl} ms")
                 return _transport_error(408, f"Timeout for {ttl} ms")
@@ -379,6 +387,9 @@ class EventApiServer:
                 log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
                          event.to, first.get_status(), first.exec_time, event.trace_id)
                 response, status, error = _relay(event.to, first)
+                if rpc:
+                    # the function answered - its own record stands whatever becomes of the reply
+                    rpc.record_function(event.sender, first, dispatched, started)
                 if edge:
                     edge.record_edge(status, error)
                 return response

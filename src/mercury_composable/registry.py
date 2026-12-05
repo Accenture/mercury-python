@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .bus import EventBus
+from .bus import EventBus, stamp_answer
 from .envelope import Body, EventEnvelope
 
 # the function contract: (headers, body) in, reply body (or EventEnvelope) out -
@@ -126,6 +126,8 @@ class FunctionRegistry:
         route = event.to
         if not route:
             return False
+        # the answer of a function that answers for itself carries its execution
+        stamp_answer(event)
         if self.bus.offer_sink(route, event):
             return True
         service = self._services.get(route)
