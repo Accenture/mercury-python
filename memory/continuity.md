@@ -197,7 +197,20 @@
   record, never whether one exists - every traced execution leaves exactly one; before changing a host or client path, ask
   which side records it in the Java engine and mirror that side; a lineage check parses every record of the trace from every
   process and verifies each parent is a span some record owns.
-  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-11-25 | uses: 3 | tier: archive-candidate | origin: 2026-11-14-115310 -->
+  **Extended 2026-12-05 (the twin of the engines' fix for their HTTP client, mercury-composable #715 and #716):**
+  a function that answers for itself is recorded by the same rule. `stamp_answer` in `bus.py`, called by
+  `registry.send_event`, gives an interceptor's answer - an unmarked envelope sent from inside the execution to the
+  request's reply address - the execution's span, annotations and elapsed time, and the sender and the trace where it
+  has none; the host writes the function's round trip for an interceptor called with the `rpc` tag; a caller's record
+  holds its annotations under `annotations` (`notes` in 4.12.30 and 4.12.31). A new reply path goes through
+  `send_event`, never around it. #98, merge `df90f71`, MERGED 2026-12-05; the Node twin is mercury-nodejs #158.
+  **An answer carries the annotations of its execution and no others (the maintainer, 2026-12-05: the packs follow
+  the Java reference implementation):** the worker and `stamp_answer` set an answer's annotations from the
+  execution, as the Java engine's `WorkerHandler` does; this pack had merged them, and the Node pack the other way
+  round. A returned envelope transports its body, its headers and its status. An execution without a trace
+  answers with its annotations too, as the Java worker attaches them; a test pins it. #99, merge `c79d0a5`,
+  MERGED 2026-12-05; the Node twin is mercury-nodejs #159.
+  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-12-05 | uses: 5 | tier: active | origin: 2026-11-14-115310 -->
 
 - **The transcript audit store: every model turn recorded by a composable function behind a local event, off the
   turn's path, into PostgreSQL beside the working store (RFC-0012 in mercury-composable, Eric's rulings of 2026-11-17;
@@ -510,7 +523,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: active | origin: 2026-11-30-083700 -->
 
 - **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
   2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
@@ -533,7 +546,7 @@
   *Write YAML 1.2.2, and none of the additional syntax of YAML 1.1* in the configuration reference is the page
   to point to. "The Java engine does it" binds this pack where a guide or a shipped file states the behaviour,
   never where it is the leniency of the engine's library.
-  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: working | origin: 2026-11-30-083700 -->
+  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: active | origin: 2026-11-30-083700 -->
 
 ## Open Threads
 
