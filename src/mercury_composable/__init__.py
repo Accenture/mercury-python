@@ -16,7 +16,7 @@ from .config import AppConfig, app_config, load_config
 from .envelope import Body, EventEnvelope, iso_utc
 from .event_stream import EventStreamWriter
 from .exceptions import AppException, CompactFormatError
-from .log import get_logger
+from .log import get_logger, mask_url
 from .registry import FunctionRegistry, Handler, default_registry, preload
 from .server import EventApiServer, Platform, platform
 from .trace import TraceInfo, annotate_trace, get_trace, trace_context, update_context
@@ -45,6 +45,7 @@ __all__ = [
     "get_trace",
     "iso_utc",
     "load_config",
+    "mask_url",
     "platform",
     "preload",
     "trace_context",

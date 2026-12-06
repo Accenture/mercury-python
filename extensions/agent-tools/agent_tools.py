@@ -100,6 +100,7 @@ from mercury_composable import (
     default_registry,
     get_logger,
     iso_utc,
+    mask_url,
     platform,
     preload,
 )
@@ -2949,7 +2950,8 @@ def load_graph_sandbox() -> GraphSandbox | None:
     scheme = urlsplit(str(uri)).scheme.lower()
     if not scheme.startswith(("bolt", "neo4j")):
         raise ToolsError(
-            f"{GRAPH_URI} must be a Bolt URI (bolt://, bolt+s://, neo4j://, neo4j+s://), not {uri}"
+            f"{GRAPH_URI} must be a Bolt URI (bolt://, bolt+s://, neo4j://, neo4j+s://), "
+            f"not {mask_url(str(uri))}"
         )
     username = _setting(GRAPH_USERNAME)
     password = _setting(GRAPH_PASSWORD)

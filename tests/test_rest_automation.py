@@ -770,7 +770,8 @@ async def test_edge_starts_trace_and_adopts_the_traceparent_parent(rest_url: str
     status, _, _ = await http(f"{rest_url}/api/traced?flag=on", headers={"traceparent": f"00-{upstream_trace}-{upstream_span}-01",
                                "X-Correlation-Id": "biz-9"})
     assert status == 200
-    assert probe.trace == (upstream_trace, "GET /api/traced?flag=on", "biz-9")
+    # the trace path is the method and the path: the query string is left out (RFC-0019)
+    assert probe.trace == (upstream_trace, "GET /api/traced", "biz-9")
 
     def seen() -> bool:
         services = {d["trace"]["service"] for d in probe.datasets}
@@ -780,14 +781,29 @@ async def test_edge_starts_trace_and_adopts_the_traceparent_parent(rest_url: str
     function = next(d["trace"] for d in probe.datasets if d["trace"]["service"] == "trace.probe")
     assert edge["id"] == upstream_trace
     assert edge["parent_span_id"] == upstream_span
-    assert edge["path"] == "GET /api/traced?flag=on"
+    assert edge["path"] == "GET /api/traced"
     assert edge["status"] == 200
     assert edge["success"]
     assert "from" not in edge
     assert function["parent_span_id"] == edge["span_id"]
     assert function["from"] == "http.request"
-    assert function["path"] == "GET /api/traced?flag=on"
+    assert function["path"] == "GET /api/traced"
     assert "round_trip" in function
+
+
+async def test_the_trace_path_leaves_a_fragment_out(rest_url: str, probe: Probe):
+    """A browser sends no fragment; where a client does, the trace path ends before it."""
+    host, _, port = rest_url.removeprefix("http://").partition(":")
+    reader, writer = await asyncio.open_connection(host, int(port))
+    writer.write(b"GET /api/traced?flag=on#top HTTP/1.1\r\nHost: localhost\r\n"
+                 b"traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\r\n"
+                 b"Connection: close\r\n\r\n")
+    await writer.drain()
+    answer = await reader.read()
+    writer.close()
+    assert answer.startswith(b"HTTP/1.1 200 ")
+    assert probe.trace is not None
+    assert probe.trace[1] == "GET /api/traced"
 
 
 async def test_content_negotiation(rest_url: str):

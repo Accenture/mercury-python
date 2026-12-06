@@ -110,7 +110,7 @@ them stops the start by name instead of being read as off or as a default:
 | `application.name` | application identity in logs, `/info` and `/health` | `application` |
 | `rest.server.port` | Event API + actuator port: a whole number up to 65535, `0` for one the system picks | `8085` |
 | `log.format` | `text`, `json` (pretty-printed) or `compact` (single-line JSONL) | `text` |
-| `log.level` | log level; the `LOG_LEVEL` environment variable wins | `INFO` |
+| `log.level` | log level; the `LOG_LEVEL` environment variable wins. A trace record is written whatever the level says, and `DEBUG` is a development setting ([what the log holds](config-logging-actuators.md#log-content)) | `INFO` |
 | `app.log.context` | the application log context: a `context` block on every structured log line inside a traced request ([guide](function-patterns.md#trace-context-and-span-lineage)); a switch — `false` opts out, any value but `true` or `false` stops the start | `true` |
 | `info.app.version` | version reported by `/info` | package version |
 | `info.app.description` | description reported by `/info` | `application.name` |
@@ -127,7 +127,7 @@ them stops the start by name instead of being read as off or as a default:
 | `event.stream.keep.alive` | the keep-alive comment interval of a Server-Sent Events reply (`/api/event` and streaming entries): a duration up to 2147483647 ms (about 24.8 days, the longest a timer of the Node.js pack holds); `0` disables | `30s` |
 | `static.html.folder` | the folder of static web content the host serves for the paths nothing else claims — relative to the application file's folder ([guide](config-logging-actuators.md#static-content-the-engines-public-folder)) | `resources/public` |
 | `otel.forwarding` | the OpenTelemetry forwarder's master switch ([guide](config-logging-actuators.md#distributed-tracing-the-opentelemetry-forwarder-opt-in)); a switch — any value but `true` or `false` stops the start | `false` |
-| `otel.exporter.otlp.endpoint` | the OTLP/HTTP traces URL including the signal path | `http://localhost:4318/v1/traces` |
+| `otel.exporter.otlp.endpoint` | the OTLP/HTTP traces URL including the signal path; a URL that holds a user id and a password stops the start | `http://localhost:4318/v1/traces` |
 | `otel.exporter.otlp.headers` | request headers, `k=v` or `k: v`, comma-separated (re-read per export) | (none) |
 | `otel.exporter.otlp.timeout` | per-export timeout in milliseconds | `10000` |
 | `otel.exporter.otlp.connect.timeout` | connect timeout in milliseconds | the client default |

@@ -38,13 +38,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 from aiohttp import web
+from aiohttp.abc import AbstractAccessLogger
 
 from . import log_context, otel
 from .actuator import Actuator, app_origin
@@ -62,7 +65,7 @@ from .event_stream import (
     stream_signal,
 )
 from .exceptions import AppException
-from .log import get_logger
+from .log import get_logger, mask_url
 from .registry import FunctionRegistry, ServiceDef, default_registry
 from .rest_automation import (
     MAX_BODY_BYTES,
@@ -619,13 +622,36 @@ class Platform:
             log.info("Loaded %s %s, instances=%d", visibility, route, service.instances)
         log.info("Configuration: %s", config.source)
         log.info("%s - Event API service started on port %d", app_name, actual_port)
-        web.run_app(app, host=host, port=actual_port, print=None, handle_signals=True)
+        web.run_app(app, host=host, port=actual_port, print=None, handle_signals=True,
+                    access_log_class=AccessLogger)
 
 
 def _lifecycle(callback: Callable[[], Awaitable[None]]) -> Callable[[web.Application], Awaitable[None]]:
     async def run(_app: web.Application) -> None:
         await callback()
     return run
+
+
+class AccessLogger(AbstractAccessLogger):
+    """The host's access line: the HTTP library's default line, with its URLs written by the rule
+    for a URL in a line (:func:`mercury_composable.mask_url`) - the request target without its
+    query string, and the ``Referer`` header without a user id, a password or a query string.
+    The line stays on the ``aiohttp.access`` logger, at INFO."""
+
+    @property
+    def enabled(self) -> bool:
+        return self.logger.isEnabledFor(logging.INFO)
+
+    def log(self, request: web.BaseRequest, response: web.StreamResponse, time: float) -> None:
+        if not self.enabled:
+            return
+        started = datetime.now().astimezone() - timedelta(seconds=time)
+        version = request.version
+        self.logger.info(
+            '%s %s "%s %s HTTP/%d.%d" %d %d "%s" "%s"', request.remote or "-",
+            started.strftime("[%d/%b/%Y:%H:%M:%S %z]"), request.method, mask_url(request.path_qs),
+            version.major, version.minor, response.status, response.body_length,
+            mask_url(request.headers.get("Referer", "-")), request.headers.get("User-Agent", "-"))
 
 
 platform = Platform()

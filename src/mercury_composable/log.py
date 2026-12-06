@@ -21,6 +21,11 @@ Example::
   traced request, the JSON presentations add the application log ``context``
   block (the engines' app-log-context feature - see
   :mod:`mercury_composable.log_context`).
+- A traced function's record is written whatever the level says: the
+  ``distributed.tracing`` logger has the level INFO of its own. The record
+  passes through the logger and its handler, as every line does.
+- :func:`mask_url` is the rule for a URL in a line or a trace annotation: no
+  user id, no password, no query string, no fragment.
 """
 
 from __future__ import annotations
@@ -30,10 +35,67 @@ import logging
 import os
 import sys
 import time
+from typing import overload
 
 from .config import app_config
 
+# the logger of the distributed-trace records - the name the engines use
+TRACE_RECORD_LOGGER = "distributed.tracing"
+
 _configured = False
+_SCHEME_END = "://"
+_MASKED = "***"
+
+
+def _user_information(text: str) -> tuple[int, int]:
+    """Where the user information of a URL lies: the start of its authority and the last ``@``
+    inside it, or ``(-1, -1)`` when the text has none. The authority is what follows the first
+    ``://``, up to the first ``/``, ``?`` or ``#``, or the end of the text."""
+    scheme = text.find(_SCHEME_END)
+    if scheme == -1:
+        return -1, -1
+    authority = scheme + len(_SCHEME_END)
+    end = len(text)
+    for mark in "/?#":
+        found = text.find(mark, authority, end)
+        if found != -1:
+            end = found
+    at = text.rfind("@", authority, end)
+    return (-1, -1) if at == -1 else (authority, at)
+
+
+def holds_user_information(url: str) -> bool:
+    """True when the authority of a URL holds a user id or a password."""
+    return _user_information(url)[1] != -1
+
+
+@overload
+def mask_url(url: str) -> str: ...
+@overload
+def mask_url(url: None) -> None: ...
+
+
+def mask_url(url: str | None) -> str | None:
+    """Prepare a URL for a log line or a trace annotation: a user id and a password are written
+    as ``***``, and the query string and the fragment are left out.
+
+    The rule works on the text and not through a URL parser, so a ``redis://``, ``mongodb://`` or
+    ``jdbc:`` URL is read as an ``https://`` one is. When the text holds ``://``, its authority is
+    what follows the first ``://``, up to the first ``/``, ``?`` or ``#``, or the end of the text;
+    when the authority holds an ``@``, the part of the authority before its last ``@`` becomes
+    ``***``. Then the text is cut at its first ``?`` or ``#``. No text is returned as it is.
+
+    A best effort, with declared limits: a path is written as it is, and a password that holds an
+    unencoded ``/``, ``?`` or ``#`` ends the authority early, for this rule as for the client that
+    is given the URL. The request itself is never changed: the rule is for what is written.
+    The same rule and the same vector file in the Java and Rust engines and the Node.js pack.
+    """
+    if not url:
+        return url
+    cuts = [at for at in (url.find("?"), url.find("#")) if at != -1]
+    text = url[:min(cuts)] if cuts else url
+    authority, at = _user_information(text)
+    return text if at == -1 else text[:authority] + _MASKED + text[at:]
 
 
 def _message_of(record: logging.LogRecord) -> str | dict:
@@ -107,6 +169,9 @@ def _setup() -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(getattr(logging, level_name.upper(), logging.INFO))
+    # a logger's own level decides before the root's: the trace record is written whatever
+    # the configured level says, and it still passes through this handler and its filters
+    logging.getLogger(TRACE_RECORD_LOGGER).setLevel(logging.INFO)
     _configured = True
 
 

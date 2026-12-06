@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logging
 import os
 import sys
 import time
@@ -1101,6 +1102,22 @@ async def test_the_engine_s_outcome_is_passed_through_and_a_silent_engine_is_a_5
             outcome = await response.json()
     assert outcome["type"] == "error"
     assert outcome["message"].startswith("the graph did not answer - ")
+
+
+async def test_the_line_for_a_silent_engine_writes_its_entry_by_the_url_rule(
+    configure: Callable[[dict[str, Any]], Any], host: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A URL in a line is written without a user id, a password or a query string (RFC-0019)."""
+    entry = "http://sample-user:sample-word@127.0.0.1:9/api/graph/order-assistant?key=sample-key"
+    configure({**BASE, ask.GRAPHS: f"order-assistant={entry}", ask.ENGINE_TIMEOUT: "2s"})
+    async with aiohttp.ClientSession() as http:
+        body = {"ticket": _ticket(), "decisions": [{"id": "toolu_01A", "approved": True}]}
+        with caplog.at_level(logging.WARNING):
+            async with http.post(f"{host}/ask/reply", json=body) as response:
+                assert response.status == 502
+    assert "The graph at http://***@127.0.0.1:9/api/graph/order-assistant did not answer - " in caplog.text
+    assert "sample-word" not in caplog.text
+    assert "sample-key" not in caplog.text
 
 
 async def test_a_reply_records_the_answer_with_who_decided_and_the_outcome(

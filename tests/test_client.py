@@ -11,6 +11,7 @@ from aiohttp import web
 from mercury_composable import (
     AppException,
     Body,
+    EventEnvelope,
     FunctionRegistry,
     PostOffice,
     app_config,
@@ -116,6 +117,53 @@ async def test_an_edge_level_rest_error_is_the_failure_it_carries(guarded: str):
         assert ack.body == "Unauthorized"
         streamed = [segment async for segment in po.stream("client.echo", body={}, timeout_ms=5000)]
         assert [(s.get_status(), s.body) for s in streamed] == [(401, "Unauthorized")]
+
+
+# what the Java engine's EventEmitter says for such a target
+NO_CREDENTIAL_IN_TARGET = ("Event-over-HTTP target must not contain a user id or a password - "
+                           "send an access token or an API key in a request header")
+
+
+async def test_an_endpoint_with_a_user_id_and_password_is_refused_before_the_call():
+    """An Event-over-HTTP target holds no user id and no password: a peer that needs authentication
+    takes an access token or an API key in a request header (RFC-0019). The call is refused by a
+    text that names the fault and never the endpoint, and nothing is sent."""
+    calls: list[str] = []
+
+    async def peer(request: web.Request) -> web.Response:
+        calls.append(request.headers.get("Authorization", "none"))
+        return web.Response(body=EventEnvelope().set_body("served").to_bytes())
+
+    app = web.Application()
+    app.router.add_post("/api/event", peer)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = runner.addresses[0][1]
+    target = f"http://sample-user:sample-word@127.0.0.1:{port}/api/event"
+    try:
+        async with PostOffice(endpoint=target) as po:
+            for call in (po.request, po.send):
+                with pytest.raises(AppException) as refused:
+                    await call("client.echo", body={}, timeout_ms=2000)
+                assert (refused.value.status, refused.value.message) == (400, NO_CREDENTIAL_IN_TARGET)
+            with pytest.raises(AppException) as refused:
+                _ = [segment async for segment in po.stream("client.echo", body={}, timeout_ms=2000)]
+            assert (refused.value.status, refused.value.message) == (400, NO_CREDENTIAL_IN_TARGET)
+        # an endpoint that a call names is read by the same rule
+        async with PostOffice() as po:
+            with pytest.raises(AppException) as refused:
+                await po.request("client.echo", body={}, timeout_ms=2000, endpoint=target)
+            assert refused.value.message == NO_CREDENTIAL_IN_TARGET
+        assert calls == []
+        # an @ in the path is no user information, and the call goes out
+        async with PostOffice(endpoint=f"http://127.0.0.1:{port}/api/event") as po:
+            reply = await po.request("client.echo", body={}, timeout_ms=2000)
+            assert reply.body == "served"
+        assert calls == ["none"]
+    finally:
+        await runner.cleanup()
 
 
 async def test_a_reply_that_is_neither_an_envelope_nor_a_rest_error_is_still_raised():

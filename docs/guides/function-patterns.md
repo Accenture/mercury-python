@@ -190,3 +190,9 @@ async with PostOffice(endpoint="http://peer:8085/api/event") as po:
 ```
 
 The reply envelope is authoritative in every mode: inspect `reply.get_status()`.
+
+An endpoint holds no user id and no password. A peer that needs authentication takes an access
+token or an API key in a request header, which `PostOffice(endpoint=..., security_headers={...})`
+sends with every call. An endpoint such as `http://user:password@peer:8085/api/event` is refused
+with a 400 before anything is sent, by the engines' text, which names the fault and does not
+repeat the endpoint.
