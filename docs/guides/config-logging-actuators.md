@@ -109,6 +109,10 @@ written as it is, and a password that holds an unencoded `/`, `?` or `#` ends th
 early, so percent-encode such a password or keep it out of the URL. The function and its vector
 file (`tests/vectors/mask-url-vectors.json`) are the same in the four runtimes.
 
+**For the lines of your own functions** there is an elective filter, the `log-masking` extension:
+it applies the rules of a `log-masking.yaml` file to every line before the pack's handler writes
+it. See [Log Masking](log-masking.md).
+
 ## Distributed tracing — the OpenTelemetry forwarder (opt-in)
 
 Every traced execution leaves one distributed-trace dataset on the `distributed.tracing`

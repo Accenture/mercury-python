@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+### Added
+
+1. **`extensions/log-masking`, an elective filter for the logger.** The pack masks what its own lines write
+   (Security 1 to 5); what the lines of an application's functions hold is the application's to know. The extension
+   applies the rules of a `log-masking.yaml` file to a line before the pack's handler writes it: to a line's message
+   after its arguments are formatted, to each text value of a structured message such as a trace record, and to the
+   text of an attached exception, its cause, its notes and the members of a group. A rule has a `name`, a `pattern`
+   and an optional `replacement` (`***`) and `ignore.case`; it replaces what its pattern matches or, when the pattern
+   has a capture group, its first group only, so `password=sample-word` is written `password=***`. A text longer
+   than `masking.max.length` (8192) is written cut at that length, with a mark. An application copies
+   `log_masking.py` next to its file and a rule file into its `resources` folder and calls `log_masking.install()`;
+   a rule file that is not there, or that holds a rule which cannot be used, stops the start by the rule's name. The
+   Python twin of the Java engine's `extensions/log-masking` and of the Rust engine's `mercury-log-masking` crate
+   (RFC-0019 in mercury-composable), with the same rule file, the same sample and the same vector file,
+   `tests/vectors/log-masking-vectors.json` (27 texts, 6 structured messages and 15 refused rule files). It is
+   elective and a best effort: nothing is filtered until an application adopts it, it masks what its rules match
+   and nothing else, and the sample file is a few rules to start from. It does not reach the `context` block of the
+   JSON formats, the frames of a stack trace, a line that a library prints without the logger, an exported span or
+   the transcript audit store. Measured through a handler that formats each line and writes nowhere: about 155,000
+   lines per second without the filter and about 85,000 with the four sample rules. The guide is *Log Masking*.
+   **Upgrade note:** none - nothing changes for an application that does not adopt it.
+2. **`add_log_filter()`, the hook of the pack's logger.** It adds a filter - a `logging.Filter`, or a callable that
+   takes the record - to the handler that the pack installs on the root logger, through which every line of the
+   application passes, the trace records included. A filter that an application added stays when logging is set up
+   again. **Upgrade note:** none.
+3. **A module next to the application file is importable under `mercury-serve`.** `mercury-serve app.py` puts the
+   folder of `app.py` first on the module search path, as `python app.py` does, so an application imports a file
+   beside it - the copy of `log_masking.py` among them - under either command. **Upgrade note:** read - under
+   `mercury-serve`, a file in the application's folder that has the name of an installed module is now the one
+   imported, as it is under `python app.py`.
+
 ### Fixed
 
 1. **The answer of a function that answers for itself carries its execution.** An interceptor answers through its

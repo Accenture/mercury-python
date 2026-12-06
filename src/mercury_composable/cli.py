@@ -42,7 +42,11 @@ def main() -> int:
         return 1
     # the resources folder is the one next to the application file, wherever the command runs
     # from; --config names another file. Loaded before logging/server setup so their keys apply.
-    load_config(config_arg, app_dir=os.path.dirname(app_path))
+    app_dir = os.path.dirname(app_path)
+    load_config(config_arg, app_dir=app_dir)
+    # a module next to the application file is importable, as it is under `python app.py`
+    if app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
     spec = importlib.util.spec_from_file_location("mercury_user_app", app_path)
     if spec is None or spec.loader is None:
         print(f"Unable to load application - {app_path}", file=sys.stderr)

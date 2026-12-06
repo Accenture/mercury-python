@@ -60,7 +60,7 @@ def test_the_trace_record_is_written_whatever_the_level(monkeypatch: pytest.Monk
 
     root = logging.getLogger()
     telemetry = logging.getLogger(log_module.TRACE_RECORD_LOGGER)
-    saved = (root.handlers[:], root.level, telemetry.level)
+    saved = (root.handlers[:], root.level, telemetry.level, log_module.pack_handler())
     seen: list[tuple[str, object]] = []
 
     class Collect(logging.Handler):
@@ -83,3 +83,5 @@ def test_the_trace_record_is_written_whatever_the_level(monkeypatch: pytest.Monk
         root.handlers[:] = saved[0]
         root.setLevel(saved[1])
         telemetry.setLevel(saved[2])
+        # the handler that setting logging up again replaced is the pack's handler again
+        setattr(log_module, "_handler", saved[3])  # noqa: B010

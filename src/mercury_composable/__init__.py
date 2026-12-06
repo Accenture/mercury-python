@@ -16,7 +16,7 @@ from .config import AppConfig, app_config, load_config
 from .envelope import Body, EventEnvelope, iso_utc
 from .event_stream import EventStreamWriter
 from .exceptions import AppException, CompactFormatError
-from .log import get_logger, mask_url
+from .log import add_log_filter, get_logger, mask_url
 from .registry import FunctionRegistry, Handler, default_registry, preload
 from .server import EventApiServer, Platform, platform
 from .trace import TraceInfo, annotate_trace, get_trace, trace_context, update_context
@@ -38,6 +38,7 @@ __all__ = [
     "TraceInfo",
     "UploadedFile",
     "__version__",
+    "add_log_filter",
     "annotate_trace",
     "app_config",
     "default_registry",

@@ -113,6 +113,7 @@ nav:
     - Event Streaming: guides/streaming.md
     - REST Automation: guides/rest-automation.md
     - Configuration, Logging & Actuators: guides/config-logging-actuators.md
+    - Log Masking: guides/log-masking.md
     - Testing Your Functions: guides/testing.md
 
   - Join the engines:

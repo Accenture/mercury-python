@@ -35,14 +35,34 @@ import logging
 import os
 import sys
 import time
-from typing import overload
+from collections.abc import Callable
+from typing import Protocol, TypeAlias, overload
 
 from .config import app_config
 
 # the logger of the distributed-trace records - the name the engines use
 TRACE_RECORD_LOGGER = "distributed.tracing"
 
+
+# what a filter answers. Python 3.11 reads the answer as true or false; from Python 3.12 on a
+# filter may also answer with a record, which is then written in the place of the one it was given
+if sys.version_info >= (3, 12):
+    _FilterAnswer: TypeAlias = bool | logging.LogRecord
+else:
+    _FilterAnswer: TypeAlias = bool
+
+
+class _SupportsFilter(Protocol):
+    def filter(self, record: logging.LogRecord, /) -> _FilterAnswer: ...
+
+
+# a filter of the pack's handler: the kinds that the standard library of the running Python takes
+LogFilter: TypeAlias = (logging.Filter | Callable[[logging.LogRecord], _FilterAnswer]
+                        | _SupportsFilter)
+
 _configured = False
+_handler: logging.Handler | None = None
+_filters: list[LogFilter] = []
 _SCHEME_END = "://"
 _MASKED = "***"
 
@@ -154,7 +174,7 @@ class EngineJsonFormatter(logging.Formatter):
 
 
 def _setup() -> None:
-    global _configured
+    global _configured, _handler
     if _configured:
         return
     config = app_config()
@@ -165,6 +185,10 @@ def _setup() -> None:
         handler.setFormatter(EngineJsonFormatter(compact=log_format == "compact"))
     else:
         handler.setFormatter(EngineTextFormatter())
+    # the filters that an application added stay when logging is set up again
+    for added in _filters:
+        handler.addFilter(added)
+    _handler = handler
     root = logging.getLogger()
     root.handlers.clear()
     root.addHandler(handler)
@@ -179,3 +203,34 @@ def get_logger(name: str | None = None) -> logging.Logger:
     """A logger writing engine-consistent log lines."""
     _setup()
     return logging.getLogger(name or "mercury")
+
+
+def pack_handler() -> logging.Handler:
+    """The handler that the pack installs on the root logger. Every line of the application
+    passes through it, the trace records included."""
+    _setup()
+    assert _handler is not None
+    return _handler
+
+
+def add_log_filter(log_filter: LogFilter) -> None:
+    """Add a filter to the pack's handler - the hook for an application that reads, changes or
+    drops a line before it is written, such as the ``log-masking`` extension. The filter is a
+    ``logging.Filter`` or a callable that takes the record, as the standard library defines
+    one; it runs for every line, so it is the application's to keep light. It sees a record
+    before the formatter does: the ``context`` block of the JSON formats is added after it.
+    A filter changes the record it is given and answers true. A record that a filter returns
+    in its place is written from Python 3.12 on; Python 3.11 reads such an answer as true and
+    writes the record it had."""
+    handler = pack_handler()
+    if log_filter not in _filters:
+        _filters.append(log_filter)
+    handler.addFilter(log_filter)
+
+
+def remove_log_filter(log_filter: LogFilter) -> None:
+    """Take a filter off the pack's handler."""
+    if log_filter in _filters:
+        _filters.remove(log_filter)
+    if _handler is not None:
+        _handler.removeFilter(log_filter)
