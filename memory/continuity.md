@@ -134,7 +134,7 @@
   **Kind rule since 2026-09-22 (PR #36 MERGED, `cbf1f7f6`):** SERVER iff the record's `service` is `http.request` — an
   engine edge's round-trip record — and every function execution is INTERNAL; a record's `from` no longer decides the kind
   (the engines' connected-span-tree fix, mercury-composable/mercury `fix/connected-edge-spans`).
-  <!-- id: otel-forwarder-python | created: 2026-09-22 | last_used: 2026-11-25 | uses: 6 | tier: archive-candidate | origin: 2026-09-22-164128 -->
+  <!-- id: otel-forwarder-python | created: 2026-09-22 | last_used: 2026-12-06 | uses: 7 | tier: active | origin: 2026-09-22-164128 -->
 
 - **The LLM helper is a dedicated function host on the Anthropic SDK: the engines stay LLM-free, the AI node is a bounded
   function, and one contract is proven by a vector file shared with the Node pack (Eric's rulings, 2026-10-01; PR #38, merge
@@ -210,7 +210,7 @@
   round. A returned envelope transports its body, its headers and its status. An execution without a trace
   answers with its annotations too, as the Java worker attaches them; a test pins it. #99, merge `c79d0a5`,
   MERGED 2026-12-05; the Node twin is mercury-nodejs #159.
-  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-12-05 | uses: 5 | tier: active | origin: 2026-11-14-115310 -->
+  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-12-06 | uses: 6 | tier: active | origin: 2026-11-14-115310 -->
 
 - **The transcript audit store: every model turn recorded by a composable function behind a local event, off the
   turn's path, into PostgreSQL beside the working store (RFC-0012 in mercury-composable, Eric's rulings of 2026-11-17;
@@ -274,7 +274,7 @@
   wait - the record is an audit log, never consulted to render a wait; the agent-question app reads it.
   **2026-11-25:** the page and the endpoints are `rest.yaml` entries behind private functions, the identity an
   authentication function's finding in the session map; nothing is mounted on the host ([[rest-automation-python]]).
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-11-25 | uses: 7 | tier: archive-candidate | origin: 2026-11-19-054804 -->
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-06 | uses: 8 | tier: active | origin: 2026-11-19-054804 -->
 
 - **The agent-question app is the first channel of RFC-0014: a store-and-forward inbox for the person an agent asks,
   a standalone application on the package that the main flow knows nothing of (build plan step 3; built here
@@ -394,7 +394,7 @@
   apply:** a new endpoint is a `rest.yaml` entry and a `@preload` function reading `AsyncHttpRequest(body)`, never a
   mounted route; a behaviour of the edge is first a vector case, then code, in both packs; the grammar's messages
   are the engines' and a pack never grows a dialect; what the engines defer stays deferred until a field request.
-  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-11-30 | uses: 8 | tier: active | origin: 2026-11-25-005844 -->
+  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-12-06 | uses: 9 | tier: active | origin: 2026-11-25-005844 -->
 
 - **`graph.ingest` reaches a node through the label `_Ingested` and its uniqueness constraint; a match on `key`
   without a label is never written (2026-11-27, PR #89, merge `9aae5f3`, MERGED; the Node twin mercury-nodejs #150,
@@ -415,7 +415,7 @@
   node names the label; a new graph tool that writes nodes with a `key` adds it; a schema change never shares a
   transaction with a write; a refusal names its repair; measure on a graph of production size, since 300 nodes
   hide a scan.
-  <!-- id: graph-ingest-label-and-constraint | created: 2026-11-27 | last_used: 2026-11-27 | uses: 1 | tier: active | origin: 2026-11-27-205521 -->
+  <!-- id: graph-ingest-label-and-constraint | created: 2026-11-27 | last_used: 2026-11-27 | uses: 1 | tier: archive-candidate | origin: 2026-11-27-205521 -->
 
 ## Conventions
 
@@ -426,13 +426,17 @@
   ruling — test signatures are annotated; handlers take `(dict[str, str], Body)`).
   `agent-skills/` excluded from both (tool-managed by agent-memory — style fixes belong
   upstream). Run: `uvx ruff check .` / `uvx basedpyright` / `.venv/bin/pytest -q`.
+  **The type check is run for the floor too, `uvx basedpyright --pythonversion 3.11` (2026-12-06):** the local
+  interpreter is 3.14, and the plain command checks against it alone. #101's Python 3.11 job failed on a
+  filter type that the standard library widened in 3.12; a CI job stops at its first failing step, so its
+  unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-01 | uses: 25 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-06 | uses: 26 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-01 | uses: 15 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-06 | uses: 16 | tier: active | origin: 2026-08-22-171555 -->
 - **Each example app lives in a folder of its own, with a README and its own `resources/` (Eric, 2026-10-01; PR #38).**
   `examples/demo-app/` (the minimal polyglot app: `hello.python`, `hello.declarative`, `hello.chain`, `hello.sync.chain`,
   `hello.tokens`, the private `demo.suffix.helper` and `demo.health`) and `examples/llm-helper/`; run one as
@@ -454,7 +458,7 @@
   `python llm_helper.py` from the repository root started unconfigured during the Bedrock drive ([[llm-helper-app]]); pinned by
   subprocess tests that run from a decoy working directory. Lock-step with the Node pack (`process.argv[1]`, mercury-nodejs #113 merge `f4132d4`).
   Upgrade: a layout that kept `resources/` in the working directory with the app elsewhere passes `--config` or moves the folder.
-  <!-- id: conv-resources-next-to-the-application-file | created: 2026-10-14 | last_used: 2026-11-25 | uses: 6 | tier: archive-candidate | origin: 2026-10-14-015420 -->
+  <!-- id: conv-resources-next-to-the-application-file | created: 2026-10-14 | last_used: 2026-12-06 | uses: 7 | tier: active | origin: 2026-10-14-015420 -->
 
 - **The live interop gate is a release convention (Eric, 2026-11-25; closes the Blueprint gap [[bp-publish-interop-gate]]).**
   Every pack release is driven live against both engines before it is published - the Vision's success criterion met by
@@ -491,7 +495,7 @@
   - `agent_tools.py`, `tests/test_agent_tools.py` and `tests/test_mcp_recipes.py` are `ruff format` clean and stay
     so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-11-30 | uses: 3 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-06 | uses: 4 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -523,7 +527,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-06 | uses: 2 | tier: active | origin: 2026-11-30-083700 -->
 
 - **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
   2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
@@ -546,7 +550,31 @@
   *Write YAML 1.2.2, and none of the additional syntax of YAML 1.1* in the configuration reference is the page
   to point to. "The Java engine does it" binds this pack where a guide or a shipped file states the behaviour,
   never where it is the leniency of the engine's library.
-  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-11-30 | uses: 1 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-12-06 | uses: 2 | tier: active | origin: 2026-11-30-083700 -->
+
+- **The pack writes its own log lines by the engines' rules for credentials and personal data, and the masks are
+  a best effort (RFC-0019 in mercury-composable, work package 8; the maintainer: "please proceed with WP8 for the
+  language packs"; built 2026-12-06 and merged the same day, #100 and #101 - [[log-credential-hardening-python]]).**
+  The stance is the maintainer's: a credential in a function's input or in the configuration is not the issue,
+  one in the application log is. The rules: the trace path at a `rest.yaml` entry is the method and the path,
+  never the query string; a URL in a line, an annotation or a refusal goes through `mask_url()` (`log.py`,
+  public, `tests/vectors/mask-url-vectors.json` byte for byte the engines'); an endpoint that holds a user id
+  and a password is refused by a text that does not repeat it - `PostOffice` with a 400 before anything is
+  sent, the OpenTelemetry forwarder when it starts; the host's access line leaves the query string out
+  (`AccessLogger` in `server.py`); the trace record is written whatever the level says, through the logger
+  (`TRACE_RECORD_LOGGER`). What the pack does not mask is declared in *What the log holds, and what the pack
+  masks* of the configuration, logging and actuators guide. For the lines of an application there is the
+  elective `extensions/log-masking` (`install()`, a rule file in `resources`), on the pack's hook
+  `add_log_filter()`; its rules are held by `tests/vectors/log-masking-vectors.json`, the engines' file.
+  **How to apply:** a new line that writes a URL passes it through `mask_url()`, and a new refusal names the
+  key and not the value; a credential for a peer travels in a request header; no refusal is added for a URL
+  of a protocol that carries no user id and password in it - the maintainer's ruling of 2026-12-06 for OTLP
+  and MCP, so the `url` of an MCP server has none; a new line is checked against
+  the page's table and list, and a value that is written as it is gets declared there; no page and no entry
+  says "guaranteed"; a test credential is a placeholder word; run the application once and read its log,
+  since a library's line - the access line was one - does not show in the pack's code; a change to the URL
+  rule or to the masking rules is first a case in the shared vector file, in the four repositories.
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-06 | uses: 1 | tier: working | origin: 2026-12-06-161356 -->
 
 ## Open Threads
 
