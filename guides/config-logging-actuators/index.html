@@ -16,7 +16,7 @@
         <link rel="prev" href="../rest-automation/">
       
       
-        <link rel="next" href="../testing/">
+        <link rel="next" href="../log-masking/">
       
       
         
@@ -719,6 +719,8 @@
       
         
       
+        
+      
     
     
     
@@ -1015,6 +1017,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../log-masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Log Masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1800,6 +1830,9 @@ is written as it is.</p>
 written as it is, and a password that holds an unencoded <code>/</code>, <code>?</code> or <code>#</code> ends the authority
 early, so percent-encode such a password or keep it out of the URL. The function and its vector
 file (<code>tests/vectors/mask-url-vectors.json</code>) are the same in the four runtimes.</p>
+<p><strong>For the lines of your own functions</strong> there is an elective filter, the <code>log-masking</code> extension:
+it applies the rules of a <code>log-masking.yaml</code> file to every line before the pack's handler writes
+it. See <a href="../log-masking/">Log Masking</a>.</p>
 <h2 id="distributed-tracing-the-opentelemetry-forwarder-opt-in">Distributed tracing — the OpenTelemetry forwarder (opt-in)<a class="headerlink" href="#distributed-tracing-the-opentelemetry-forwarder-opt-in" title="Permanent link">&para;</a></h2>
 <p>Every traced execution leaves one distributed-trace dataset on the <code>distributed.tracing</code>
 log stream — <code>{"trace": {...}, "annotations": {...}}</code>, the record the Java engine logs — so
@@ -1993,13 +2026,13 @@ polyglot estate.</p>
         
         
           
-          <a href="../testing/" class="md-footer__link md-footer__link--next" aria-label="Next: Testing Your Functions">
+          <a href="../log-masking/" class="md-footer__link md-footer__link--next" aria-label="Next: Log Masking">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Testing Your Functions
+                Log Masking
               </div>
             </div>
             <div class="md-footer__button md-icon">
