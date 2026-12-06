@@ -23,9 +23,9 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from ..log import get_logger
+from ..log import get_logger, holds_user_information, mask_url
 from . import otlp
-from .config import ENDPOINT, ForwarderSettings
+from .config import ENDPOINT, HEADERS, ForwarderSettings
 from .span import Span
 
 log = get_logger("mercury.otel")
@@ -64,8 +64,14 @@ def validate_endpoint(url: str) -> str:
     trimmed = url.strip()
     parts = urlsplit(trimmed)
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
-        raise ValueError(f"{ENDPOINT}='{url}' must be an http(s) URL including the signal path, "
-                         f"e.g. http://localhost:4318/v1/traces")
+        # a refusal quotes the endpoint as a line writes a URL
+        raise ValueError(f"{ENDPOINT}='{mask_url(trimmed)}' must be an http(s) URL including the "
+                         f"signal path, e.g. http://localhost:4318/v1/traces")
+    if holds_user_information(trimmed):
+        # the backend's credential has a setting of its own, and an HTTP client's error text
+        # repeats the URL it was given
+        raise ValueError(f"{ENDPOINT} must not contain a user id or a password - send the "
+                         f"credential in {HEADERS}")
     return trimmed
 
 

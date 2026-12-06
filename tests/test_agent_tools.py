@@ -3844,6 +3844,16 @@ async def test_a_bad_graph_configuration_stops_the_boot_by_name(
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
         await booting.boot()
     assert "tools.graph.uri must be a Bolt URI" in caplog.text
+    # the refusal quotes the URI as a line writes a URL: no user id, no password, no query string
+    caplog.clear()
+    configure(
+        {tools.GRAPH_URI: "http://sample-user:sample-word@graph.example:7474/db?key=sample-key"}
+    )
+    with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
+        await tools.AgentTools(FunctionRegistry()).boot()
+    assert "not http://***@graph.example:7474/db\n" in caplog.text
+    assert "sample-word" not in caplog.text
+    assert "sample-key" not in caplog.text
     configure({tools.GRAPH_URI: "bolt://graph.example:7687"})
     monkeypatch.setattr(tools, "neo4j", None)
     booting = tools.AgentTools(FunctionRegistry())

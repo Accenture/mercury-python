@@ -141,7 +141,7 @@ The same conventions as the engines, so a polyglot installation stays uniform:
 | `application.name` | application identity in logs | `application` |
 | `rest.server.port` | Event API port | `8085` |
 | `log.format` | `text`, `json` (pretty-printed) or `compact` (single-line JSONL) | `text` |
-| `log.level` | log level (`LOG_LEVEL` env var wins) | `INFO` |
+| `log.level` | log level (`LOG_LEVEL` env var wins); a trace record is written whatever the level says | `INFO` |
 | `static.html.folder` | the folder of static web content the host serves (HTML, CSS, JS, images), relative to the application file | `resources/public` |
 
 Configuration lives in the `resources` folder next to the application file, mirroring the

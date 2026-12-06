@@ -82,6 +82,7 @@ from mercury_composable import (
     default_registry,
     get_logger,
     iso_utc,
+    mask_url,
     platform,
     preload,
 )
@@ -1818,7 +1819,7 @@ async def _engine(request: EngineRequest, timeout_ms: int) -> tuple[int, dict[st
             text = await response.text()
             return map_outcome(response.status, text, None)
     except (TimeoutError, aiohttp.ClientError) as exc:
-        log.warning("The graph at %s did not answer - %s", request.url, type(exc).__name__)
+        log.warning("The graph at %s did not answer - %s", mask_url(request.url), type(exc).__name__)
         return map_outcome(None, None, type(exc).__name__)
 
 
@@ -1964,7 +1965,7 @@ async def boot() -> None:
         _sweeper = asyncio.get_running_loop().create_task(_sweep(settings.audit_sweep_ms), name="question-audit-sweep")
     log.info(
         "person.ask ready - %d channel(s) %s, %d graph(s), reply page %s/ask/{ticket}, auth %s, record %s",
-        len(settings.channels), list(settings.channels), len(settings.graphs), settings.reply_url,
+        len(settings.channels), list(settings.channels), len(settings.graphs), mask_url(settings.reply_url),
         settings.auth, store.name,
     )
 

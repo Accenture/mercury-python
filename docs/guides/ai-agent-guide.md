@@ -27,6 +27,9 @@ authored on the engine — use the
    a date or null. Never `yes`/`no`/`on`/`off`, `010`, `0o10`, `0b101`, `1:30`, `16_000`, an
    unquoted date or the merge key `<<` — the Java engine reads those another way
    ([the rule](configuration-reference.md#how-a-yaml-file-is-read)).
+6. A log line and an error message hold no credential and no personal data. A URL in a line goes
+   through `mask_url()`; a credential for a peer travels in a request header, never in an
+   endpoint URL ([what the log holds](config-logging-actuators.md#log-content)).
 
 ## The contract
 

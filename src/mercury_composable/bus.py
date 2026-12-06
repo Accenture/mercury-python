@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, cast
 from .envelope import EventEnvelope, iso_utc
 from .event_stream import stream_signal
 from .exceptions import AppException
-from .log import get_logger
+from .log import TRACE_RECORD_LOGGER, get_logger
 from .trace import (
     DISTRIBUTED_TRACE_FORWARDER,
     MY_CID_TAG,
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 
 log = get_logger("mercury.bus")
 # the engines' distributed-trace log stream (Java Telemetry parity)
-telemetry_log = get_logger("distributed.tracing")
+telemetry_log = get_logger(TRACE_RECORD_LOGGER)
 
 # The loop hosting the current sync handler - stamped by _execute before the
 # handler is dispatched to the executor thread (copy_context carries it), so

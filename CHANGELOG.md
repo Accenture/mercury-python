@@ -38,6 +38,50 @@
    returned an envelope carrying annotations, such as the reply of a call it passed on, answers without them; an
    annotation is written with `annotate_trace()`.
 
+### Security
+
+The pack's half of RFC-0019 in mercury-composable, credentials and personal data in the application log: the pack
+writes its own lines by the rules of the Java and Rust engines. The masks are a best effort, and
+*What the log holds, and what the pack masks* in the configuration, logging and actuators guide lists what is
+written as it is.
+
+1. **The trace path is the method and the path.** At a `rest.yaml` entry the edge built the trace path from the
+   method, the path and the query string, so a token or a person's identifier in a query parameter went into the
+   `path` of every trace record of the request, into `trace_path` in the `context` block of the JSON log formats,
+   into the `path` attribute of an exported span and into the `trace_path` column of the transcript audit store.
+   The trace path is now `GET /api/profile/100`: the query string and a fragment are left out, as at the engines'
+   edge, and a function reads its parameters from the request as before. **Upgrade note:** read - a log query or a
+   dashboard that reads a query string from a trace path finds none; the request's parameters are in the function's
+   input.
+2. **A URL in a line is written by one rule, `mask_url()`.** A user id and a password become `***`, and the query
+   string and the fragment are left out. The function is public and reads a text, so it takes a `redis://`, a
+   `mongodb://` and a `jdbc:` URL as it takes an `https://` one; `tests/vectors/mask-url-vectors.json` is the file
+   the two engines and the Node.js pack hold too. The pack's lines that wrote a URL as configured now go through
+   it: the start-up line of the OpenTelemetry forwarder, the line of `ask-person` for a graph that does not answer
+   and its start-up line, and the refusals that quote `otel.exporter.otlp.endpoint` and `tools.graph.uri`.
+   **Upgrade note:** none - a line names the same host and path.
+3. **An endpoint that holds a user id and a password is refused.** `PostOffice` sent such an Event-over-HTTP
+   endpoint's credential as HTTP basic authentication, and a malformed one was repeated in the HTTP library's error
+   text; the Node.js pack's runtime refuses such a URL by a text that repeats it. A call to an endpoint such as
+   `http://user:password@peer:8085/api/event` is now refused with a 400 before anything is sent, by the engines'
+   text: `Event-over-HTTP target must not contain a user id or a password - send an access token or an API key in a
+   request header`. The same for the OpenTelemetry forwarder: `otel.exporter.otlp.endpoint` with a user id and a
+   password stops the start, by a text that names the key and `otel.exporter.otlp.headers`. **Upgrade note:**
+   action - an application that put a user id and a password into a `PostOffice` endpoint passes the credential as
+   `security_headers`, and one that put them into `otel.exporter.otlp.endpoint` moves them to
+   `otel.exporter.otlp.headers`.
+4. **The host's access line leaves the query string out.** The host ran with the HTTP library's default access
+   logger, which writes the request line of every request at INFO, query string included, and the `Referer` header
+   as it arrived. The line keeps its logger, `aiohttp.access`, and its shape; the request target is written without
+   its query string and the `Referer` header by the rule for a URL. **Upgrade note:** read - a log query that reads
+   a query string from the access line finds none.
+5. **A trace record is written whatever the log level says.** The record was an INFO line under the root level, so
+   `LOG_LEVEL=WARN` silenced every trace record of the application together with its INFO lines. The
+   `distributed.tracing` logger now has the level INFO of its own, as the engines write the record at any level.
+   The record still passes through the logger and its handler, so a filter there reads it. **Upgrade note:** read -
+   an application that runs at `WARN` or `ERROR` writes its trace records from this version on; whether a request
+   is traced stays the `tracing` flag of its `rest.yaml` entry and the caller's trace.
+
 ## Version 4.12.31, 11/30/2026
 
 The pack's half of the agent work the engines release as 4.12.31, in lockstep with the Node.js pack, and the pack as an

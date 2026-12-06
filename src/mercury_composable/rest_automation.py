@@ -434,7 +434,9 @@ class RestAutomation:
         query = parse_query(query_text)
         cookies = parse_cookies(headers.pop("cookie", None))
         accept = headers.get("accept")
-        trace_path = f"{method} {path}?{query_text}" if query_text else f"{method} {path}"
+        # the method and the path: what an operator searches by. The query string is left out,
+        # and so is a fragment - the function still reads its parameters from the request
+        trace_path = f"{method} {path}"
         edge = _RestEdge(self.bus, trace_id, trace_path, parent_span) if trace_id else None
         try:
             parsed, files = await self._read_body(request, info, method, query, headers)

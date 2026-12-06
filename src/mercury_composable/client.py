@@ -59,11 +59,26 @@ from .event_stream import (
     stream_signal,
 )
 from .exceptions import AppException
+from .log import holds_user_information
 from .registry import FunctionRegistry, default_registry
 from .trace import MY_CID_TAG, RPC_TAG, _reset_trace, _set_trace, get_trace
 
 _W3C_TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 _W3C_SPAN_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
+# the Java engine's text for such a target (EventEmitter)
+NO_CREDENTIAL_IN_TARGET = ("Event-over-HTTP target must not contain a user id or a password - "
+                           "send an access token or an API key in a request header")
+
+
+def _refuse_credential(url: str) -> None:
+    """An Event-over-HTTP target holds no user id and no password: a peer that needs
+    authentication takes an access token or an API key in a request header. The call is refused
+    before anything is sent, by a text that names the fault and never the target - an HTTP
+    client's own error text repeats the URL it was given."""
+    if holds_user_information(url):
+        raise AppException(400, NO_CREDENTIAL_IN_TARGET)
 
 
 def _build_event(route: str, body: Any, headers: dict[str, str] | None,
@@ -212,6 +227,7 @@ class PostOffice:
             # no endpoint = local: the engines' semantics for an in-app po call
             return await self._call_local(route, body, headers, timeout_ms,
                                           is_async, from_route, cid)
+        _refuse_credential(url)
         event = _build_event(route, body, headers, from_route, cid)
         if not is_async:
             # the engines' RPC round-trip marker (see _call_local)
@@ -278,6 +294,7 @@ class PostOffice:
             async for reply in self._stream_local(route, event, timeout_ms):
                 yield reply
             return
+        _refuse_credential(url)
         async for reply in self._stream_remote(url, event, timeout_ms):
             yield reply
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
 from typing import Any
@@ -24,7 +25,7 @@ from mercury_composable import (
     get_trace,
 )
 from mercury_composable.event_stream import SseParser
-from mercury_composable.server import _ttl, server_port
+from mercury_composable.server import AccessLogger, Platform, _ttl, server_port
 
 OCTET = "application/octet-stream"
 Serve = Callable[[FunctionRegistry], AbstractAsyncContextManager[str]]
@@ -374,3 +375,48 @@ def test_the_x_ttl_of_an_event_is_a_whole_number_of_milliseconds():
     assert ttl("500") == 1000
     for value in (None, "", "5_000", "+5000", "-5000", "5000.0", "5e3", "\u0665\u0660\u0660\u0660", "5000ms"):
         assert ttl(value) == 1000, repr(value)
+
+
+async def test_the_access_line_leaves_the_query_string_out(caplog: pytest.LogCaptureFixture):
+    """The host's access line is a line that writes a URL (RFC-0019): the request target is written
+    without its query string, and the Referer header by the rule for a URL."""
+    from aiohttp import web
+
+    from mercury_composable.server import EventApiServer
+
+    runner = web.AppRunner(EventApiServer(FunctionRegistry()).create_app(), access_log_class=AccessLogger)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    try:
+        base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+        headers = {"Referer": "https://sample-user:sample-word@portal.example.com/page?session=sample-key",
+                   "User-Agent": "probe/1.0"}
+        with caplog.at_level(logging.INFO, logger="aiohttp.access"):
+            async with aiohttp.ClientSession() as http, http.get(f"{base}/info?token=sample-token",
+                                                                 headers=headers) as response:
+                assert response.status == 200
+                await response.read()
+    finally:
+        await runner.cleanup()
+    lines = [record.getMessage() for record in caplog.records if record.name == "aiohttp.access"]
+    assert len(lines) == 1
+    line = lines[0]
+    assert line.startswith("127.0.0.1 [")
+    assert '] "GET /info HTTP/1.1" 200 ' in line
+    assert line.endswith(' "https://***@portal.example.com/page" "probe/1.0"')
+    for word in ("sample-token", "sample-word", "sample-key", "sample-user"):
+        assert word not in line
+
+
+def test_the_host_runs_with_its_own_access_line(monkeypatch: pytest.MonkeyPatch):
+    import mercury_composable.server as server_module
+
+    seen: dict[str, Any] = {}
+
+    def run_app(_app: object, **options: Any) -> None:
+        seen.update(options)
+
+    monkeypatch.setattr(server_module.web, "run_app", run_app)
+    Platform(FunctionRegistry()).run(port=0)
+    assert seen["access_log_class"] is AccessLogger
