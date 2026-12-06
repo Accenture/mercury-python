@@ -1938,7 +1938,10 @@ unchanged — a flow binding apart — and behaves the same:</p>
   the trace-id header (<code>http.trace.id.header</code>, <code>X-Trace-Id</code>), else a fresh id, and leaves the
   <code>http.request</code> record and the function's round-trip record the engines leave, so the
   <a href="../config-logging-actuators/#distributed-tracing-the-opentelemetry-forwarder-opt-in">OpenTelemetry forwarder</a>
-  exports the request as a SERVER span with the function beneath it. A request the edge refuses
+  exports the request as a SERVER span with the function beneath it. The trace path is the method
+  and the path, such as <code>GET /api/profile/100</code>: the query string and a fragment are left out, as at
+  the engines' edge, and the function reads its query parameters from the request
+  (<a href="../config-logging-actuators/#log-content">what the log holds</a>). A request the edge refuses
   while it reads the body — a malformed upload, a body over a limit — leaves the <code>http.request</code>
   record too, with the status and the message, as the engines record a traced request once its
   trace is resolved. An entry may rename its

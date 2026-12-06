@@ -1865,7 +1865,7 @@ them stops the start by name instead of being read as off or as a default:</p>
 </tr>
 <tr>
 <td><code>log.level</code></td>
-<td>log level; the <code>LOG_LEVEL</code> environment variable wins</td>
+<td>log level; the <code>LOG_LEVEL</code> environment variable wins. A trace record is written whatever the level says, and <code>DEBUG</code> is a development setting (<a href="../config-logging-actuators/#log-content">what the log holds</a>)</td>
 <td><code>INFO</code></td>
 </tr>
 <tr>
@@ -1950,7 +1950,7 @@ them stops the start by name instead of being read as off or as a default:</p>
 </tr>
 <tr>
 <td><code>otel.exporter.otlp.endpoint</code></td>
-<td>the OTLP/HTTP traces URL including the signal path</td>
+<td>the OTLP/HTTP traces URL including the signal path; a URL that holds a user id and a password stops the start</td>
 <td><code>http://localhost:4318/v1/traces</code></td>
 </tr>
 <tr>

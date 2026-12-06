@@ -940,6 +940,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#log-content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the log holds, and what the pack masks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#distributed-tracing-the-opentelemetry-forwarder-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1576,6 +1587,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#log-content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the log holds, and what the pack masks
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#distributed-tracing-the-opentelemetry-forwarder-opt-in" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1690,6 +1712,94 @@ carries <code>time</code>, <code>level</code>, <code>source</code> (the emitting
 label the Java engine's JSON layout uses) and <code>message</code>, plus <code>context</code> inside a traced
 request and <code>exception</code> when one is attached. The level comes from the <code>LOG_LEVEL</code>
 environment variable when set, else <code>log.level</code>.</p>
+<p>The level does not decide whether a trace record is written: a traced function's record on the
+<code>distributed.tracing</code> logger is written when the function ends, at <code>WARN</code> and <code>ERROR</code> too, as
+in the engines. The record still passes through the logger and its handler. The level <code>DEBUG</code>
+is a development setting: it is the root level, so it also turns on the DEBUG lines of every
+library the application uses.</p>
+<h2 id="log-content">What the log holds, and what the pack masks<a class="headerlink" href="#log-content" title="Permanent link">&para;</a></h2>
+<p>A credential in a function's input or in the configuration is not the problem; a credential in
+the application log is. The pack writes its own lines by the rules of the Java and Rust engines
+(<a href="https://accenture.github.io/mercury-composable/guides/observability/#log-content">What the log holds, and what the engine masks</a>).
+The masks are a best effort: they cover the lines of the table, and the list after it says what
+is written as it is.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Where it is written</th>
+<th>What the pack does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The trace path</td>
+<td><code>path</code> in every trace record of a request that arrives at a <code>rest.yaml</code> entry; <code>trace_path</code> in a function's trace context and in the <code>context</code> block of the JSON formats; the <code>path</code> attribute of an exported span; the <code>trace_path</code> column of the transcript audit store</td>
+<td>Writes the method and the path. The query string and a fragment are left out, and a function reads its parameters from the request as before</td>
+</tr>
+<tr>
+<td>The access line</td>
+<td>The <code>aiohttp.access</code> logger, one line for each HTTP request at INFO</td>
+<td>Writes the request target without its query string, and the <code>Referer</code> header by the rule for a URL</td>
+</tr>
+<tr>
+<td>A URL</td>
+<td>The start-up line of the OpenTelemetry forwarder; the lines of <code>ask-person</code> that name a graph's entry and the reply page; a refusal that quotes a configured URL</td>
+<td>Writes it through <code>mask_url()</code>: a user id and a password become <code>***</code>, and the query string and the fragment are left out</td>
+</tr>
+<tr>
+<td>A target with a user id and a password</td>
+<td>An Event-over-HTTP endpoint of <code>PostOffice</code>; <code>otel.exporter.otlp.endpoint</code></td>
+<td>Refuses it by a text that names the fault and does not repeat the target: the call with a 400 before anything is sent, the forwarder when the application starts</td>
+</tr>
+<tr>
+<td>A credential header</td>
+<td>The start-up lines of the OpenTelemetry forwarder</td>
+<td>Writes the names of the headers and not their values</td>
+</tr>
+<tr>
+<td>The trace record</td>
+<td>The <code>distributed.tracing</code> logger</td>
+<td>Writes it whatever the log level says. It holds a function's error text and its annotations</td>
+</tr>
+<tr>
+<td>An error</td>
+<td>The line for a function that fails when no caller waits (<code>Async event ... ended with status</code>), and the line for an interceptor that fails</td>
+<td>Writes the status and the error text as they are</td>
+</tr>
+</tbody>
+</table>
+<p><strong>What is declared and not masked:</strong></p>
+<ul>
+<li><strong>Where a credential travels.</strong> The pack masks what it writes. It does not change a request, an
+  event, a function's input or the configuration.</li>
+<li><strong>A path.</strong> A path parameter is part of the path and is written, and so is a secret inside a
+  path segment.</li>
+<li><strong>A payload.</strong> A function's own lines are the function's. Keep a request body, a response body
+  and a model's text out of a line.</li>
+<li><strong>An error text.</strong> The text of an <code>AppException</code> and of an uncaught exception is written in the
+  trace record and in the lines of the table. Keep a credential and personal data out of an error
+  message.</li>
+<li><strong>The application's own values.</strong> What a function passes to <code>annotate_trace()</code> and what it logs.</li>
+<li><strong>The level.</strong> <code>DEBUG</code> is for development.</li>
+<li><strong>The trace record.</strong> No level turns it off. A filter that an installation adds to the handler
+  can.</li>
+<li><strong>The libraries' own lines,</strong> and the text of a library's exception. The MCP binding writes the
+  error text of the MCP SDK when a server cannot be reached.</li>
+<li><strong>The lines that name a person on purpose.</strong> <code>ask-person</code> and <code>agent-question</code> write who decided
+  a question: the line is the trail of an approval.</li>
+</ul>
+<p><code>mask_url()</code> is public, for the application that writes a connection URL in a line of its own:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mercury_composable</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_logger</span><span class="p">,</span> <span class="n">mask_url</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">log</span> <span class="o">=</span> <span class="n">get_logger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="n">log</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Cache at </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">mask_url</span><span class="p">(</span><span class="n">cache_url</span><span class="p">))</span>  <span class="c1"># redis://***@cache:6379/0</span>
+</code></pre></div>
+<p>The rule reads a text and not a parsed URL, so it takes a <code>redis://</code>, a <code>mongodb://</code> and a
+<code>jdbc:</code> URL as it takes an <code>https://</code> one. Its limits are declared with the rule: a path is
+written as it is, and a password that holds an unencoded <code>/</code>, <code>?</code> or <code>#</code> ends the authority
+early, so percent-encode such a password or keep it out of the URL. The function and its vector
+file (<code>tests/vectors/mask-url-vectors.json</code>) are the same in the four runtimes.</p>
 <h2 id="distributed-tracing-the-opentelemetry-forwarder-opt-in">Distributed tracing — the OpenTelemetry forwarder (opt-in)<a class="headerlink" href="#distributed-tracing-the-opentelemetry-forwarder-opt-in" title="Permanent link">&para;</a></h2>
 <p>Every traced execution leaves one distributed-trace dataset on the <code>distributed.tracing</code>
 log stream — <code>{"trace": {...}, "annotations": {...}}</code>, the record the Java engine logs — so
@@ -1719,10 +1829,10 @@ follows the engines' rules, so a span lineage stays continuous from an engine in
 </ul>
 <p>The forwarder is the second sink, for backends that take spans directly: Dynatrace, Splunk,
 an OpenTelemetry Collector.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">otel.forwarding</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nt">otel.exporter.otlp.endpoint</span><span class="p">:</span><span class="w"> </span><span class="s">'https://&lt;tenant&gt;.live.dynatrace.com/api/v2/otlp/v1/traces'</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nt">otel.exporter.otlp.headers</span><span class="p">:</span><span class="w"> </span><span class="s">'Authorization=Api-Token</span><span class="nv"> </span><span class="s">${DT_TOKEN}'</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nt">otel.service.name</span><span class="p">:</span><span class="w"> </span><span class="s">'my-python-functions'</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">otel.forwarding</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">otel.exporter.otlp.endpoint</span><span class="p">:</span><span class="w"> </span><span class="s">'https://&lt;tenant&gt;.live.dynatrace.com/api/v2/otlp/v1/traces'</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nt">otel.exporter.otlp.headers</span><span class="p">:</span><span class="w"> </span><span class="s">'Authorization=Api-Token</span><span class="nv"> </span><span class="s">${DT_TOKEN}'</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="nt">otel.service.name</span><span class="p">:</span><span class="w"> </span><span class="s">'my-python-functions'</span>
 </code></pre></div>
 <p>With <code>otel.forwarding=true</code> (the switch is the only thing that turns it on — <code>false</code> by
 default, <code>-Dotel.forwarding=true</code> at run time is enough, and a value that is neither <code>true</code>
@@ -1741,7 +1851,10 @@ answer is retried five times on the OpenTelemetry SDK's backoff (1 s growing by 
 any other rejection is logged once with the status, the backend's message and a hint
 (<code>HTTP 401 ... | the backend rejected the credential itself - check otel.exporter.otlp.headers</code>).
 The start-up line confirms the configuration:
-<code>OpenTelemetry trace forwarder ready - service=..., OTLP endpoint=..., compression=none, credential headers=[...]</code>.</p>
+<code>OpenTelemetry trace forwarder ready - service=..., OTLP endpoint=..., compression=none, credential headers=[...]</code>.
+It writes the endpoint without a query string. The backend's credential belongs in
+<code>otel.exporter.otlp.headers</code>: an endpoint that holds a user id and a password stops the start, by a
+text that names the key and does not repeat the endpoint.</p>
 <p>Differences from the engines: only <code>none</code> compression is honoured (a warning otherwise);
 <code>otel.exporter.otlp.connect.timeout</code> <strong>is</strong> honoured here (aiohttp's connect timeout); the
 instrumentation scope is <code>mercury-composable-python</code>, so a backend shows which runtime
@@ -1791,11 +1904,11 @@ see the <a href="../http-surface-reference/">HTTP Surface Reference</a>.</p>
 it through the event bus, first with header <code>type=info</code> (an advisory identity map
 merged into its dependency entry), then with <code>type=health</code> (a status text or map; a
 non-200 reply marks the dependency down):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nd">@preload</span><span class="p">(</span><span class="n">route</span><span class="o">=</span><span class="s2">"demo.health"</span><span class="p">,</span> <span class="n">instances</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">private</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">health_check</span><span class="p">(</span><span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">_body</span><span class="p">:</span> <span class="n">Body</span><span class="p">):</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="k">if</span> <span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"info"</span><span class="p">:</span>
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>        <span class="k">return</span> <span class="p">{</span><span class="s2">"service"</span><span class="p">:</span> <span class="s2">"demo.service"</span><span class="p">,</span> <span class="s2">"href"</span><span class="p">:</span> <span class="s2">"http://127.0.0.1"</span><span class="p">}</span>
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="k">return</span> <span class="s2">"demo.service is running fine"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nd">@preload</span><span class="p">(</span><span class="n">route</span><span class="o">=</span><span class="s2">"demo.health"</span><span class="p">,</span> <span class="n">instances</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">private</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">health_check</span><span class="p">(</span><span class="n">headers</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">_body</span><span class="p">:</span> <span class="n">Body</span><span class="p">):</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="k">if</span> <span class="n">headers</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"info"</span><span class="p">:</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>        <span class="k">return</span> <span class="p">{</span><span class="s2">"service"</span><span class="p">:</span> <span class="s2">"demo.service"</span><span class="p">,</span> <span class="s2">"href"</span><span class="p">:</span> <span class="s2">"http://127.0.0.1"</span><span class="p">}</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="k">return</span> <span class="s2">"demo.service is running fine"</span>
 </code></pre></div>
 <p>Optional dependencies never change the overall status; mandatory ones decide
 <code>UP</code>/<code>DOWN</code>, and the most recent outcome drives <code>/livenessprobe</code>.</p>
@@ -1816,10 +1929,10 @@ anything that is not a regular file. With <a href="../rest-automation/#static-co
 the <code>static-content</code> block of <code>rest.yaml</code> applies to this folder — the <code>no-cache-pages</code> list and
 the <code>filter</code> function — as in the Java engine; its <code>mime.types</code> section is not ported.</p>
 <h2 id="kubernetes-wiring">Kubernetes wiring<a class="headerlink" href="#kubernetes-wiring" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">livenessProbe</span><span class="p">:</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">httpGet</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/livenessprobe</span><span class="p p-Indicator">,</span><span class="nt"> port</span><span class="p">:</span><span class="w"> </span><span class="nv">8086</span><span class="w"> </span><span class="p p-Indicator">}</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nt">readinessProbe</span><span class="p">:</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span><span class="nt">httpGet</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/health</span><span class="p p-Indicator">,</span><span class="nt"> port</span><span class="p">:</span><span class="w"> </span><span class="nv">8086</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="nt">livenessProbe</span><span class="p">:</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span><span class="nt">httpGet</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/livenessprobe</span><span class="p p-Indicator">,</span><span class="nt"> port</span><span class="p">:</span><span class="w"> </span><span class="nv">8086</span><span class="w"> </span><span class="p p-Indicator">}</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="nt">readinessProbe</span><span class="p">:</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span><span class="nt">httpGet</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> path</span><span class="p">:</span><span class="w"> </span><span class="nv">/health</span><span class="p p-Indicator">,</span><span class="nt"> port</span><span class="p">:</span><span class="w"> </span><span class="nv">8086</span><span class="w"> </span><span class="p p-Indicator">}</span>
 </code></pre></div>
 <p>The pod presents exactly like an engine pod — one dashboard shape for the whole
 polyglot estate.</p>

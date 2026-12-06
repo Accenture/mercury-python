@@ -1775,6 +1775,11 @@ engines' relay contract (octet-stream envelope, <code>x-ttl</code>, trace header
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">reply</span> <span class="o">=</span> <span class="k">await</span> <span class="n">po</span><span class="o">.</span><span class="n">request</span><span class="p">(</span><span class="s2">"hello.node"</span><span class="p">,</span> <span class="n">body</span><span class="o">=</span><span class="p">{</span><span class="s2">"text"</span><span class="p">:</span> <span class="s2">"hi"</span><span class="p">},</span> <span class="n">timeout_ms</span><span class="o">=</span><span class="mi">5000</span><span class="p">)</span>
 </code></pre></div>
 <p>The reply envelope is authoritative in every mode: inspect <code>reply.get_status()</code>.</p>
+<p>An endpoint holds no user id and no password. A peer that needs authentication takes an access
+token or an API key in a request header, which <code>PostOffice(endpoint=..., security_headers={...})</code>
+sends with every call. An endpoint such as <code>http://user:password@peer:8085/api/event</code> is refused
+with a 400 before anything is sent, by the engines' text, which names the fault and does not
+repeat the endpoint.</p>
 
 
 
