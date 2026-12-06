@@ -345,6 +345,8 @@ The ask-a-person main flow in `extensions/ask-person/` carries such a loop's wai
 installation's channels and brings the decision back through a resume link, knowing no channel and keeping
 no store; the agent-question app, a store-and-forward channel for an occasionally connected device, is a
 separate application on the same package.
+The elective log filter in `extensions/log-masking/` applies the rules of a `log-masking.yaml` file to a
+line before it is written; an application copies it next to its file and calls its `install()`.
 
 ## Development
 
