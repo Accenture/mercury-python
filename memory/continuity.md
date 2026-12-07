@@ -432,11 +432,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-06 | uses: 26 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-07 | uses: 27 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-06 | uses: 16 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-07 | uses: 17 | tier: active | origin: 2026-08-22-171555 -->
 - **Each example app lives in a folder of its own, with a README and its own `resources/` (Eric, 2026-10-01; PR #38).**
   `examples/demo-app/` (the minimal polyglot app: `hello.python`, `hello.declarative`, `hello.chain`, `hello.sync.chain`,
   `hello.tokens`, the private `demo.suffix.helper` and `demo.health`) and `examples/llm-helper/`; run one as
@@ -494,8 +494,16 @@
     stands now (`symtable`, the old file against the new, with a planted control).
   - `agent_tools.py`, `tests/test_agent_tools.py` and `tests/test_mcp_recipes.py` are `ruff format` clean and stay
     so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
+  - **The round of 2026-12-06:** the runner is not committed and is rebuilt for a round from the plugin's jar;
+    it builds the project's symbols, and with them the analyzer raises "Use logging.exception()" (S8572) on a
+    `log.error` in an `except` block, so that finding is the analyzer's and takes the marker. Its own rule for a
+    test file leaves a test with the rules that apply to tests, S5778 among them; with every rule on every
+    file, compare the counts per rule with the last commit's. A helper annotated `BaseException | None` whose
+    result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function that
+    assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last one too.
+    Merged as #102 (merge `65d48c5`, 2026-12-07).
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-06 | uses: 4 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-07 | uses: 5 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -574,7 +582,23 @@
   says "guaranteed"; a test credential is a placeholder word; run the application once and read its log,
   since a library's line - the access line was one - does not show in the pack's code; a change to the URL
   rule or to the masking rules is first a case in the shared vector file, in the four repositories.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-06 | uses: 1 | tier: working | origin: 2026-12-06-161356 -->
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-07 | uses: 2 | tier: active | origin: 2026-12-06-161356 -->
+
+- **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
+  round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
+  path and type it `Any`. An IDE reads the literal name in `monkeypatch.setattr(target, "name", value)` as a
+  reference to resolve and reports each one on such a module as an unresolved reference, an error.
+  `set_attribute(monkeypatch, target, name, value)` makes the same call with the name as an argument: nothing
+  is left to resolve, pytest still refuses a name that the target does not have, and the attribute is put back
+  when the test ends. **Why not** a variable for the name at each call (142 of them), a fixture (it changes
+  every test's signature and every helper that passes `monkeypatch` on), or `monkeypatch.setitem(vars(module),
+  ...)` (it creates a name that the module does not have, so a renamed attribute no longer fails its tests).
+  **How to apply:** a target reached through a module that the test file loaded with `importlib` goes through
+  `set_attribute`; a module imported in the ordinary way keeps `monkeypatch.setattr`, where the IDE can check
+  the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
+  longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
+  call. Merged as #102 (merge `65d48c5`, 2026-12-07).
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-07 | uses: 1 | tier: working | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 
