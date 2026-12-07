@@ -71,7 +71,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 12 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 12 | tier: archive-candidate | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -226,7 +226,7 @@
   `docs/test-reports/transcript-audit-live-drive.md`): every turn recorded off the turn's path, a stopped database repaired by
   the sweep; #62 added a server-side `statement_timeout` from `.timeout.ms`, because a paused database stalls a pooled
   statement where a stopped one fails it.
-  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-01 | uses: 11 | tier: active | origin: 2026-11-17-080036 -->
+  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-01 | uses: 11 | tier: archive-candidate | origin: 2026-11-17-080036 -->
 
 - **Ask a person, the main flow: the pack carries an agent loop's wait to a person and brings the decision back, knowing
   no channel and keeping no store (RFC-0014 in mercury-composable, build plan step 1; Eric's concept and rulings R1-R8 of
@@ -260,7 +260,10 @@
   wait - the record is an audit log, never consulted to render a wait; the agent-question app reads it.
   **2026-11-25:** the page and the endpoints are `rest.yaml` entries behind private functions, the identity an
   authentication function's finding in the session map; nothing is mounted on the host ([[rest-automation-python]]).
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-06 | uses: 8 | tier: active | origin: 2026-11-19-054804 -->
+  **2026-12-07 (the maintainer's ruling):** an entry of `ask.graphs` takes `headers` for an access token, and a
+  user id and a password in `ask.reply.url` or in an entry stop the start ([[log-lines-by-the-engines-rules]]);
+  the vector file is version 6.
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-07 | uses: 9 | tier: active | origin: 2026-11-19-054804 -->
 
 - **The agent-question app is the first channel of RFC-0014: the backend of the React UI for the person an agent
   asks, a standalone application on the package that the main flow knows nothing of (build plan step 3, built
@@ -410,11 +413,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-07 | uses: 27 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-07 | uses: 28 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-07 | uses: 17 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-07 | uses: 18 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The `resources` folder is resolved next to the application file - the file `mercury-serve` is given, or the script Python
   ran (`python app.py`) - and the working directory is never searched (Eric's rule, 2026-10-14; PR #45 merge `a3c5a26`).** The engines' classpath
@@ -435,7 +438,7 @@
   the MCP binding driven live from the Java engine). **How to apply:** a release thread names the live drive and the report
   it left before the publication, and a release with no drive is not cut; the cadence and the supply-chain posture stay
   Eric's (design P5/D6).
-  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-01 | uses: 2 | tier: active | origin: 2026-11-25-002254 -->
+  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-01 | uses: 2 | tier: archive-candidate | origin: 2026-11-25-002254 -->
 
 - **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
   (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding
@@ -503,7 +506,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-06 | uses: 2 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-07 | uses: 3 | tier: active | origin: 2026-11-30-083700 -->
 
 - **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
   2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
@@ -551,7 +554,16 @@
   since a library's line - the access line was one - does not show in the pack's code; a change to the URL
   rule or to the masking rules is first a case in the shared vector file, in the four repositories.
   **Accepted as ADR-0040 on 2026-12-06** (mercury-composable #723), after a live drive of the four runtimes.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-07 | uses: 3 | tier: active | origin: 2026-12-06-161356 -->
+  **Extended 2026-12-07 (the maintainer's rulings, quoted in [[log-credential-hardening-python]]; merged as
+  pull request #104, merge `411d708`):** a URL
+  setting that this framework reads is refused when it holds a user id and a password, as an Event-over-HTTP
+  target is - `ask.reply.url` and the `entry` of a graph in `ask.graphs` stop the start - and the credential
+  for an engine's entry is an access token in the entry's `headers`. The line for a failure that no caller
+  waits for writes a map or a list as a JSON string. **How to apply (added):** a URL setting of the pack or
+  of an extension gets the refusal, by a text that names the key and never the URL, and where the peer may
+  need a credential it gets a `headers` map that no line and no health answer writes; a rule for such a
+  setting is the same text in both packs, and a request it shapes is a case of the shared vector file.
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-07 | uses: 4 | tier: active | origin: 2026-12-06-161356 -->
 
 - **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
   round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
