@@ -176,7 +176,27 @@ engine needs longer. An error is the engines' standard body, `{"status", "messag
   installations use 3-legged SSO and OAuth 2.0 access tokens, so there is no gateway-header mode. In every mode a
   channel app may present the bearer `ask.reply.auth.token` and name the person in `decided_by`.
 - **The allowlist** `ask.graphs` maps a graph id to the engine entry the resume is sent to; a ticket for a graph that is
-  not listed is a 404, and the endpoint never posts to an address a message told it.
+  not listed is a 404, and the endpoint never posts to an address a message told it. An entry that needs
+  authentication takes an access token in its `headers`, a map of header names to values: a name is read without
+  regard to case, and a value is printable ASCII text. A value takes a `${NAME}` reference, so the token stays out
+  of the file:
+
+  ```yaml
+  ask.graphs:
+    - id: order-assistant
+      entry: https://engine.example.com/api/graph/order-assistant
+      headers:
+        authorization: 'Bearer ${ASK_ENGINE_TOKEN}'
+  ```
+
+  The re-advice and the resume carry those headers beside `x-correlation-id`, `content-type` and `accept`, which are
+  the reply's own and which an entry may not set. A header whose variable is not set stops the start by the header's
+  name, and no line and no health answer writes a header's value. The `id=url` text of a `-D` override names
+  entries alone.
+- **No user id and no password in a URL.** `ask.reply.url` and the `entry` of a graph stop the start when they hold
+  one, by a text that names the key and never the URL - the rule of an Event-over-HTTP target. The link goes to every
+  channel, into the question record and into the graph's result, so a person signs in through `ask.reply.auth`; the
+  engine takes an access token in the entry's `headers`.
 
 ## The question record
 
@@ -222,12 +242,12 @@ record under the store's read role; it is the backend of the React UI maintained
 | `ask.channel.timeout` | `5s` | how long one channel may take |
 | `ask.ticket.key` | - | the HMAC key, a `${ASK_TICKET_KEY}` reference; required |
 | `ask.ticket.previous-key` | - | verifies tickets issued before a rotation |
-| `ask.reply.url` | - | the public base of the resume link; required |
+| `ask.reply.url` | - | the public base of the resume link; required; no user id and no password |
 | `ask.reply.auth` | `none` | `none` or `oauth2` |
 | `ask.reply.auth.oauth2.issuer` / `.audience` / `.jwks-url` | - | with `oauth2`: the token's validation |
 | `ask.reply.auth.oauth2.client-id` / `.scopes` | - / `openid profile email` | with `oauth2`: the page's sign-in (PKCE) |
 | `ask.reply.auth.token` | - | the bearer a channel app presents when it invokes the link |
-| `ask.graphs` | `[]` | `{id, entry}` entries: the graphs a reply may resume (or `id=url,...`) |
+| `ask.graphs` | `[]` | `{id, entry, headers}` entries: the graphs a reply may resume, each with the engine's entry and the request headers it needs (or `id=url,...`, without headers); no user id and no password in an entry |
 | `ask.engine.timeout` | `60s` | how long the engine may take to answer a re-advice or a resume |
 | `ask.audit` | `memory` | the question record: `memory` (tests) or `postgres` |
 | `ask.audit.postgres.host` / `.port` / `.database` / `.username` / `.password` / `.ssl` / `.timeout.ms` | the audit store's defaults | the connection; the password a `${POSTGRES_PASSWORD}` reference |
