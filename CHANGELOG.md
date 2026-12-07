@@ -69,6 +69,23 @@
    returned an envelope carrying annotations, such as the reply of a call it passed on, answers without them; an
    annotation is written with `annotate_trace()`.
 
+### Changed
+
+1. **Code quality: the findings of a local SonarQube and IDE round (2026-12-06) on this release's code, with no
+   behaviour change** - beside the Node pack's round of the same day. Two functions above the cognitive-complexity
+   threshold of 15 are split along their seams, every check in the order it ran: the stand-in of an exception in
+   `extensions/log-masking` (its cause and context, its notes, a group, a plain exception), and the host's dispatch to
+   an interceptor (a first reply that did not come in time, and the single-shot reply). In the extension a rule's
+   spans, a map and a list are copied without a variable that is `None` until the first change, which the IDE could
+   not follow; what is written is the same, and so is the object that is returned when nothing changed. In the tests a
+   `pytest.raises` block holds the one call that must raise (six blocks), and an attribute of an extension's module is
+   replaced through `set_attribute()` of the new `tests/patching.py` (142 calls in nine files). Those modules are
+   loaded from a file path; an IDE reads the literal name in `monkeypatch.setattr(module, "name", value)` as a
+   reference and reported each one as unresolved; the helper passes the name as an argument, and pytest still refuses
+   a name that the module does not have. One finding is kept and says why on its line: the static-content filter's
+   `log.error`, one line without a traceback as the engines write it, where the analyzer asks for
+   `logging.exception()`. **Upgrade note:** none.
+
 ### Security
 
 The pack's half of RFC-0019 in mercury-composable, credentials and personal data in the application log: the pack

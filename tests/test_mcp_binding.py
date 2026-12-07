@@ -30,6 +30,7 @@ import pytest
 import pytest_asyncio
 import yaml
 from aiohttp import web
+from patching import set_attribute
 
 from mercury_composable import (
     AppException,
@@ -162,7 +163,7 @@ def servers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
         path = _servers_file(tmp_path, entries)
         app_config().set("mcp.servers", str(path))
         app = binding.Binding()
-        monkeypatch.setattr(binding, "binding", app)
+        set_attribute(monkeypatch, binding, "binding", app)
         return app
     yield point
     app_config().set("mcp.servers", binding.DEFAULT_SERVERS_FILE)
@@ -442,7 +443,7 @@ async def test_health_reports_each_server_and_its_connection(offered: dict[str, 
         await app.shutdown()
     assert (await binding.mcp_health({"type": "info"}, {}))["servers"] == []
     lost = binding.Server(binding.ServerSpec(name="gone", transport="stdio", command="x"))
-    monkeypatch.setattr(binding.binding, "servers", {"gone": lost})
+    set_attribute(monkeypatch, binding.binding, "servers", {"gone": lost})
     with pytest.raises(AppException) as failure:
         await binding.mcp_health({"type": "health"}, {})
     assert failure.value.status == 503

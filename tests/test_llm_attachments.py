@@ -26,6 +26,7 @@ from typing import Any
 
 import pypdf
 import pytest
+from patching import set_attribute
 from test_llm_helper import (
     _assert_error,
     _event,
@@ -81,7 +82,7 @@ def _root(
     beside.mkdir()
     _fill(root, files)
     _fill(beside, outside)
-    monkeypatch.setattr(helper, "_attachments_root", None)
+    set_attribute(monkeypatch, helper, "_attachments_root", None)
     return root
 
 
@@ -188,9 +189,9 @@ async def test_an_image_over_the_backends_limit_is_refused_before_any_call(
     _install_backend(monkeypatch, client, {helper.ATTACHMENTS_ROOT: str(root)})
     body = {"prompt": "x", "attachments": ["page.png"]}
     # the 69 bytes of the fixture are 92 base64-encoded: exactly at the limit passes
-    monkeypatch.setattr(helper, "_backend", dataclasses.replace(helper._backend, image_max_encoded=92))
+    set_attribute(monkeypatch, helper, "_backend", dataclasses.replace(helper._backend, image_max_encoded=92))
     assert (await helper.llm_chat({}, body))["text"] == "A page."
-    monkeypatch.setattr(helper, "_backend", dataclasses.replace(helper._backend, image_max_encoded=91))
+    set_attribute(monkeypatch, helper, "_backend", dataclasses.replace(helper._backend, image_max_encoded=91))
     with pytest.raises(AppException) as refused:
         await helper.llm_chat({}, body)
     assert refused.value.status == 400
@@ -229,8 +230,8 @@ async def test_without_the_pdf_library_pages_are_a_503_and_a_whole_document_goes
     client = _FakeClient(_ANSWER)
     _install_backend(monkeypatch, client, {helper.ATTACHMENTS_ROOT: str(root)})
     find_spec = helper.importlib.util.find_spec
-    monkeypatch.setattr(
-        helper.importlib.util, "find_spec",
+    set_attribute(
+        monkeypatch, helper.importlib.util, "find_spec",
         lambda name, *more: None if name == "pypdf" else find_spec(name, *more),
     )  # fmt: skip
     with pytest.raises(AppException) as missing:
@@ -265,7 +266,7 @@ async def test_the_deadline_covers_the_reading_and_the_files_are_read_off_the_ev
         time.sleep(0.3)
         return load(*args)
 
-    monkeypatch.setattr(helper, "_load_attachments", slow)
+    set_attribute(monkeypatch, helper, "_load_attachments", slow)
     body = {"prompt": "x", "attachments": ["page.png"], "params": {"timeout_ms": 50}}
     ticks = 0
 
@@ -292,7 +293,9 @@ async def test_a_log_carries_the_count_and_the_bytes_and_never_a_path_or_a_files
 ) -> None:
     root = _root(monkeypatch, tmp_path, {"SCAN-MARKER/page.png": "pixel.png", "form.pdf": "three-pages.pdf"})
     seen: dict[str, Any] = {}
-    monkeypatch.setattr(helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value))
+    set_attribute(
+        monkeypatch, helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value)
+    )
     _install_backend(monkeypatch, _FakeClient(_ANSWER), {helper.ATTACHMENTS_ROOT: str(root)})
     caplog.set_level(logging.INFO)
     body = {"prompt": "x", "attachments": ["SCAN-MARKER/page.png", {"path": "form.pdf", "pages": "2"}]}
@@ -313,8 +316,10 @@ async def test_a_call_without_attachments_reads_no_root_and_sends_text_as_before
     """The field is optional: without it nothing of this is touched - no root is needed, the turn
     stays a string, and the trace carries no attachment annotation."""
     seen: dict[str, Any] = {}
-    monkeypatch.setattr(helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value))
-    monkeypatch.setattr(helper, "_attachments_root", None)
+    set_attribute(
+        monkeypatch, helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value)
+    )
+    set_attribute(monkeypatch, helper, "_attachments_root", None)
     client = _FakeClient(_ANSWER)
     _install_backend(monkeypatch, client)
     await helper.llm_chat({}, {"prompt": "x", "attachments": None})
@@ -343,7 +348,7 @@ async def test_the_root_is_resolved_once_and_a_root_that_is_not_a_folder_stops_t
     (tmp_path / "through-a-link").unlink()
     (tmp_path / "through-a-link").symlink_to(tmp_path / "outside")
     assert (await helper.llm_chat({}, {"prompt": "x", "attachments": ["page.png"]}))["text"] == "A page."
-    monkeypatch.setattr(helper, "_attachments_root", None)
+    set_attribute(monkeypatch, helper, "_attachments_root", None)
     _install_backend(
         monkeypatch, _FakeClient(_ANSWER), {helper.ATTACHMENTS_ROOT: str(root / "page.png")}
     )

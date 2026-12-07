@@ -526,8 +526,9 @@ def test_the_switch_is_true_or_false_and_off_without_a_value() -> None:
 
 def test_a_switch_that_is_neither_stops_the_start_by_name() -> None:
     registry = FunctionRegistry()
+    config = _config(otel_forwarding="yes")
     with pytest.raises(AppException) as refusal:
-        activate(_config(otel_forwarding="yes"), registry)
+        activate(config, registry)
     assert refusal.value.message == "otel.forwarding must be true or false"
     assert not registry.exists(DISTRIBUTED_TRACE_FORWARDER)
 
