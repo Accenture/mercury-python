@@ -69,10 +69,10 @@ is written as it is.
 | The trace path | `path` in every trace record of a request that arrives at a `rest.yaml` entry; `trace_path` in a function's trace context and in the `context` block of the JSON formats; the `path` attribute of an exported span; the `trace_path` column of the transcript audit store | Writes the method and the path. The query string and a fragment are left out, and a function reads its parameters from the request as before |
 | The access line | The `aiohttp.access` logger, one line for each HTTP request at INFO | Writes the request target without its query string, and the `Referer` header by the rule for a URL |
 | A URL | The start-up line of the OpenTelemetry forwarder; the lines of `ask-person` that name a graph's entry and the reply page; a refusal that quotes a configured URL | Writes it through `mask_url()`: a user id and a password become `***`, and the query string and the fragment are left out |
-| A target with a user id and a password | An Event-over-HTTP endpoint of `PostOffice`; `otel.exporter.otlp.endpoint` | Refuses it by a text that names the fault and does not repeat the target: the call with a 400 before anything is sent, the forwarder when the application starts |
-| A credential header | The start-up lines of the OpenTelemetry forwarder | Writes the names of the headers and not their values |
+| A target with a user id and a password | An Event-over-HTTP endpoint of `PostOffice`; `otel.exporter.otlp.endpoint`; `ask.reply.url` and the entry of a graph in `ask.graphs` of `ask-person` | Refuses it by a text that names the fault and does not repeat the target: the call with a 400 before anything is sent, the forwarder and `ask-person` when the application starts |
+| A credential header | The start-up lines of the OpenTelemetry forwarder; the `headers` of a graph's entry in `ask-person` | The forwarder writes the names of the headers and not their values; `ask-person` writes neither |
 | The trace record | The `distributed.tracing` logger | Writes it whatever the log level says. It holds a function's error text and its annotations |
-| An error | The line for a function that fails when no caller waits (`Async event ... ended with status`), and the line for an interceptor that fails | Writes the status and the error text as they are |
+| An error | The line for a function that fails when no caller waits (`Async event ... ended with status`), and the line for an interceptor that fails | Writes the status and the error body: a text as it is, a map or a list as a JSON string |
 
 **What is declared and not masked:**
 
@@ -83,8 +83,9 @@ is written as it is.
 - **A payload.** A function's own lines are the function's. Keep a request body, a response body
   and a model's text out of a line.
 - **An error text.** The text of an `AppException` and of an uncaught exception is written in the
-  trace record and in the lines of the table. Keep a credential and personal data out of an error
-  message.
+  trace record and in the lines of the table, and so is the body of an error that a function
+  returns when no caller waits, whole. Keep a credential and personal data out of an error
+  message and out of an error body.
 - **The application's own values.** What a function passes to `annotate_trace()` and what it logs.
 - **The level.** `DEBUG` is for development.
 - **The trace record.** No level turns it off. A filter that an installation adds to the handler

@@ -1,8 +1,10 @@
 """Primitive event bus pins: local RPC (public+private), FIFO, workers, deadlines."""
 
 import asyncio
+import logging
 import threading
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -227,3 +229,35 @@ async def test_sync_bridge_shapes_envelope_errors_and_ack(registry: FunctionRegi
                           "missing_body": "Route bus.no.where not found",
                           "ack_status": 202}
     await asyncio.wait_for(seen.wait(), timeout=5)
+
+
+@pytest.mark.parametrize(
+    ("body", "written"),
+    [
+        ("no such order", "no such order"),
+        ({"reason": "sample", "items": [1, 2], "name": "Zo\u00eb"}, '{"reason":"sample","items":[1,2],"name":"Zo\u00eb"}'),
+        (["a", {"b": 1}], '["a",{"b":1}]'),
+        ({}, "{}"),
+        # a body that JSON cannot write is written as it prints: the line never fails the worker
+        ({(1, 2): "x"}, "{(1, 2): 'x'}"),
+    ],
+)
+async def test_the_line_for_a_failure_with_no_caller_writes_a_structured_body_as_json(
+    registry: FunctionRegistry, caplog: pytest.LogCaptureFixture, body: Any, written: str
+) -> None:
+    """A text is written as it is, a map or a list as a JSON string - the same line in both packs."""
+    done = asyncio.Event()
+
+    async def fails(_headers: dict[str, str], _body: Body) -> EventEnvelope:
+        done.set()
+        return EventEnvelope().set_status(400).set_body(body)
+
+    registry.register("bus.fails", fails)
+    with caplog.at_level(logging.WARNING):
+        await PostOffice(registry=registry).send("bus.fails", body={})
+        await asyncio.wait_for(done.wait(), timeout=5)
+        for _ in range(200):  # the line follows the handler's return
+            if "ended with status" in caplog.text:
+                break
+            await asyncio.sleep(0.01)
+    assert f"Async event bus.fails ended with status 400 - {written}" in caplog.text

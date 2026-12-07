@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import secrets
 import time
 import traceback
@@ -121,6 +122,18 @@ def async_ack() -> EventEnvelope:
     """The 202 drop-n-forget acknowledgement (EventApiService shape)."""
     return EventEnvelope().set_status(202).set_body(
         {"type": "async", "delivered": True, "time": iso_utc()})
+
+
+def _error_text(body: Any) -> Any:
+    """An error body for a line: a text as it is, a map or a list as a JSON string - compact, with
+    its characters as they are, as the Node.js pack writes a map or a list - and any other value as
+    it prints. A line never fails the worker: a body that JSON cannot write is written as it prints."""
+    if isinstance(body, (dict, list)):
+        try:
+            return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str)
+        except (TypeError, ValueError, RecursionError):
+            return body
+    return body
 
 
 @dataclass
@@ -352,7 +365,7 @@ class EventBus:
                     delivery.reply.set_result(reply)
             elif reply.has_error():
                 log.warning("Async event %s ended with status %d - %s",
-                            delivery.service.route, reply.get_status(), reply.body)
+                            delivery.service.route, reply.get_status(), _error_text(reply.body))
 
     async def _execute(self, delivery: _Delivery) -> EventEnvelope:
         """Run the handler under its trace context and shape the outcome as a reply."""
@@ -499,4 +512,4 @@ class EventBus:
             and self._registry.send_event(error.set_to(reply_to)))
         if not delivered:
             log.warning("Interceptor %s ended with status %d - %s",
-                        route, error.get_status(), error.body)
+                        route, error.get_status(), _error_text(error.body))
