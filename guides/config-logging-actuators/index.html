@@ -1779,13 +1779,13 @@ is written as it is.</p>
 </tr>
 <tr>
 <td>A target with a user id and a password</td>
-<td>An Event-over-HTTP endpoint of <code>PostOffice</code>; <code>otel.exporter.otlp.endpoint</code></td>
-<td>Refuses it by a text that names the fault and does not repeat the target: the call with a 400 before anything is sent, the forwarder when the application starts</td>
+<td>An Event-over-HTTP endpoint of <code>PostOffice</code>; <code>otel.exporter.otlp.endpoint</code>; <code>ask.reply.url</code> and the entry of a graph in <code>ask.graphs</code> of <code>ask-person</code></td>
+<td>Refuses it by a text that names the fault and does not repeat the target: the call with a 400 before anything is sent, the forwarder and <code>ask-person</code> when the application starts</td>
 </tr>
 <tr>
 <td>A credential header</td>
-<td>The start-up lines of the OpenTelemetry forwarder</td>
-<td>Writes the names of the headers and not their values</td>
+<td>The start-up lines of the OpenTelemetry forwarder; the <code>headers</code> of a graph's entry in <code>ask-person</code></td>
+<td>The forwarder writes the names of the headers and not their values; <code>ask-person</code> writes neither</td>
 </tr>
 <tr>
 <td>The trace record</td>
@@ -1795,7 +1795,7 @@ is written as it is.</p>
 <tr>
 <td>An error</td>
 <td>The line for a function that fails when no caller waits (<code>Async event ... ended with status</code>), and the line for an interceptor that fails</td>
-<td>Writes the status and the error text as they are</td>
+<td>Writes the status and the error body: a text as it is, a map or a list as a JSON string</td>
 </tr>
 </tbody>
 </table>
@@ -1808,8 +1808,9 @@ is written as it is.</p>
 <li><strong>A payload.</strong> A function's own lines are the function's. Keep a request body, a response body
   and a model's text out of a line.</li>
 <li><strong>An error text.</strong> The text of an <code>AppException</code> and of an uncaught exception is written in the
-  trace record and in the lines of the table. Keep a credential and personal data out of an error
-  message.</li>
+  trace record and in the lines of the table, and so is the body of an error that a function
+  returns when no caller waits, whole. Keep a credential and personal data out of an error
+  message and out of an error body.</li>
 <li><strong>The application's own values.</strong> What a function passes to <code>annotate_trace()</code> and what it logs.</li>
 <li><strong>The level.</strong> <code>DEBUG</code> is for development.</li>
 <li><strong>The trace record.</strong> No level turns it off. A filter that an installation adds to the handler
