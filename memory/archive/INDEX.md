@@ -31,3 +31,7 @@
 - mcp-binding-route-per-tool — The MCP binding serves one composable route per allowlisted MCP tool, and the server canno… — superseded by mcp-binding-function-per-tool — 2026-Q4.md
 - mcp-binding-function-per-tool — A tool of an MCP server is a composable function of the binding, declared in code (Eric's… — faded — 2026-Q4.md
 - bp-transcript-audit-python — (blueprint) The transcript audit store in the LLM helper: RFC-0012 build plan step 1, Pyth… — faded — 2026-Q4.md
+- examples-one-folder-per-app — Each example app lives in a folder of its own, with a README and its own `resources/` (Eri… — faded — 2026-Q4.md
+- bp-publish-interop-gate — (blueprint) Recurring interop gate on every release — CLOSED 2026-11-25 as a release conve… — completed thread past archive_window — 2026-Q4.md
+- bp-question-record-and-ui — (blueprint) The 2026-11-20 sprint: the question record joins the audit log, the agent-ques… — completed thread past archive_window — 2026-Q4.md
+- close-stalled-threads-20261125 — Close stalled threads (due) — CLOSED 2026-11-25: the one listed thread, bp-publish-interop… — completed thread past archive_window — 2026-Q4.md

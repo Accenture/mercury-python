@@ -25,8 +25,10 @@
     `mask_url()`: it writes no `***` where a credential was.
   - **Not built:** a refusal for a rule that uses more than the shared pattern subset, which the page
     declares and no check enforces; the analyzer re-scan of this change.
-  **Next:** the rulings above; the live drive of the spec's section 7 with the engines, the control on the
-  released version first.
+  **Driven live 2026-12-06** with the two engines and the Node.js pack, the released version of each runtime
+  as the control (mercury-composable `docs/test-reports/log-content-live-drive.md`); RFC-0019 was accepted as
+  ADR-0040 the same day (mercury-composable #723).
+  **Next:** the rulings above.
   - origin: 2026-12-06-161356
   → serves: vision-mercury-python
-  <!-- id: log-credential-hardening-python | created: 2026-12-06 | last_used: 2026-12-06 | uses: 1 | tier: working | origin: 2026-12-06-161356 -->
+  <!-- id: log-credential-hardening-python | created: 2026-12-06 | last_used: 2026-12-07 | uses: 2 | tier: working | origin: 2026-12-06-161356 -->

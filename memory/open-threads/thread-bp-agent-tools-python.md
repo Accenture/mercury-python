@@ -20,8 +20,10 @@
   `tests/test_mcp_recipes.py` (five tests on every run, six gated live on `MCP_RECIPES_LIVE=1`; 11 passed live; PR #66, merge `8db480a`, MERGED
   2026-11-18); the page is the engine's `docs/guides/tools-from-mcp-servers.md`. GitHub's digests pinned the same day with Eric's
   token (39 tools, 22 under the read-only header; two live tests gated on `GITHUB_MCP_TOKEN`; PR #67, merge `829de6863`, MERGED
-  2026-11-18). Next: nothing
-  until Eric rules on RFC-0013's promotion. The plan as settled - step 1: `extensions/agent-tools/agent_tools.py` (the layout of `extensions/mcp-binding`: a module docstring, a
+  2026-11-18). **RFC-0013 was accepted as ADR-0036 on 2026-11-18 (mercury-composable #650)** and the tools
+  shipped in 4.12.31; since then `graph.ingest` reaches a node through `_Ingested` (#89) and no text that a model
+  or a site writes decides how long a tool runs (#92). Every step of this plan has shipped (the review of
+  2026-12-07): whether the gap closes is the maintainer's word. The plan as settled - step 1: `extensions/agent-tools/agent_tools.py` (the layout of `extensions/mcp-binding`: a module docstring, a
   `README.md`, `resources/application.yml`, a `describe` command printing every catalog row, `platform.on_startup` for the
   gated registration) with the file tools inside `tools.file.root` (`file.read`, `file.write` marked `write: true` with
   `create` the default, `file.list`, `file.search`; paths resolved with symlinks followed and refused outside the root;
@@ -41,4 +43,4 @@
   plus its skill inventory `files.list`), the Node twin (step 3), the Playground graphs and the recipes (steps 4-5, in the
   engine repo). RFC-0012 is done and promoted (ADR-0035, mercury-composable #643).
   → serves: vision-mercury-python
-  <!-- id: bp-agent-tools-python | created: 2026-11-17 | last_used: 2026-11-27 | uses: 6 | tier: working | origin: 2026-11-17-094509 -->
+  <!-- id: bp-agent-tools-python | created: 2026-11-17 | last_used: 2026-12-07 | uses: 7 | tier: working | origin: 2026-11-17-094509 -->

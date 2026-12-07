@@ -5,4 +5,4 @@
   bound, the edge's error bodies. Lesson: a round that may not change behaviour still writes down what it reads as
   wrong - the list became the next round's brief, one rule per behaviour, fixed in both packs at once. Full record:
   the session log 2026-11-30-060808.
-  <!-- id: scan-round-defects-20261129 | created: 2026-11-30 | last_used: 2026-11-30 | uses: 2 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: scan-round-defects-20261129 | created: 2026-11-30 | last_used: 2026-11-30 | uses: 2 | tier: archive-candidate | origin: 2026-11-30-031840 -->
