@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from patching import set_attribute
 from test_llm_helper import (
     _TOOL,
     _TURN,
@@ -75,13 +76,13 @@ class _Sent:
 
 def _capture(monkeypatch: pytest.MonkeyPatch) -> _Sent:
     sent = _Sent()
-    monkeypatch.setattr(helper, "_audit_send", sent)
+    set_attribute(monkeypatch, helper, "_audit_send", sent)
     return sent
 
 
 def _configure(monkeypatch: pytest.MonkeyPatch, **settings: str) -> dict[str, str]:
     config = {**_CONFIG, **settings}
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: config.get(key, default))
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: config.get(key, default))
     return config
 
 
@@ -141,7 +142,7 @@ async def test_a_turn_saves_its_facts_inside_the_compare_and_set(
     context and the loop's headers, the call's UTC bounds, the outcome, the usage, and where the
     turn's request and response sit in the messages."""
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     config = {"llm.transcript.store": "memory"}
     with trace_context(_TRACE_ID, _TRACE_PATH, my_correlation_id="corr-1"):
         conversation = await _first_turn(monkeypatch, config, {"x-graph-id": "order-assistant",
@@ -190,7 +191,7 @@ async def test_a_direct_call_records_the_header_view_and_no_trace(
     """Without a trace context the correlation id comes from the read-only header view, the trace
     fields stay null, and a first turn that carried a conversation history points at all of it."""
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     config = {"llm.transcript.store": "memory"}
     _install_backend(monkeypatch, _FakeClient(_TURN), config)
     history = [_PROMPT, {"role": "assistant", "content": "Which customer?"},
@@ -218,7 +219,7 @@ async def test_a_turn_sends_its_write_and_a_closing_turn_the_check_behind_it(
     sent = _capture(monkeypatch)
     clock = _Clock()
     store = helper.MemoryStore(clock)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     conversation = await _first_turn(monkeypatch, _CONFIG)
     assert sent.events == [{"conversation": conversation, "turn": 1}]
     assert store._records[conversation][0] - clock.now == 604800, "an open record keeps its ttl"
@@ -240,7 +241,7 @@ async def test_the_grace_is_configurable_and_a_cut_off_turn_waits_for_its_check_
     sent = _capture(monkeypatch)
     clock = _Clock()
     store = helper.MemoryStore(clock)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     config = {**_CONFIG, "llm.transcript.audit.grace": "2h"}
     cut_off = {**_TURN, "stop_reason": "max_tokens", "content": [{"type": "text", "text": "Th"}]}
     _install_backend(monkeypatch, _FakeClient(cut_off), config)
@@ -258,7 +259,7 @@ async def test_without_an_audit_store_a_turn_sends_nothing_and_the_retention_app
 ) -> None:
     sent = _capture(monkeypatch)
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     config = {"llm.transcript.store": "memory"}
     conversation = await _first_turn(monkeypatch, config)
     await _closing_turn(monkeypatch, config, conversation)
@@ -272,8 +273,8 @@ async def test_a_send_that_fails_is_logged_and_never_refuses_the_turn(
     """The route is not registered (the boot did not run, or the function is gone): the bus
     answers 404, the turn is still answered, and the sweep's job is noted in the log."""
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_store", store)
-    monkeypatch.setattr(helper, "_post_office", PostOffice(registry=FunctionRegistry()))
+    set_attribute(monkeypatch, helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_post_office", PostOffice(registry=FunctionRegistry()))
     caplog.set_level(logging.WARNING)
     conversation = await _first_turn(monkeypatch, _CONFIG)
     assert await store.load(conversation) is not None
@@ -320,8 +321,8 @@ async def test_a_write_event_persists_the_turn_row_and_the_conversation_row(
     and the blocks it got back - upserts the conversation row and marks the record audited."""
     audit = helper.MemoryAuditStore()
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _capture(monkeypatch)
     with trace_context(_TRACE_ID, _TRACE_PATH, my_correlation_id="corr-1"):
         conversation = await _first_turn(monkeypatch, _CONFIG)
@@ -402,8 +403,8 @@ async def test_a_failed_write_is_logged_by_type_and_the_check_repairs_it_before_
     reaches the log as a type and a SQLSTATE, never as the row the database quotes."""
     audit = _FlakyAudit(failures=1)
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _capture(monkeypatch)
     caplog.set_level(logging.INFO)
     conversation = await _first_turn(monkeypatch, _CONFIG)
@@ -434,8 +435,8 @@ async def test_the_check_releases_a_closed_record_to_its_retention_and_marks_it(
     audit = helper.MemoryAuditStore()
     clock = _Clock()
     store = helper.MemoryStore(clock)
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _capture(monkeypatch)
     conversation = await _first_turn(monkeypatch, _CONFIG)
     await _closing_turn(monkeypatch, _CONFIG, conversation, retention="30m")
@@ -452,8 +453,8 @@ async def test_a_check_never_releases_an_open_record(monkeypatch: pytest.MonkeyP
     audit = helper.MemoryAuditStore()
     clock = _Clock()
     store = helper.MemoryStore(clock)
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _capture(monkeypatch)
     conversation = await _first_turn(monkeypatch, _CONFIG)
     await helper.transcript_audit({}, {"conversation": conversation, "check": True})
@@ -473,8 +474,8 @@ async def test_a_record_that_is_gone_or_from_before_version_2_is_handled_by_name
 ) -> None:
     audit = helper.MemoryAuditStore()
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _configure(monkeypatch)
     caplog.set_level(logging.INFO)
     gone = "e" * 32
@@ -502,11 +503,11 @@ async def test_the_mailbox_runs_the_write_and_the_check_in_order(
     instance; the check behind the closing write finds every turn and releases the record."""
     registry = FunctionRegistry()
     registry.register(helper.AUDIT_ROUTE, helper.transcript_audit, instances=1, private=True)
-    monkeypatch.setattr(helper, "_post_office", PostOffice(registry=registry))
+    set_attribute(monkeypatch, helper, "_post_office", PostOffice(registry=registry))
     audit = helper.MemoryAuditStore()
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     try:
         conversation = await _first_turn(monkeypatch, _CONFIG)
         await _closing_turn(monkeypatch, _CONFIG, conversation)
@@ -529,7 +530,7 @@ async def test_the_sweep_sends_a_check_for_every_record_whose_audit_lags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     sent = _capture(monkeypatch)
     _configure(monkeypatch)
     behind, current, gone = "a" * 32, "b" * 32, "c" * 32
@@ -719,8 +720,10 @@ def test_the_postgres_store_is_built_from_its_connection_keys(
         "llm.transcript.audit.postgres.ssl": "false",
         "llm.transcript.audit.postgres.timeout.ms": "2500",
     }
-    monkeypatch.setattr(helper, "_audit", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: settings.get(key, default))
+    set_attribute(monkeypatch, helper, "_audit", None)
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, default=None: settings.get(key, default)
+    )
     store = helper.get_audit_store()
     assert isinstance(store, helper.PostgresAuditStore)
     assert helper.get_audit_store() is store, "built once"
@@ -738,9 +741,9 @@ def test_the_postgres_store_is_built_from_its_connection_keys(
     assert (pool.min_size, pool.max_size, pool.timeout) == (1, 4, 2.5)
     assert store._timeout_s == 2.5
     # the defaults: localhost, the mercury database, TLS required, no credential in a file
-    monkeypatch.setattr(helper, "_audit", None)
-    monkeypatch.setattr(
-        helper, "_prop",
+    set_attribute(monkeypatch, helper, "_audit", None)
+    set_attribute(
+        monkeypatch, helper, "_prop",
         lambda key, default=None: "postgres" if key == "llm.transcript.audit" else default,
     )  # fmt: skip
     pool = helper.get_audit_store()._pool
@@ -753,9 +756,9 @@ def test_the_postgres_store_is_built_from_its_connection_keys(
 def test_the_postgres_store_without_psycopg_is_a_503_that_names_the_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(helper, "_audit", None)
+    set_attribute(monkeypatch, helper, "_audit", None)
     _configure(monkeypatch)
-    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    set_attribute(monkeypatch, helper.importlib.util, "find_spec", lambda _name: None)
     with pytest.raises(AppException) as raised:
         helper.get_audit_store()
     assert raised.value.status == 503
@@ -765,14 +768,14 @@ def test_the_postgres_store_without_psycopg_is_a_503_that_names_the_extra(
 def test_an_audit_store_that_is_not_configured_or_unknown_is_named(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(helper, "_audit", None)
-    monkeypatch.setattr(helper, "_prop", lambda _key, default=None: default)
+    set_attribute(monkeypatch, helper, "_audit", None)
+    set_attribute(monkeypatch, helper, "_prop", lambda _key, default=None: default)
     assert helper.audit_configured() is False
     with pytest.raises(AppException) as raised:
         helper.get_audit_store()
     assert raised.value.status == 503
     assert "llm.transcript.audit" in raised.value.message
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: "mongo" if "audit" in key else default)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: "mongo" if "audit" in key else default)
     with pytest.raises(AppException) as raised:
         helper.get_audit_store()
     assert raised.value.status == 500
@@ -786,8 +789,8 @@ async def test_the_boot_registers_the_function_once_opens_the_store_and_starts_t
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     pool = _FakePool()
-    monkeypatch.setattr(helper, "_audit", helper.PostgresAuditStore(pool))
-    monkeypatch.setattr(helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_audit", helper.PostgresAuditStore(pool))
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
     _configure(monkeypatch, **{"llm.transcript.audit.sweep.ms": "50"})
     caplog.set_level(logging.INFO)
     await helper.audit_boot()
@@ -813,8 +816,8 @@ async def test_a_store_that_does_not_answer_at_boot_is_logged_and_the_applicatio
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     pool = _FakePool(open_error=TimeoutError("no server at 127.0.0.1:5432"))
-    monkeypatch.setattr(helper, "_audit", helper.PostgresAuditStore(pool))
-    monkeypatch.setattr(helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_audit", helper.PostgresAuditStore(pool))
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
     _configure(monkeypatch, **{"llm.transcript.audit.sweep.ms": "0"})
     caplog.set_level(logging.WARNING)
     await helper.audit_boot()
@@ -826,9 +829,9 @@ async def test_a_store_that_does_not_answer_at_boot_is_logged_and_the_applicatio
 async def test_a_configured_driver_that_is_not_installed_stops_the_application_by_name(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(helper, "_audit", None)
+    set_attribute(monkeypatch, helper, "_audit", None)
     _configure(monkeypatch)
-    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    set_attribute(monkeypatch, helper.importlib.util, "find_spec", lambda _name: None)
     caplog.set_level(logging.ERROR)
     with pytest.raises(SystemExit):
         await helper.audit_boot()
@@ -857,8 +860,8 @@ async def test_an_audit_duration_that_is_malformed_stops_the_application_by_name
     settings: a malformed one stops the start before the store is opened or the sweep started -
     it never surfaces on a turn's save, after the model was called."""
     pool = _FakePool()
-    monkeypatch.setattr(helper, "_audit", helper.PostgresAuditStore(pool))
-    monkeypatch.setattr(helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_audit", helper.PostgresAuditStore(pool))
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
     _configure(monkeypatch, **{key: value})
     caplog.set_level(logging.ERROR)
     with pytest.raises(SystemExit):
@@ -870,8 +873,8 @@ async def test_an_audit_duration_that_is_malformed_stops_the_application_by_name
 
 
 async def test_the_boot_does_nothing_without_an_audit_store(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(helper, "_sweep_task", None)
-    monkeypatch.setattr(helper, "_prop", lambda _key, default=None: default)
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_prop", lambda _key, default=None: default)
     await helper.audit_boot()
     assert helper._sweep_task is None
 
@@ -936,8 +939,8 @@ async def test_the_rows_land_on_a_live_postgres(monkeypatch: pytest.MonkeyPatch)
     audit = helper.PostgresAuditStore(pool, 10.0)
     await audit.open()
     store = helper.MemoryStore()
-    monkeypatch.setattr(helper, "_audit", audit)
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_audit", audit)
+    set_attribute(monkeypatch, helper, "_store", store)
     _capture(monkeypatch)
     conversation = None
     try:
@@ -1021,11 +1024,11 @@ class _SingleRig:
         self.registry.register(
             helper.AUDIT_ROUTE, helper.transcript_audit, instances=1, private=True
         )
-        monkeypatch.setattr(helper, "_post_office", PostOffice(registry=self.registry))
+        set_attribute(monkeypatch, helper, "_post_office", PostOffice(registry=self.registry))
         self.audit = audit or helper.MemoryAuditStore()
         self.store = store or helper.MemoryStore()
-        monkeypatch.setattr(helper, "_audit", self.audit)
-        monkeypatch.setattr(helper, "_store", self.store)
+        set_attribute(monkeypatch, helper, "_audit", self.audit)
+        set_attribute(monkeypatch, helper, "_store", self.store)
         self.events: list[dict[str, Any]] = []
         deliver = helper._audit_send
 
@@ -1033,7 +1036,7 @@ class _SingleRig:
             self.events.append(event)
             await deliver(event)
 
-        monkeypatch.setattr(helper, "_audit_send", recording)
+        set_attribute(monkeypatch, helper, "_audit_send", recording)
 
     @staticmethod
     async def settled(done: Any) -> None:
@@ -1142,7 +1145,7 @@ async def test_the_reply_does_not_wait_for_the_save_and_the_shutdown_drains_it(
             return await super().save(conversation, expected, record, ttl_s)
 
     rig = _SingleRig(monkeypatch, store=_SlowStore())
-    monkeypatch.setattr(helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
     try:
         _install_backend(monkeypatch, _FakeClient(_ANSWER), _SINGLE)
         reply = await asyncio.wait_for(helper.llm_chat({}, {"prompt": "hello"}), timeout=1)
@@ -1175,7 +1178,7 @@ async def test_a_working_store_that_fails_is_logged_by_type_and_never_refuses_th
         assert reply["text"] == "REPLY-MARKER-1"
         assert rig.events == []
         assert "transcript.audit single call not saved - ConnectionError" in caplog.text
-        monkeypatch.setattr(helper, "_store", None)  # and with no working store at all
+        set_attribute(monkeypatch, helper, "_store", None)  # and with no working store at all
         _install_backend(monkeypatch, _FakeClient(_ANSWER), {**_SINGLE, "llm.transcript.store": ""})
         assert (await helper.llm_chat({}, {"prompt": "PROMPT-MARKER-1"}))["text"] == "REPLY-MARKER-1"
         await rig.settled(lambda: True)
@@ -1238,8 +1241,8 @@ async def test_a_loop_turn_is_not_a_single_call(monkeypatch: pytest.MonkeyPatch)
 async def test_single_calls_without_a_working_store_stop_the_application_by_name(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(helper, "_audit", helper.MemoryAuditStore())
-    monkeypatch.setattr(helper, "_sweep_task", None)
+    set_attribute(monkeypatch, helper, "_audit", helper.MemoryAuditStore())
+    set_attribute(monkeypatch, helper, "_sweep_task", None)
     _configure(monkeypatch, **{"llm.transcript.audit.single": "true", "llm.transcript.store": ""})
     caplog.set_level(logging.ERROR)
     with pytest.raises(SystemExit):

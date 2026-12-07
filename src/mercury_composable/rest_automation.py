@@ -974,7 +974,8 @@ class RestAutomation:
         except (AppException, DeliveryTimeout) as e:
             # the Rust port's resilient divergence: log and serve the file anyway - one line, as the
             # engines log it, without a traceback
-            log.error("Unable to filter static content HTTP-GET %s - %s", route, e)
+            log.error(  # NOSONAR - one line as the engines log it, without a traceback
+                "Unable to filter static content HTTP-GET %s - %s", route, e)
         return filter_headers, None
 
     async def _run_filter(self, request: web.Request, service: ServiceDef,

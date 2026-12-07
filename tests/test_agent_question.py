@@ -35,6 +35,7 @@ from aiohttp import web
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
+from patching import set_attribute
 
 from mercury_composable import (
     FunctionRegistry,
@@ -296,7 +297,7 @@ async def test_time_cases(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     case = _case("time_cases", name)
     moment = aq.parse_iso(case["text"])
     reader = _RecordingReader()
-    monkeypatch.setattr(aq, "_reader", reader)
+    set_attribute(monkeypatch, aq, "_reader", reader)
     request = aq.AsyncHttpRequest().set_query_parameter("before", case["text"]).to_map()
     if case["ms"] is None:
         assert moment is None
@@ -1059,7 +1060,7 @@ async def test_the_oauth2_mode_guards_every_read_and_the_click(
                                     serialization.NoEncryption())
     configure({**BASE, aq.AUTH: "oauth2", aq.OAUTH2_ISSUER: ISSUER, aq.OAUTH2_AUDIENCE: AUDIENCE,
                aq.OAUTH2_JWKS_URL: f"{base}/jwks", aq.OAUTH2_CLIENT_ID: "agent-question-ui"})
-    monkeypatch.setattr(aq, "_verifier", None)
+    set_attribute(monkeypatch, aq, "_verifier", None)
     now = int(datetime.now(UTC).timestamp())
     token = jwt.encode({"iss": ISSUER, "aud": AUDIENCE, "sub": "u-17", "preferred_username": "operator-17",
                         "iat": now, "exp": now + 300}, pem, algorithm="RS256", headers={"kid": "k1"})
@@ -1309,7 +1310,7 @@ async def test_the_platform_hooks_mount_the_routes_and_run_the_boot(
 ) -> None:
     configure(BASE)
     fresh = Platform(FunctionRegistry())
-    monkeypatch.setattr(aq, "platform", fresh)
+    set_attribute(monkeypatch, aq, "platform", fresh)
     aq._attach()
     app = fresh.create_app()
     assert len(app.on_shutdown) == 1, "the streams end on shutdown, before the host waits for the requests in flight"

@@ -30,6 +30,7 @@ import httpx2
 import pytest
 from anthropic.lib.bedrock import AsyncAnthropicBedrock, AsyncAnthropicBedrockMantle
 from anthropic.types import RedactedThinkingBlock, TextBlock, ThinkingBlock, ToolUseBlock
+from patching import set_attribute
 
 from mercury_composable import AppException, FunctionRegistry
 
@@ -222,19 +223,23 @@ def _install_backend(
     monkeypatch: pytest.MonkeyPatch, client: Any, config: dict[str, str] | None = None
 ) -> None:
     settings = dict(config or {})
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: settings.get(key, default))
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, default=None: settings.get(key, default)
+    )
     # the fake client under the shape of the backend the case names (the Claude API by default)
     backend = helper.backend_for(
         settings.get("llm.backend", helper.DEFAULT_BACKEND),
         client,
         settings.get("llm.aws.api", helper.AWS_API_MANTLE),
     )
-    monkeypatch.setattr(helper, "_backend", backend)
+    set_attribute(monkeypatch, helper, "_backend", backend)
 
 
 def _install_writer(monkeypatch: pytest.MonkeyPatch) -> _FakeWriter:
     out = _FakeWriter()
-    monkeypatch.setattr(helper, "EventStreamWriter", SimpleNamespace(from_request=lambda _e: out))
+    set_attribute(
+        monkeypatch, helper, "EventStreamWriter", SimpleNamespace(from_request=lambda _e: out)
+    )
     return out
 
 
@@ -384,9 +389,9 @@ async def _run_loop_case(
         store = helper.MemoryStore(clock)
     elif config.get("llm.transcript.store") == "memory":
         store = helper.RedisStore(redis_client or _fake_redis())
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     ids = iter(case["conversation_ids"])
-    monkeypatch.setattr(helper, "_new_conversation_id", lambda: next(ids))
+    set_attribute(monkeypatch, helper, "_new_conversation_id", lambda: next(ids))
     first = case["conversation_ids"][0] if case["conversation_ids"] else None
     for index, step in enumerate(case["steps"]):
         clock.now += step.get("advance_s", 0)
@@ -490,7 +495,7 @@ async def _duration_turn(monkeypatch: pytest.MonkeyPatch, field: str, value: Any
     seconds it lives for ttl, its retention for retention - or the refusal, then with no call
     and no record."""
     store = helper.MemoryStore(lambda: 0)  # a clock at zero: the expiry is the seconds to live
-    monkeypatch.setattr(helper, "_store", store)
+    set_attribute(monkeypatch, helper, "_store", store)
     client = _FakeClient(_TURN)
     _install_backend(monkeypatch, client, _LOOP_CONFIG)
     body = {"prompt": "x", "tools": [_TOOL]} | ({} if value is _MISSING else {field: value})
@@ -507,7 +512,7 @@ async def _duration_turn(monkeypatch: pytest.MonkeyPatch, field: str, value: Any
 def _pages_read(monkeypatch: pytest.MonkeyPatch, value: Any) -> Any:
     """attachments[0].pages as the request check reads it: the ranges, None for the whole
     document, or the refusal."""
-    monkeypatch.setattr(helper, "_prop", lambda _key, default=None: default)
+    set_attribute(monkeypatch, helper, "_prop", lambda _key, default=None: default)
     entry = {"path": "form.pdf"} if value is _MISSING else {"path": "form.pdf", "pages": value}
     try:
         request = helper.prepare({"prompt": "x", "attachments": [entry]}, streaming=False)
@@ -603,9 +608,11 @@ def test_a_switch_is_read_as_the_node_twin_reads_it(
     config: dict[str, Any] = dict(_BOTH_STORES)
     if probe["value"] is not None:
         config[key] = probe["value"]
-    monkeypatch.setattr(helper, "_prop", lambda name, fallback=None: config.get(name, fallback))
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(helper, "_audit", None)
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda name, fallback=None: config.get(name, fallback)
+    )
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(monkeypatch, helper, "_audit", None)
     try:
         answer: Any = tls()
     except AppException as exc:
@@ -661,13 +668,15 @@ async def test_a_setting_that_is_wrong_stops_the_start_by_name(
     """A start-up step with the case's settings: it passes without a word, or it logs the
     refusal in its own voice and stops the application."""
     config: dict[str, str] = case["config"]
-    monkeypatch.setattr(helper, "_prop", lambda key, fallback=None: config.get(key, fallback))
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, fallback=None: config.get(key, fallback)
+    )
     for built in ("_store", "_audit", "_sweep_task", "_attachments_root"):
-        monkeypatch.setattr(helper, built, None)
+        set_attribute(monkeypatch, helper, built, None)
     # a registry of the test's own: a start that passes registers the audit function in it
-    monkeypatch.setattr(helper, "default_registry", FunctionRegistry())
-    monkeypatch.setattr(helper.PostgresAuditStore, "open", _no_database)
-    monkeypatch.setattr(helper.PostgresAuditStore, "close", _no_database)
+    set_attribute(monkeypatch, helper, "default_registry", FunctionRegistry())
+    set_attribute(monkeypatch, helper.PostgresAuditStore, "open", _no_database)
+    set_attribute(monkeypatch, helper.PostgresAuditStore, "close", _no_database)
     boot = getattr(helper, f"{case['boot']}_boot")
     refused = case["refused"]
     caplog.set_level(logging.ERROR)
@@ -722,7 +731,7 @@ _LOOP_CONFIG = {"llm.transcript.store": "memory"}
 async def test_a_loop_turn_logs_status_and_usage_and_never_content(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(helper, "_store", helper.MemoryStore())
+    set_attribute(monkeypatch, helper, "_store", helper.MemoryStore())
     _install_backend(monkeypatch, _FakeClient(_TURN), _LOOP_CONFIG)
     caplog.set_level(logging.DEBUG)
     reply = await helper.llm_chat(
@@ -745,8 +754,10 @@ async def test_a_loop_turn_annotates_its_status_turn_and_cache_usage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: dict[str, Any] = {}
-    monkeypatch.setattr(helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value))
-    monkeypatch.setattr(helper, "_store", helper.MemoryStore())
+    set_attribute(
+        monkeypatch, helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value)
+    )
+    set_attribute(monkeypatch, helper, "_store", helper.MemoryStore())
     _install_backend(monkeypatch, _FakeClient(_TURN), _LOOP_CONFIG)
     await helper.llm_chat({}, {"prompt": "x", "tools": [_TOOL]})
     assert seen == {
@@ -787,14 +798,14 @@ async def test_a_store_that_cannot_be_reached_is_a_503_by_name(
 ) -> None:
     _install_backend(monkeypatch, _FakeClient(_TURN), _LOOP_CONFIG)
     refused = ConnectionError("Connection refused")
-    monkeypatch.setattr(helper, "_store", _BrokenStore(save=refused))
+    set_attribute(monkeypatch, helper, "_store", _BrokenStore(save=refused))
     with pytest.raises(AppException) as raised:
         await helper.llm_chat({}, {"prompt": "x", "tools": [_TOOL]})
     assert raised.value.status == 503
     assert raised.value.message == (
         "transcript store unreachable - ConnectionError: Connection refused"
     )
-    monkeypatch.setattr(helper, "_store", _BrokenStore(load=TimeoutError("Timeout reading")))
+    set_attribute(monkeypatch, helper, "_store", _BrokenStore(load=TimeoutError("Timeout reading")))
     body = {"tools": [_TOOL], "conversation": "0" * 32, "turn": 1, "results": []}
     with pytest.raises(AppException) as raised:
         await helper.llm_chat({}, body)
@@ -809,8 +820,8 @@ async def test_a_turn_that_loses_the_compare_and_set_is_a_409(
     conversation never forks - the model was called, and the turn is reported as duplicated."""
     client = _FakeClient(_TURN)
     _install_backend(monkeypatch, client, _LOOP_CONFIG)
-    monkeypatch.setattr(helper, "_store", _BrokenStore(save=False))
-    monkeypatch.setattr(helper, "_new_conversation_id", lambda: "0" * 32)
+    set_attribute(monkeypatch, helper, "_store", _BrokenStore(save=False))
+    set_attribute(monkeypatch, helper, "_new_conversation_id", lambda: "0" * 32)
     with pytest.raises(AppException) as raised:
         await helper.llm_chat({}, {"prompt": "x", "tools": [_TOOL]})
     assert raised.value.status == 409
@@ -825,8 +836,10 @@ async def test_health_reports_the_transcript_store(monkeypatch: pytest.MonkeyPat
 
 
 def test_the_memory_store_is_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: _LOOP_CONFIG.get(key, default))
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, default=None: _LOOP_CONFIG.get(key, default)
+    )
     store = helper.get_store()
     assert isinstance(store, helper.MemoryStore)
     assert helper.get_store() is store
@@ -887,8 +900,10 @@ def test_the_redis_store_is_built_from_its_connection_keys(monkeypatch: pytest.M
         "llm.transcript.redis.database": "2",
         "llm.transcript.redis.timeout.ms": "1500",
     }
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: settings.get(key, default))
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, default=None: settings.get(key, default)
+    )
     store = helper.get_store()
     assert isinstance(store, helper.RedisStore)
     pool = store._client.connection_pool
@@ -903,13 +918,14 @@ def test_the_redis_store_is_built_from_its_connection_keys(monkeypatch: pytest.M
 def test_the_redis_store_without_redis_is_a_503_that_names_the_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(
+        monkeypatch,
         helper,
         "_prop",
         lambda key, default=None: "redis" if key == "llm.transcript.store" else default,
     )
-    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    set_attribute(monkeypatch, helper.importlib.util, "find_spec", lambda _name: None)
     with pytest.raises(AppException) as raised:
         helper.get_store()
     assert raised.value.status == 503
@@ -921,13 +937,14 @@ async def test_the_redis_store_without_redis_stops_the_start_by_name(
 ) -> None:
     """The store is built when the helper starts, so a client that is not installed is found
     then, as the audit store's driver is, and not on the first loop turn."""
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(
+        monkeypatch,
         helper,
         "_prop",
         lambda key, default=None: "redis" if key == "llm.transcript.store" else default,
     )
-    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    set_attribute(monkeypatch, helper.importlib.util, "find_spec", lambda _name: None)
     caplog.set_level(logging.ERROR)
     with pytest.raises(SystemExit):
         await helper.settings_boot()
@@ -1085,7 +1102,9 @@ async def test_batch_timing_is_off_by_default(
 
 async def test_usage_rides_the_trace_annotations(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, Any] = {}
-    monkeypatch.setattr(helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value))
+    set_attribute(
+        monkeypatch, helper, "annotate_trace", lambda key, value: seen.__setitem__(key, value)
+    )
     provider = {
         "kind": "message", "model": "claude-opus-5-5", "stop_reason": "end_turn",
         "deltas": ["ok"], "usage": {"input_tokens": 20, "output_tokens": 4},
@@ -1129,7 +1148,7 @@ def test_refusal_fallbacks_only_for_the_models_that_support_them(
 def test_a_backend_can_spell_the_model_id_its_own_way(monkeypatch: pytest.MonkeyPatch) -> None:
     """The seam for a second route to the models: its model ids may carry a prefix."""
     client = _FakeClient(None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: default)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: default)
     backend = helper.Backend(
         "anthropic", client, True, provider_model=lambda model: f"anthropic.{model}"
     )
@@ -1142,7 +1161,7 @@ def test_a_route_without_server_side_fallbacks_never_sends_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeClient(None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: default)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: default)
     backend = helper.Backend("anthropic", client, supports_fallbacks=False)
     request = helper.prepare({"prompt": "x"}, streaming=False)
     api, kwargs = helper._plan(request, backend)
@@ -1184,9 +1203,10 @@ def test_the_real_client_reports_a_credential_it_was_given() -> None:
 def test_an_unknown_backend_is_a_501_that_names_what_is_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(helper, "_backend", None)
-    monkeypatch.setattr(
-        helper, "_prop", lambda key, default=None: "vertex" if key == "llm.backend" else default
+    set_attribute(monkeypatch, helper, "_backend", None)
+    set_attribute(
+        monkeypatch, helper, "_prop",
+        lambda key, default=None: "vertex" if key == "llm.backend" else default,
     )
     with pytest.raises(AppException) as raised:
         helper.get_backend()
@@ -1196,8 +1216,8 @@ def test_an_unknown_backend_is_a_501_that_names_what_is_served(
 
 
 def test_the_default_backend_is_the_anthropic_client(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(helper, "_backend", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: default)
+    set_attribute(monkeypatch, helper, "_backend", None)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: default)
     backend = helper.get_backend()
     assert backend.name == "anthropic"
     assert backend.supports_fallbacks is True
@@ -1228,8 +1248,8 @@ def _bedrock_settings(monkeypatch: pytest.MonkeyPatch, **settings: str) -> None:
     and config files pointed nowhere, the instance metadata lookup switched off, so every
     check below stays local and deterministic."""
     config = {"llm.backend": "bedrock", **settings}
-    monkeypatch.setattr(helper, "_backend", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: config.get(key, default))
+    set_attribute(monkeypatch, helper, "_backend", None)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: config.get(key, default))
     for name in _AWS_ENVIRONMENT:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent/aws/credentials")
@@ -1319,7 +1339,7 @@ def test_the_bedrock_backend_without_boto3_is_a_503_that_names_the_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _bedrock_settings(monkeypatch, **{"llm.aws.region": "us-east-1"})
-    monkeypatch.setattr(helper.importlib.util, "find_spec", lambda _name: None)
+    set_attribute(monkeypatch, helper.importlib.util, "find_spec", lambda _name: None)
     with pytest.raises(AppException) as raised:
         helper.get_backend()
     assert raised.value.status == 503
@@ -1346,7 +1366,7 @@ async def test_bedrock_health_reports_the_region_and_resolves_the_aws_chain(
     monkeypatch.delenv("AWS_ACCESS_KEY_ID")
     monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "test-only-token")
-    monkeypatch.setattr(helper, "_backend", None)  # the key is read when the client is built
+    set_attribute(monkeypatch, helper, "_backend", None)  # the key is read when the client is built
     assert await helper.llm_health({"type": "health"}, None) == "llm.helper is running fine"
 
 

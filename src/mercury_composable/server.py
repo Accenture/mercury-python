@@ -375,27 +375,10 @@ class EventApiServer:
             try:
                 first = await asyncio.wait_for(queue.get(), ttl / 1000)
             except TimeoutError:
-                log.warning("Event %s timeout for %d ms (trace_id=%s)",
-                            event.to, ttl, event.trace_id)
-                if rpc:
-                    timeout = EventEnvelope().set_status(408).set_body(f"Timeout for {ttl} ms")
-                    rpc.record_function(event.sender, timeout, dispatched, started)
-                if edge:
-                    edge.record_edge(408, f"Timeout for {ttl} ms")
-                return _transport_error(408, f"Timeout for {ttl} ms")
+                return self._interceptor_timeout(event, ttl, rpc, edge, dispatched, started)
             marker = stream_signal(first)
             if marker is None:
-                # the classic single-shot reply (a manual answer, or the bus's
-                # error contract for an uncaught interceptor exception)
-                log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
-                         event.to, first.get_status(), first.exec_time, event.trace_id)
-                response, status, error = _relay(event.to, first)
-                if rpc:
-                    # the function answered - its own record stands whatever becomes of the reply
-                    rpc.record_function(event.sender, first, dispatched, started)
-                if edge:
-                    edge.record_edge(status, error)
-                return response
+                return self._single_shot(event, first, rpc, edge, dispatched, started)
             if not capable:
                 # a streaming reply cannot ride a single-shot response
                 if edge:
@@ -417,6 +400,36 @@ class EventApiServer:
             return response
         finally:
             bus.close_sink(sink_route)
+
+    @staticmethod
+    def _interceptor_timeout(event: EventEnvelope, ttl: int, rpc: _Edge | None,
+                             edge: _Edge | None, dispatched: str,
+                             started: float) -> web.Response:
+        """An interceptor that sent no first reply in time: the 408, recorded for the function
+        of a request-response call and at the edge."""
+        log.warning("Event %s timeout for %d ms (trace_id=%s)",
+                    event.to, ttl, event.trace_id)
+        if rpc:
+            timeout = EventEnvelope().set_status(408).set_body(f"Timeout for {ttl} ms")
+            rpc.record_function(event.sender, timeout, dispatched, started)
+        if edge:
+            edge.record_edge(408, f"Timeout for {ttl} ms")
+        return _transport_error(408, f"Timeout for {ttl} ms")
+
+    @staticmethod
+    def _single_shot(event: EventEnvelope, first: EventEnvelope, rpc: _Edge | None,
+                     edge: _Edge | None, dispatched: str, started: float) -> web.Response:
+        """The classic single-shot reply of an interceptor: a manual answer, or the bus's error
+        contract for an uncaught interceptor exception."""
+        log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
+                 event.to, first.get_status(), first.exec_time, event.trace_id)
+        response, status, error = _relay(event.to, first)
+        if rpc:
+            # the function answered - its own record stands whatever becomes of the reply
+            rpc.record_function(event.sender, first, dispatched, started)
+        if edge:
+            edge.record_edge(status, error)
+        return response
 
     async def _stream_response(self, request: web.Request,
                                queue: asyncio.Queue[EventEnvelope],
@@ -642,6 +655,7 @@ class AccessLogger(AbstractAccessLogger):
     def enabled(self) -> bool:
         return self.logger.isEnabledFor(logging.INFO)
 
+    # the third parameter keeps the name that aiohttp's AbstractAccessLogger gives it
     def log(self, request: web.BaseRequest, response: web.StreamResponse, time: float) -> None:
         if not self.enabled:
             return

@@ -13,6 +13,7 @@ import aiohttp
 import pytest
 import pytest_asyncio
 from aiohttp import web
+from patching import set_attribute
 
 from mercury_composable import (
     AppException,
@@ -596,8 +597,8 @@ class _Clock:
 def drive_clock(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> _Clock:
     """Put a module's waits and its reading of the clock under the test's control."""
     clock = _Clock()
-    monkeypatch.setattr(module, "asyncio",
-                        SimpleNamespace(get_running_loop=lambda: clock, wait_for=clock.wait_for))
+    set_attribute(monkeypatch, module, "asyncio",
+                  SimpleNamespace(get_running_loop=lambda: clock, wait_for=clock.wait_for))
     return clock
 
 

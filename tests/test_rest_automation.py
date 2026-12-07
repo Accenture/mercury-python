@@ -243,8 +243,9 @@ def test_vectors_upload_cases(vectors: dict[str, Any]):
     for case in vectors["upload_cases"]:
         bound = case.get("bound", UPLOAD_BOUND)
         if "error" in case:
+            body = _upload_body(case)
             with pytest.raises(AppException) as raised:
-                parse_upload(_upload_body(case), case["content_type"], bound)
+                parse_upload(body, case["content_type"], bound)
             assert raised.value.status == case["status"], case["name"]
             assert raised.value.message == case["error"], case["name"]
             continue

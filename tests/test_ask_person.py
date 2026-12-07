@@ -44,6 +44,7 @@ from aiohttp import web
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
+from patching import set_attribute
 
 from mercury_composable import FunctionRegistry, Platform, PostOffice, app_config, default_registry
 from mercury_composable.server import EventApiServer
@@ -338,14 +339,17 @@ def test_a_wait_ends_before_the_year_10000_whenever_it_was_requested() -> None:
     """requested_at is now when the message names none: a ttl that carries now past the year 9999 is the 400 a
     requested_at of that year gets - where the expiry was an OverflowError no caller could read - and a message
     that was never validated is refused the same way when its event is built."""
+    past_the_bound = approval_message(ttl="2913000d")
     with pytest.raises(ask.AppException) as refused:
-        ask.validate_message(approval_message(ttl="2913000d"))
+        ask.validate_message(past_the_bound)
     assert (refused.value.status, refused.value.message) == (400, "ttl must end before the year 10000")
     message = ask.validate_message(approval_message(ttl="2800000d"))
     event = ask.build_event(message, KEY.encode(), REPLY_URL)
     assert ask.parse_iso(event["expires_at"]) - ask.parse_iso(event["requested_at"]) == timedelta(days=2_800_000)
+    never_validated = dataclasses.replace(message, ttl_ms=ask.MAX_WHOLE)
+    key = KEY.encode()
     with pytest.raises(ask.AppException) as unchecked:
-        ask.build_event(dataclasses.replace(message, ttl_ms=ask.MAX_WHOLE), KEY.encode(), REPLY_URL)
+        ask.build_event(never_validated, key, REPLY_URL)
     assert (unchecked.value.status, unchecked.value.message) == (400, "ttl must end before the year 10000")
 
 
@@ -661,7 +665,7 @@ async def test_a_channel_named_as_a_member_every_object_has_is_a_route_nobody_se
     __proto__ with none is looked for in this process and, as nobody serves it, reported as any missing route."""
     settings = configure({**BASE, ask.CHANNELS: ["constructor", "__proto__", "ask.test.nobody"]})
     registry = FunctionRegistry()
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=registry))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=registry))
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     try:
         delivered = await ask.deliver(event, settings)
@@ -764,7 +768,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
     settings = configure({**BASE, ask.AUDIT_TIMEOUT: "1s"})
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     # no recorder anywhere: the write is refused by the bus and logged by type
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=FunctionRegistry()))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=FunctionRegistry()))
     with caplog.at_level("WARNING"):
         assert await ask.record({"record": event}, settings) is False
     assert "question.audit did not record" in caplog.text
@@ -775,7 +779,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
         return {"recorded": False, "error": "OperationalError sqlstate=08006"}
 
     registry.register(ask.AUDIT_ROUTE, failing, instances=1, private=True)
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=registry))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=registry))
     caplog.clear()
     with caplog.at_level("WARNING"):
         assert await ask.record({"answer": {}}, settings) is False
@@ -789,7 +793,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
         async def record(self, _event: Any, _now: str) -> Any:
             raise RuntimeError("the row would be quoted here")
 
-    monkeypatch.setattr(ask, "_store", Broken())
+    set_attribute(monkeypatch, ask, "_store", Broken())
     caplog.clear()
     with caplog.at_level("WARNING"):
         assert await ask.question_audit({}, {"record": event}) == {"recorded": False, "error": "RuntimeError"}
@@ -1171,7 +1175,7 @@ async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how
                ask.REPLY_AUTH: "oauth2", ask.OAUTH2_ISSUER: ISSUER, ask.OAUTH2_AUDIENCE: AUDIENCE,
                ask.OAUTH2_JWKS_URL: f"{engine_url}/jwks", ask.OAUTH2_CLIENT_ID: "ask-page",
                ask.APP_TOKEN: APP_TOKEN})
-    monkeypatch.setattr(ask, "_verifier", None)
+    set_attribute(monkeypatch, ask, "_verifier", None)
     now = int(time.time())
     claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "u-17", "preferred_username": "operator-17",
               "iat": now, "exp": now + 300}
@@ -1384,7 +1388,7 @@ async def test_a_row_past_the_whole_numbers_a_double_holds_is_told_by_the_number
     largest, past = 2**63 - 1, 2**53 + 1
     row = ask.row_from_record(_record(id=largest, seq=past))
     assert (str(row.id), str(row.seq)) == ("9223372036854775807", "9007199254740993")
-    monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(_FakePool([_record(id=largest, seq=past)]), 2.5))
+    set_attribute(monkeypatch, ask, "_store", ask.PostgresQuestionStore(_FakePool([_record(id=largest, seq=past)]), 2.5))
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     with caplog.at_level("INFO"):
         answer = await ask.question_audit({}, {"record": event})
@@ -1402,7 +1406,7 @@ async def test_exact_cases_reach_the_record_with_every_digit(monkeypatch: pytest
                                 case["key"].encode(), case["reply_url"])
         assert event["ticket"] == case["ticket"]
         pool = _FakePool([_record()])
-        monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(pool, 2.5))
+        set_attribute(monkeypatch, ask, "_store", ask.PostgresQuestionStore(pool, 2.5))
         recorded = await ask.question_audit({}, {"record": event})
         assert recorded["recorded"] is True, case["name"]
         params = pool.log[-1][1]
@@ -1473,7 +1477,7 @@ async def test_the_boot_registers_the_recorder_and_a_silent_database_does_not_st
                ask.AUDIT_POSTGRES_PREFIX + "port": "9", ask.AUDIT_POSTGRES_PREFIX + "ssl": "false",
                ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": "300", ask.AUDIT_INSTANCES: "3"})
     fresh = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", fresh)
+    set_attribute(monkeypatch, ask, "platform", fresh)
     ask._attach()
     runner = web.AppRunner(fresh.create_app())
     with caplog.at_level("WARNING"):
@@ -1549,7 +1553,7 @@ async def test_the_platform_hooks_run_the_boot_and_fail_by_name(
 ) -> None:
     configure(BASE)
     fresh = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", fresh)
+    set_attribute(monkeypatch, ask, "platform", fresh)
     ask._attach()
     runner = web.AppRunner(fresh.create_app())
     with caplog.at_level("WARNING"):
@@ -1564,9 +1568,9 @@ async def test_the_platform_hooks_run_the_boot_and_fail_by_name(
     finally:
         await runner.cleanup()
     app_config().set(ask.TICKET_KEY, "")
-    monkeypatch.setattr(ask, "_settings", None)
+    set_attribute(monkeypatch, ask, "_settings", None)
     failing = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", failing)
+    set_attribute(monkeypatch, ask, "platform", failing)
     ask._attach()
     runner = web.AppRunner(failing.create_app())
     with pytest.raises(ask.AskError) as refused:

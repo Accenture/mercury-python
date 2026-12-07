@@ -30,7 +30,7 @@ import logging
 import os
 import re
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -84,19 +84,17 @@ class _Rule:
         self.grouped = pattern.groups > 0
 
     def apply(self, text: str) -> str:
-        written: list[str] | None = None
+        written: list[str] = []
         last = 0
         for match in self.pattern.finditer(text):
             start, end = match.span(1) if self.grouped else match.span()
             # the group took no part in this match, or the span holds no characters
             if start < last or start == end:
                 continue
-            if written is None:
-                written = []
             written.append(text[last:start])
             written.append(self.replacement)
             last = end
-        if written is None:
+        if not written:
             return text
         written.append(text[last:])
         return "".join(written)
@@ -176,24 +174,22 @@ class MaskingRules:
         return value
 
     def _map(self, value: Mapping[Any, Any], depth: int) -> Any:
-        copy: dict[Any, Any] | None = None
+        changed: dict[Any, Any] = {}
         for key, before in value.items():
             after = self._value(before, depth + 1)
             if after is not before:
-                if copy is None:
-                    copy = dict(value)
-                copy[key] = after
-        return value if copy is None else copy
+                changed[key] = after
+        if not changed:
+            return value
+        copy = dict(value)
+        copy.update(changed)
+        return copy
 
     def _list(self, value: list[Any] | tuple[Any, ...], depth: int) -> Any:
-        copy: list[Any] | None = None
-        for at, before in enumerate(value):
-            after = self._value(before, depth + 1)
-            if after is not before:
-                if copy is None:
-                    copy = list(value)
-                copy[at] = after
-        return value if copy is None else copy
+        written = [self._value(before, depth + 1) for before in value]
+        if all(after is before for after, before in zip(written, value, strict=True)):
+            return value
+        return written
 
     def __len__(self) -> int:
         return len(self._rules)
@@ -304,8 +300,9 @@ def _stand_in_class(kind: type[BaseException]) -> type[Exception]:
     key = (kind.__module__, kind.__qualname__)
     found = _STAND_INS.get(key)
     if found is None:
-        found = type(kind.__name__, (Exception,),
-                     {"__module__": kind.__module__, "__qualname__": kind.__qualname__})
+        found = cast("type[Exception]", type(
+            kind.__name__, (Exception,),
+            {"__module__": kind.__module__, "__qualname__": kind.__qualname__}))
         _STAND_INS[key] = found
     return found
 
@@ -361,36 +358,15 @@ class MaskingFilter(logging.Filter):
         its notes or its causes. An exception group is written as a group of the built-in class."""
         follow = depth < _MAX_CAUSES
         cause, context = exc.__cause__, exc.__context__
-        masked_cause = self._exception(cause, depth + 1) if cause is not None and follow else cause
-        if context is cause:
-            masked_context = masked_cause
-        else:
-            masked_context = (self._exception(context, depth + 1)
-                              if context is not None and follow else context)
-        notes: Any = getattr(exc, "__notes__", None)
-        masked_notes = [self.rules.mask(note) if isinstance(note, str) else note
-                        for note in notes] if isinstance(notes, list) else None
-        notes_changed = masked_notes is not None and any(
-            after is not before for after, before in zip(masked_notes, notes, strict=True))
-        stand_in: BaseException
+        masked_cause, masked_context = self._links(exc, depth, follow)
+        masked_notes, notes_changed = self._notes(exc)
+        rest_is_same = not notes_changed and masked_cause is cause and masked_context is context
         if isinstance(exc, BaseExceptionGroup):
-            text = exc.message
-            masked = self.rules.mask(text)
-            members = [self._exception(member, depth + 1) if follow else member
-                       for member in exc.exceptions]
-            members_changed = any(
-                after is not before for after, before in zip(members, exc.exceptions, strict=True))
-            if (masked is text and not members_changed and not notes_changed
-                    and masked_cause is cause and masked_context is context):
-                return exc
-            stand_in = BaseExceptionGroup(masked, members)
+            stand_in = self._group_stand_in(exc, depth, follow, rest_is_same)
         else:
-            text = str(exc)
-            masked = self.rules.mask(text)
-            if (masked is text and not notes_changed and masked_cause is cause
-                    and masked_context is context):
-                return exc
-            stand_in = _stand_in_class(type(exc))(masked)
+            stand_in = self._plain_stand_in(exc, rest_is_same)
+        if stand_in is None:
+            return exc
         stand_in.__traceback__ = exc.__traceback__
         stand_in.__cause__ = masked_cause
         stand_in.__context__ = masked_context
@@ -398,6 +374,49 @@ class MaskingFilter(logging.Filter):
         if masked_notes is not None:
             stand_in.__notes__ = masked_notes
         return stand_in
+
+    def _links(self, exc: BaseException, depth: int,
+               follow: bool) -> tuple[BaseException | None, BaseException | None]:
+        """The cause and the context of an exception as the rules leave them; below the bound of
+        causes they are left as they are."""
+        cause, context = exc.__cause__, exc.__context__
+        masked_cause = self._exception(cause, depth + 1) if cause is not None and follow else cause
+        if context is cause:
+            return masked_cause, masked_cause
+        masked_context = (self._exception(context, depth + 1)
+                          if context is not None and follow else context)
+        return masked_cause, masked_context
+
+    def _notes(self, exc: BaseException) -> tuple[list[Any] | None, bool]:
+        """The notes of an exception as the rules leave them, and whether a rule changed one."""
+        notes: Any = getattr(exc, "__notes__", None)
+        if not isinstance(notes, list):
+            return None, False
+        masked = [self.rules.mask(note) if isinstance(note, str) else note for note in notes]
+        return masked, any(after is not before for after, before in zip(masked, notes, strict=True))
+
+    def _group_stand_in(self, exc: BaseExceptionGroup[BaseException], depth: int, follow: bool,
+                        rest_is_same: bool) -> BaseException | None:
+        """The group that is written in the place of an exception group, or None when no rule
+        changed its text or a member and the rest of it is the same."""
+        text = exc.message
+        masked = self.rules.mask(text)
+        members = [self._exception(member, depth + 1) if follow else member
+                   for member in exc.exceptions]
+        members_changed = any(
+            after is not before for after, before in zip(members, exc.exceptions, strict=True))
+        if masked is text and not members_changed and rest_is_same:
+            return None
+        return BaseExceptionGroup(masked, members)
+
+    def _plain_stand_in(self, exc: BaseException, rest_is_same: bool) -> BaseException | None:
+        """The stand-in of an exception that is no group, or None when no rule changed its text
+        and the rest of it is the same."""
+        text = str(exc)
+        masked = self.rules.mask(text)
+        if masked is text and rest_is_same:
+            return None
+        return _stand_in_class(type(exc))(masked)
 
 
 # ---- adopting it ------------------------------------------------------------------------------
@@ -420,8 +439,9 @@ def install(location: str = DEFAULT_LOCATION) -> MaskingRules:
         log.error("Log masking cannot start - %s", exc)
         raise SystemExit(1) from exc
     uninstall()
-    _installed = MaskingFilter(rules)
-    add_log_filter(_installed)
+    installed = MaskingFilter(rules)
+    _installed = installed
+    add_log_filter(installed)
     log.info("Log masking is in force: %d rule(s) of %s, max.length %d", len(rules), location,
              rules.max_length)
     return rules
