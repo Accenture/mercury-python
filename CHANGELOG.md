@@ -85,6 +85,12 @@
    a name that the module does not have. One finding is kept and says why on its line: the static-content filter's
    `log.error`, one line without a traceback as the engines write it, where the analyzer asks for
    `logging.exception()`. **Upgrade note:** none.
+2. **The README's Scope section describes the extensions as they are.** It had not followed four changes: the
+   MCP binding was "one composable route per allowlisted remote tool", where a tool is a composable function
+   bound in code; the agent tools were listed without the knowledge-graph tools; the ask-a-person main flow was
+   "keeping no store", where it holds no state of a wait and keeps the question record; and the agent-question
+   app was "a store-and-forward channel", where it is the backend of the React UI and reads that record.
+   Documentation only. **Upgrade note:** none.
 
 ### Security
 
