@@ -1507,6 +1507,7 @@ class MemoryStore:
 # the stores with a token").
 STORE_AUTH_PASSWORD = "password"
 TOKEN_RENEW_S = 60  # a cached token is renewed a minute before it expires
+SIGN_IN_RETRY_S = 1.0  # the pause before the one retry of a sign-in a store refused
 
 
 @dataclass(frozen=True)
@@ -1539,6 +1540,11 @@ class StoreToken:
         self._token: str | None = None
         self._signed_at = 0.0
         self._lock = threading.Lock()
+
+    def renew(self) -> None:
+        """Drop the cached token, so the next get() signs a new one."""
+        with self._lock:
+            self._token = None
 
     def get(self) -> str:
         with self._lock:
@@ -1793,7 +1799,41 @@ def _redis_store() -> RedisStore:
         decode_responses=True,
         **sign_in,
     )
+    if token is not None:
+        # the pool makes its connections from this class, so each new one signs in with one retry
+        pool = client.connection_pool
+        pool.connection_class = _redis_sign_in_retry(pool.connection_class, token[1])
     return RedisStore(client)
+
+
+def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:
+    """The pool's connection class, signing in once more when the server refuses the first
+    sign-in of a new connection. The first token sign-in to a store after a quiet period can be
+    refused while the cloud's identity service answers (ElastiCache: "IAM Authentication service is
+    not available"), and the next one is accepted. The refusal is the handshake's answer, an error
+    of ``connect()``, so no command has run and the retry repeats nothing. It waits
+    SIGN_IN_RETRY_S, takes a new token, and tries once; a second refusal is the store's answer.
+    redis-py retries a dropped connection or a timeout by its own policy; this adds the case it
+    does not, an answer refusing the sign-in."""
+    from redis.exceptions import AuthenticationError, ResponseError
+
+    class _SignInRetry(connection_class):
+        async def connect(self) -> None:
+            try:
+                await super().connect()
+            except (AuthenticationError, ResponseError) as exc:
+                log.warning(
+                    "transcript store refused the sign-in - %s: %s; signing in again in %ss with "
+                    "a new token",
+                    type(exc).__name__, exc, SIGN_IN_RETRY_S,
+                )  # fmt: skip
+                await self.disconnect()
+                token.renew()
+                await asyncio.sleep(SIGN_IN_RETRY_S)
+                await super().connect()
+
+    _SignInRetry.__name__ = f"SignInRetry{connection_class.__name__}"
+    return _SignInRetry
 
 
 def _redis_token_credentials(user: str, token: StoreToken) -> Any:

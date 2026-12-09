@@ -481,7 +481,17 @@ before it expires, so a burst of new connections makes one. A server checks the 
 an open connection outlives its token. A token source is refused at start, by name, without a user to sign in as,
 beside a password (one way to sign in, never two), or without TLS, since the token travels where a password would
 (`llm.transcript.redis.ssl: true`; PostgreSQL's `ssl` is on by default). PostgreSQL needs `psycopg-pool` 3.3 or
-later, which gives each new connection its own settings. A source is a function in `TOKEN_SOURCES` of
+later, which gives each new connection its own settings.
+
+**A refused sign-in is tried once more.** The first token sign-in to a store after a quiet period can be refused
+while the cloud's identity service answers: ElastiCache answered `IAM Authentication service is not available.` once,
+and accepted the next sign-in. When Redis refuses the sign-in of a new connection (a `ResponseError` or an
+`AuthenticationError` from the handshake, so no command has run), the helper logs a warning with the server's answer,
+waits one second, takes a new token and signs in once more; a second refusal is the store's answer, a
+`503 transcript store unreachable` on the turn. redis-py itself retries an `AuthenticationError`, a dropped connection
+and a timeout by its own policy, with the same token, before this retry. PostgreSQL needs no retry of its own:
+`psycopg-pool` tries a failed connection again in the background, about a second later and then doubling the wait,
+for up to five minutes, and each attempt takes the current token. A source is a function in `TOKEN_SOURCES` of
 `llm_helper.py`; another cloud's (Google Cloud's OAuth 2.0 access token for Memorystore and Cloud SQL, Microsoft
 Entra ID's for Azure Cache for Redis and Azure Database for PostgreSQL) is added there without a change to the stores.
 

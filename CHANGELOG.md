@@ -52,8 +52,10 @@
    them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
    which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
    names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
-   what the source needs stops the start by name. `tests/test_llm_store_auth.py` pins the ElastiCache token against
-   botocore's own presigner with fixed credentials and a fixed clock.
+   what the source needs stops the start by name. A sign-in that Redis refuses is tried once more after a second with
+   a new token, because the first IAM sign-in to ElastiCache after a quiet period was refused once and the next
+   accepted. `tests/test_llm_store_auth.py` pins the ElastiCache token against botocore's own presigner with fixed
+   credentials and a fixed clock.
 
 ### Fixed
 

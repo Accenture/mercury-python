@@ -21,6 +21,10 @@ from botocore.credentials import Credentials
 from botocore.hooks import HierarchicalEmitter
 from botocore.model import ServiceId
 from botocore.signers import RequestSigner
+from patching import set_attribute
+from redis.asyncio.connection import SSLConnection
+from redis.exceptions import AuthenticationError, ResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 from test_llm_helper import helper
 
 from mercury_composable import AppException
@@ -59,9 +63,11 @@ def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]) -> None:
-    monkeypatch.setattr(helper, "_store", None)
-    monkeypatch.setattr(helper, "_audit", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: settings.get(key, default))
+    set_attribute(monkeypatch, helper, "_store", None)
+    set_attribute(monkeypatch, helper, "_audit", None)
+    set_attribute(
+        monkeypatch, helper, "_prop", lambda key, default=None: settings.get(key, default)
+    )
 
 
 # --- the tokens ------------------------------------------------------------------------------
@@ -228,7 +234,7 @@ async def test_the_redis_store_signs_in_with_a_token_from_its_credential_provide
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(helper, "elasticache_signer", _fixed_signer(made))
+    set_attribute(monkeypatch, helper, "elasticache_signer", _fixed_signer(made))
     _settings(monkeypatch, _REDIS_AWS)
     store = helper.get_store()
     kwargs = store._client.connection_pool.connection_kwargs
@@ -237,7 +243,9 @@ async def test_the_redis_store_signs_in_with_a_token_from_its_credential_provide
     assert provider.get_credentials() == ("llm-helper", "test-token")
     assert await provider.get_credentials_async() == ("llm-helper", "test-token")
     assert made == [("transcripts", "llm-helper", _REGION)]
-    assert store._client.connection_pool.connection_class.__name__ == "SSLConnection"
+    connection_class = store._client.connection_pool.connection_class
+    assert issubclass(connection_class, SSLConnection)  # TLS, with the sign-in retry below
+    assert connection_class.__name__ == "SignInRetrySSLConnection"
 
 
 def test_the_redis_store_signs_in_with_its_password_by_default(
@@ -249,9 +257,108 @@ def test_the_redis_store_signs_in_with_its_password_by_default(
         "llm.transcript.redis.password": "test-only-password",
     }
     _settings(monkeypatch, settings)
-    kwargs = helper.get_store()._client.connection_pool.connection_kwargs
+    pool = helper.get_store()._client.connection_pool
+    kwargs = pool.connection_kwargs
     assert (kwargs["username"], kwargs["password"]) == ("llm-helper", "test-only-password")
     assert kwargs.get("credential_provider") is None
+    assert pool.connection_class.__name__ == "Connection"  # a password sign-in is not retried
+
+
+# --- the one retry of a refused sign-in --------------------------------------------------------
+
+
+class _Handshake:
+    """A connection whose handshake answers from a script: each item is an exception to raise or
+    None to sign in. It signs with the store's token as redis-py's handshake does."""
+
+    def __init__(self, answers: list[BaseException | None], token: Any) -> None:
+        self.answers = answers
+        self.token = token
+        self.attempts: list[str] = []
+        self.disconnects = 0
+
+    async def connect(self) -> None:
+        self.attempts.append(self.token.get())
+        answer = self.answers.pop(0)
+        if answer is not None:
+            raise answer
+
+    async def disconnect(self) -> None:
+        self.disconnects += 1
+
+
+def _retrying(
+    answers: list[BaseException | None], monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, list[float]]:
+    """A connection with the helper's sign-in retry over a scripted handshake; the pauses taken."""
+    signed: list[int] = []
+
+    def sign() -> str:
+        signed.append(1)
+        return f"token-{len(signed)}"
+
+    token = helper.StoreToken(sign, 900)
+    pauses: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+
+    set_attribute(monkeypatch, helper.asyncio, "sleep", pause)
+    base = type("Base", (_Handshake,), {})
+    connection = helper._redis_sign_in_retry(base, token)(answers, token)
+    return connection, pauses
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        ResponseError("IAM Authentication service is not available."),
+        AuthenticationError("invalid username-password pair or user is disabled."),
+    ],
+    ids=["iam-service-unavailable", "token-refused"],
+)
+async def test_a_refused_sign_in_is_tried_once_more_with_a_new_token(
+    refusal: BaseException, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first sign-in to ElastiCache after a quiet period was refused with "IAM Authentication
+    service is not available.", and the next one was accepted: the helper waits, takes a new
+    token and signs in again, and the caller never sees the refusal."""
+    caplog.set_level(logging.WARNING)
+    connection, pauses = _retrying([refusal, None], monkeypatch)
+    await connection.connect()
+    assert connection.attempts == ["token-1", "token-2"]  # the retry signed a new token
+    assert connection.disconnects == 1
+    assert pauses == [helper.SIGN_IN_RETRY_S]
+    warnings = [record.getMessage() for record in caplog.records]
+    assert warnings == [
+        (
+            f"transcript store refused the sign-in - {type(refusal).__name__}: {refusal}; signing in "
+            f"again in {helper.SIGN_IN_RETRY_S}s with a new token"
+        )
+    ]
+    assert all("token-" not in warning for warning in warnings)
+
+
+async def test_a_second_refusal_is_the_stores_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    second = ResponseError("IAM Authentication service is not available.")
+    connection, pauses = _retrying([ResponseError("first"), second], monkeypatch)
+    with pytest.raises(ResponseError) as raised:
+        await connection.connect()
+    assert raised.value is second
+    assert len(connection.attempts) == 2  # one retry, never more
+    assert pauses == [helper.SIGN_IN_RETRY_S]
+
+
+async def test_a_dropped_connection_or_a_timeout_is_left_to_redis_pys_own_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """redis-py retries a connection error and a timeout by its own policy; this retry adds only
+    the answer that refuses a sign-in."""
+    connection, pauses = _retrying([RedisTimeoutError("Timeout connecting to server")], monkeypatch)
+    with pytest.raises(RedisTimeoutError):
+        await connection.connect()
+    assert len(connection.attempts) == 1
+    assert pauses == []
 
 
 _REDIS_REFUSALS = [
@@ -323,8 +430,11 @@ def test_signing_in_with_aws_without_boto3_is_a_503_that_names_the_extra(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     real = helper.importlib.util.find_spec
-    monkeypatch.setattr(
-        helper.importlib.util, "find_spec", lambda name: None if name == "boto3" else real(name)
+    set_attribute(
+        monkeypatch,
+        helper.importlib.util,
+        "find_spec",
+        lambda name: None if name == "boto3" else real(name),
     )
     _settings(monkeypatch, _REDIS_AWS)
     with pytest.raises(AppException) as raised:
@@ -337,7 +447,7 @@ async def test_a_wrong_sign_in_setting_stops_the_start_by_name(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     _settings(monkeypatch, {**_REDIS_AWS, "llm.transcript.redis.ssl": "false"})
-    monkeypatch.setattr(helper, "_check_settings", lambda: None)
+    set_attribute(monkeypatch, helper, "_check_settings", lambda: None)
     caplog.set_level(logging.ERROR)
     with pytest.raises(SystemExit):
         await helper.settings_boot()
@@ -367,7 +477,7 @@ async def test_the_audit_store_gives_every_new_connection_a_fresh_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(helper, "rds_signer", _fixed_signer(made))
+    set_attribute(monkeypatch, helper, "rds_signer", _fixed_signer(made))
     _settings(monkeypatch, _POSTGRES_AWS)
     pool = helper.get_audit_store()._pool
     assert callable(pool.kwargs)  # psycopg_pool calls it for each connection it opens
