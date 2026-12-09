@@ -44,6 +44,18 @@
    vector file, `tests/vectors/ask-person-vectors.json`, is version 6, the same file in the Node.js pack: 7 cases
    of a re-advice and 2 of a reply with an entry's headers. **Upgrade note:** none - an entry without `headers`
    is read as before.
+5. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
+   `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
+   connection then signs in as the store's user with a short-lived token made from the identity the deployment
+   already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
+   minute before it expires; a source is a function in `TOKEN_SOURCES`, so another cloud's joins without a change to
+   them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
+   which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
+   names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
+   what the source needs stops the start by name. A sign-in that Redis refuses is tried once more after a second with
+   a new token, because the first IAM sign-in to ElastiCache after a quiet period was refused once and the next
+   accepted. `tests/test_llm_store_auth.py` pins the ElastiCache token against botocore's own presigner with fixed
+   credentials and a fixed clock.
 
 ### Fixed
 

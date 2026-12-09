@@ -464,6 +464,49 @@ function a role that may `INSERT`, `SELECT` and `UPDATE` the two tables and noth
 keep TLS on (`llm.transcript.audit.postgres.ssl`, the default). The audit does not redact; a redaction policy is the
 installation's, applied on read.
 
+### Signing in to the stores with a token
+
+Both stores sign in with a password by default. A store can instead sign in with a short-lived token made from the
+identity the deployment already gives the process - a pod's role, a task role, a managed identity - so nothing is
+stored, rotated or handed to the helper. The store's `auth` setting names where the token comes from:
+
+| Setting | Values |
+|---|---|
+| `llm.transcript.redis.auth` | `password` (the default), or a token source |
+| `llm.transcript.audit.postgres.auth` | `password` (the default), or a token source |
+
+The stores know nothing of the source: they sign in as the store's `username`, with the token where the password
+would go, and take a new token for each new connection. The helper keeps one token per store and renews it a minute
+before it expires, so a burst of new connections makes one. A server checks the token when a connection opens, so
+an open connection outlives its token. A token source is refused at start, by name, without a user to sign in as,
+beside a password (one way to sign in, never two), or without TLS, since the token travels where a password would
+(`llm.transcript.redis.ssl: true`; PostgreSQL's `ssl` is on by default). PostgreSQL needs `psycopg-pool` 3.3 or
+later, which gives each new connection its own settings.
+
+**A refused sign-in is tried once more.** The first token sign-in to a store after a quiet period can be refused
+while the cloud's identity service answers: ElastiCache answered `IAM Authentication service is not available.` once,
+and accepted the next sign-in. When Redis refuses the sign-in of a new connection (a `ResponseError` or an
+`AuthenticationError` from the handshake, so no command has run), the helper logs a warning with the server's answer,
+waits one second, takes a new token and signs in once more; a second refusal is the store's answer, a
+`503 transcript store unreachable` on the turn. redis-py itself retries an `AuthenticationError`, a dropped connection
+and a timeout by its own policy, with the same token, before this retry. PostgreSQL needs no retry of its own:
+`psycopg-pool` tries a failed connection again in the background, about a second later and then doubling the wait,
+for up to five minutes, and each attempt takes the current token. A source is a function in `TOKEN_SOURCES` of
+`llm_helper.py`; another cloud's (Google Cloud's OAuth 2.0 access token for Memorystore and Cloud SQL, Microsoft
+Entra ID's for Azure Cache for Redis and Azure Database for PostgreSQL) is added there without a change to the stores.
+
+| Source | Stores | Token | Needs |
+|---|---|---|---|
+| `aws` | Amazon ElastiCache (Valkey or Redis OSS), Amazon RDS for PostgreSQL | An IAM authentication token: the request `connect` presigned with SigV4 by the AWS credential chain, in this process and with no network call; valid 15 minutes | The `aws` extra (boto3); a region (`llm.aws.region`, else `AWS_REGION`); for Redis, `llm.transcript.redis.aws.cache`, the replication group the token names |
+
+**`aws` in practice.** The user is the store's IAM-enabled user: an ElastiCache user whose authentication mode is
+IAM (its name and id must be equal), or a PostgreSQL role granted `rds_iam`. The process's role needs
+`elasticache:Connect` on the replication group and the user, or `rds-db:connect` on the database user. ElastiCache
+closes an IAM connection after 12 hours, and the client then connects again with a new token. ElastiCache
+Serverless is not covered: the client connects to a single server (see The transcript store). botocore, the
+library under boto3 that signs AWS requests, logs each signature it computes at DEBUG (`botocore.auth`), as it does
+for the helper's Bedrock calls; keep that logger above DEBUG where tokens matter.
+
 ## Configuration
 
 `resources/application.yml`, or `-Dkey=value` at run time. A call's `params` win over these keys.
@@ -503,12 +546,15 @@ stops the application at start, by name: it is never read as off.
 | `llm.transcript.ttl` | `7d` | A loop turn's `ttl` when the request carries none. |
 | `llm.transcript.retention` | `0` | A loop turn's `retention` when the request carries none. |
 | `llm.transcript.redis.host`, `.port`, `.username`, `.password`, `.ssl`, `.database`, `.timeout.ms` | `127.0.0.1`, `6379`, none, none, `false`, `0`, `5000` | The Redis connection: the engines' `redis.*` set under this store's own prefix. The password comes from the environment (`${REDIS_PASSWORD}`). `port` is at most 65535 and `timeout.ms` at most 2147483647. |
+| `llm.transcript.redis.auth` | `password` | `password` or a token source (`aws`): how the transcript store signs in (see Signing in to the stores with a token). |
+| `llm.transcript.redis.aws.cache` | unset | With the token source `aws`: the ElastiCache replication group the token names. |
 | `llm.transcript.audit` | unset | `postgres`: record every model turn in the audit store (see The audit store). Unset, no audit. |
 | `llm.transcript.audit.retention` | `365d` | Written as a conversation's `expires_at`; the purge is the installation's. At most `1000000d`: with it the date keeps a four-digit year, which both packs and the database write the same way. A value that is not a duration, or a longer one, stops the application at start, by name. |
 | `llm.transcript.audit.grace` | `1d` | How long a closed working record waits for its integrity check before it expires unreleased. A value that is not a duration of a second or more stops the application at start, by name. |
 | `llm.transcript.audit.sweep.ms` | `60000` | The sweep that repairs lost events and stopped runs; `0` disables it. At most 2147483647. |
 | `llm.transcript.audit.single` | `false` | `true`: record a call without `tools` as a conversation of one turn (see The audit of a single call). Needs `llm.transcript.store`. |
 | `llm.transcript.audit.postgres.host`, `.port`, `.database`, `.username`, `.password`, `.ssl`, `.timeout.ms` | `127.0.0.1`, `5432`, `mercury`, none, none, `true`, `5000` | The PostgreSQL connection, the engines' convention under this store's prefix. The shipped `application.yml` sets the user and the password from the environment (`${POSTGRES_USER:mercury}`, `${POSTGRES_PASSWORD}`); `ssl` `true` is `sslmode=require`, `false` `sslmode=disable`; `timeout.ms` bounds a connection attempt, a wait for the pool and, on the server, a statement (`statement_timeout`). `port` is at most 65535 and `timeout.ms` at most 2147483647. |
+| `llm.transcript.audit.postgres.auth` | `password` | `password` or a token source (`aws`): how the audit store signs in (see Signing in to the stores with a token). |
 
 The credential is never configured here. `ANTHROPIC_API_KEY` (or whatever the SDK resolves: an
 auth token, or a profile) comes from the environment for the Claude API; the AWS credential chain,

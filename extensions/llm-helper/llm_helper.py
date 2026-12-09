@@ -41,6 +41,7 @@ import importlib.util
 import io
 import json
 import re
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -1497,6 +1498,184 @@ class MemoryStore:
         return True  # one process sweeps its own records
 
 
+# --- signing in to a store with a token instead of a password -----------------------------------
+# A store's ``auth`` setting chooses how the helper signs in. ``password`` (the default) reads the
+# store's password setting, as before. Any other value names a token source: a function that makes a
+# short-lived token from the identity the deployment already gives the process, sent where the
+# password would go. The stores know only this seam - a user, and a token renewed before it expires -
+# so another cloud's source joins TOKEN_SOURCES without a change to them (README.md, "Signing in to
+# the stores with a token").
+STORE_AUTH_PASSWORD = "password"
+TOKEN_RENEW_S = 60  # a cached token is renewed a minute before it expires
+SIGN_IN_RETRY_S = 1.0  # the pause before the one retry of a sign-in a store refused
+
+
+@dataclass(frozen=True)
+class StoreEndpoint:
+    """What a token source may need to know about the store it signs in to: which kind of store,
+    the store's settings prefix (for a source's own keys and its messages), where it is, and the
+    user the token signs in as."""
+
+    kind: str  # STORE_REDIS or AUDIT_POSTGRES
+    prefix: str
+    host: str
+    port: int
+    user: str
+
+
+class StoreToken:
+    """A store's sign-in token, cached and renewed a minute before it expires, so a burst of new
+    connections signs once. A source may reach the network to refresh its identity, so the
+    asynchronous path signs in a worker thread. A token is never logged."""
+
+    def __init__(
+        self,
+        sign: Callable[[], str],
+        lifetime_s: int,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._sign = sign
+        self._lifetime_s = lifetime_s
+        self._clock = clock
+        self._token: str | None = None
+        self._signed_at = 0.0
+        self._lock = threading.Lock()
+
+    def renew(self) -> None:
+        """Drop the cached token, so the next get() signs a new one."""
+        with self._lock:
+            self._token = None
+
+    def get(self) -> str:
+        with self._lock:
+            now = self._clock()
+            if self._token is None or now - self._signed_at >= self._lifetime_s - TOKEN_RENEW_S:
+                self._token = self._sign()
+                self._signed_at = now
+            return self._token
+
+    async def get_async(self) -> str:
+        return await asyncio.to_thread(self.get)
+
+
+def _store_auth(prefix: str) -> str:
+    """How a store signs in: its ``<prefix>auth`` setting, password when none is set."""
+    key = prefix + "auth"
+    auth = str(_prop(key, STORE_AUTH_PASSWORD) or STORE_AUTH_PASSWORD).lower()
+    if auth != STORE_AUTH_PASSWORD and auth not in TOKEN_SOURCES:
+        allowed = ", ".join((STORE_AUTH_PASSWORD, *TOKEN_SOURCES))
+        raise AppException(500, f"{key} must be one of: {allowed}")
+    return auth
+
+
+def store_token(
+    kind: str, prefix: str, host: str, port: int, ssl: bool
+) -> tuple[str, StoreToken] | None:
+    """None when the store signs in with its password; else the user and the token from the source
+    ``<prefix>auth`` names, after the checks every source shares: a user to sign in as, no password
+    beside the token (one way to sign in, never two), and TLS, because the token travels where a
+    password would. A wrong setting is an AppException that names it."""
+    auth = _store_auth(prefix)
+    if auth == STORE_AUTH_PASSWORD:
+        return None
+    key = prefix + "auth"
+    user = _prop(prefix + "username")
+    if not user:
+        raise AppException(
+            500, f"{key} {auth} needs {prefix}username - the user the token signs in"
+        )
+    if _prop(prefix + "password"):
+        raise AppException(500, f"{key} {auth} signs in with a token - remove {prefix}password")
+    if not ssl:
+        raise AppException(
+            500, f"{key} {auth} needs {prefix}ssl true - the token must travel over TLS"
+        )
+    endpoint = StoreEndpoint(kind, prefix, host, port, str(user))
+    return endpoint.user, TOKEN_SOURCES[auth](endpoint)
+
+
+# --- the token source aws: IAM authentication tokens for Amazon ElastiCache and Amazon RDS ----------
+# The AWS credential chain - the role the deployment already gives the process, as for Bedrock -
+# presigns the request ``connect`` with SigV4, in this process and with no network call; ElastiCache
+# (Valkey or Redis OSS) and RDS for PostgreSQL accept it in place of a password for 15 minutes.
+AWS_TOKEN_S = 900
+MISSING_AWS_AUTH_SDK = "the token source aws needs boto3 - pip install 'mercury-composable[aws]'"
+
+
+def _aws_credentials(session: Any) -> Any:
+    """The chain's current credentials, frozen for one signature: a role's credentials renew
+    themselves before they expire, so each token is signed with live ones."""
+    credentials = session.get_credentials()
+    if credentials is None:
+        raise AppException(503, MISSING_AWS_CREDENTIAL)
+    return credentials.get_frozen_credentials()
+
+
+def elasticache_signer(cache: str, user: str, region: str, session: Any) -> Callable[[], str]:
+    """An ElastiCache IAM authentication token: the request ``connect`` for the user on the cache
+    (its replication group id), presigned with SigV4 for the service ``elasticache``, without its
+    scheme - AWS's documented form (ElastiCache User Guide, "Authenticating with IAM")."""
+    from botocore.auth import SigV4QueryAuth
+    from botocore.awsrequest import AWSRequest
+
+    def sign() -> str:
+        request = AWSRequest(
+            method="GET", url=f"http://{cache}/", params={"Action": "connect", "User": user}
+        )
+        SigV4QueryAuth(
+            _aws_credentials(session), "elasticache", region, expires=AWS_TOKEN_S
+        ).add_auth(request)
+        return str(request.prepare().url).removeprefix("http://")
+
+    return sign
+
+
+def rds_signer(host: str, port: int, user: str, region: str, session: Any) -> Callable[[], str]:
+    """An RDS IAM authentication token for the user on the database host, from boto3's own
+    ``generate_db_auth_token``, which presigns locally and calls nothing."""
+    client = session.client("rds", region_name=region)
+
+    def sign() -> str:
+        _aws_credentials(session)  # a missing chain is named, not a botocore error
+        return str(
+            client.generate_db_auth_token(
+                DBHostname=host, Port=port, DBUsername=user, Region=region
+            )
+        )
+
+    return sign
+
+
+def _aws_token_source(endpoint: StoreEndpoint) -> StoreToken:
+    """The token source ``aws``: ElastiCache's token for Redis, on the replication group
+    ``<prefix>aws.cache``; RDS's for PostgreSQL, on the store's host and port. The region is
+    llm.aws.region, else the AWS environment."""
+    if importlib.util.find_spec("boto3") is None:
+        raise AppException(503, MISSING_AWS_AUTH_SDK)
+    import boto3  # the [aws] extra; checked above
+
+    session = boto3.Session()
+    region = _prop("llm.aws.region") or session.region_name
+    if not region:
+        raise AppException(503, MISSING_AWS_REGION)
+    if endpoint.kind == STORE_REDIS:
+        cache = _prop(endpoint.prefix + "aws.cache")
+        if not cache:
+            raise AppException(
+                500,
+                f"{endpoint.prefix}auth aws needs {endpoint.prefix}aws.cache - the replication "
+                "group the token names",
+            )
+        sign = elasticache_signer(str(cache), endpoint.user, str(region), session)
+    else:
+        sign = rds_signer(endpoint.host, endpoint.port, endpoint.user, str(region), session)
+    return StoreToken(sign, AWS_TOKEN_S)
+
+
+# the token sources by the value of a store's auth setting; another cloud's is added here
+TOKEN_SOURCES: dict[str, Callable[[StoreEndpoint], StoreToken]] = {"aws": _aws_token_source}
+
+
 # one script, one key: atomic on a standalone server and safe on a cluster. It writes the turn
 # count and the record and sets the time to live - never the audited mark, which the audit
 # function owns, so the two writers share a key and not a field
@@ -1597,22 +1776,80 @@ def _redis_store() -> RedisStore:
         )
         / 1000
     )
+    prefix = "llm.transcript.redis."
+    host = str(_prop(prefix + "host", "127.0.0.1"))
+    port = _whole_number(prefix + "port", _prop(prefix + "port", "6379"), 1, MAX_PORT)
+    ssl = _switch(prefix + "ssl", False)
+    # how it signs in: the password setting, or a token at each connection (redis-py asks its
+    # credential provider every time it connects)
+    sign_in: dict[str, Any] = {
+        "username": _prop(prefix + "username") or None,
+        "password": _prop(prefix + "password") or None,
+    }
+    token = store_token(STORE_REDIS, prefix, host, port, ssl)
+    if token is not None:
+        sign_in = {"credential_provider": _redis_token_credentials(*token)}
     client = redis_async.Redis(
-        host=str(_prop("llm.transcript.redis.host", "127.0.0.1")),
-        port=_whole_number(
-            "llm.transcript.redis.port", _prop("llm.transcript.redis.port", "6379"), 1, MAX_PORT
-        ),
-        username=_prop("llm.transcript.redis.username") or None,
-        password=_prop("llm.transcript.redis.password") or None,
-        ssl=_switch("llm.transcript.redis.ssl", False),
-        db=_whole_number(
-            "llm.transcript.redis.database", _prop("llm.transcript.redis.database", "0"), 0
-        ),
+        host=host,
+        port=port,
+        ssl=ssl,
+        db=_whole_number(prefix + "database", _prop(prefix + "database", "0"), 0),
         socket_timeout=timeout_s,
         socket_connect_timeout=timeout_s,
         decode_responses=True,
+        **sign_in,
     )
+    if token is not None:
+        # the pool makes its connections from this class, so each new one signs in with one retry
+        pool = client.connection_pool
+        pool.connection_class = _redis_sign_in_retry(pool.connection_class, token[1])
     return RedisStore(client)
+
+
+def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:
+    """The pool's connection class, signing in once more when the server refuses the first
+    sign-in of a new connection. The first token sign-in to a store after a quiet period can be
+    refused while the cloud's identity service answers (ElastiCache: "IAM Authentication service is
+    not available"), and the next one is accepted. The refusal is the handshake's answer, an error
+    of ``connect()``, so no command has run and the retry repeats nothing. It waits
+    SIGN_IN_RETRY_S, takes a new token, and tries once; a second refusal is the store's answer.
+    redis-py retries a dropped connection or a timeout by its own policy; this adds the case it
+    does not, an answer refusing the sign-in."""
+    from redis.exceptions import AuthenticationError, ResponseError
+
+    class _SignInRetry(connection_class):
+        async def connect(self) -> None:
+            try:
+                await super().connect()
+            except (AuthenticationError, ResponseError) as exc:
+                log.warning(
+                    "transcript store refused the sign-in - %s: %s; signing in again in %ss with "
+                    "a new token",
+                    type(exc).__name__, exc, SIGN_IN_RETRY_S,
+                )  # fmt: skip
+                await self.disconnect()
+                token.renew()
+                await asyncio.sleep(SIGN_IN_RETRY_S)
+                await super().connect()
+
+    _SignInRetry.__name__ = f"SignInRetry{connection_class.__name__}"
+    return _SignInRetry
+
+
+def _redis_token_credentials(user: str, token: StoreToken) -> Any:
+    """redis-py's credential provider over a store token: the user and a current token at each
+    connection. redis-py 6 and later asks asynchronously, so the token is signed off the event
+    loop; earlier versions ask synchronously."""
+    from redis.credentials import CredentialProvider
+
+    class _TokenCredentials(CredentialProvider):
+        def get_credentials(self) -> tuple[str, str]:
+            return user, token.get()
+
+        async def get_credentials_async(self) -> tuple[str, str]:
+            return user, await token.get_async()
+
+    return _TokenCredentials()
 
 
 _store: TranscriptStore | None = None  # built on first use - module-level so tests can inject
@@ -2098,14 +2335,33 @@ def _postgres_audit_store() -> PostgresAuditStore:
         # outage's length, as the live drive of 2026-11-17 showed a stopped one does by itself
         "options": f"-c statement_timeout={timeout_ms}",
     }
+    kwargs: Any = {key: value for key, value in settings.items() if value is not None}
+    token = store_token(AUDIT_POSTGRES, prefix, settings["host"], settings["port"], ssl)
+    if token is not None:
+        kwargs = _postgres_token_kwargs(prefix, kwargs, token[1])
     pool = AsyncConnectionPool(
-        kwargs={key: value for key, value in settings.items() if value is not None},
+        kwargs=kwargs,
         min_size=1,
         max_size=4,
         open=False,
         timeout=timeout_s,
     )
     return PostgresAuditStore(pool, timeout_s)
+
+
+def _postgres_token_kwargs(prefix: str, settings: dict[str, Any], token: StoreToken) -> Any:
+    """The pool's connection settings as a function, so every new connection gets a current token
+    as its password: psycopg_pool calls ``kwargs`` when it is callable, from version 3.3. A server
+    checks the password when a connection opens, so an open connection outlives its token."""
+    import psycopg_pool
+
+    if tuple(int(part) for part in psycopg_pool.__version__.split(".")[:2]) < (3, 3):
+        raise AppException(503, f"{prefix}auth with a token needs psycopg-pool 3.3 or later")
+
+    async def connection_settings() -> dict[str, Any]:
+        return {**settings, "password": await token.get_async()}
+
+    return connection_settings
 
 
 _post_office = PostOffice()  # local sends to transcript.audit: no endpoint, the in-process bus

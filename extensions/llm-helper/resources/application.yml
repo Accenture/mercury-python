@@ -83,6 +83,11 @@ llm.transcript.store: 'memory'
 # llm.transcript.redis.ssl: false
 # llm.transcript.redis.database: 0
 # llm.transcript.redis.timeout.ms: 5000
+# sign in with the AWS identity instead of a password (ElastiCache IAM authentication): a token at
+# each new connection, for the username above, on the replication group named here; needs ssl true
+# and the [aws] extra - leave the password unset
+# llm.transcript.redis.auth: 'aws'
+# llm.transcript.redis.aws.cache: 'my-replication-group'
 
 # --- the transcript audit store (RFC-0012): every model turn, durable and queryable ---------
 # unset: no audit, the helper as above. postgres: the transcript.audit function records every turn
@@ -111,6 +116,9 @@ llm.transcript.audit.postgres.password: '${POSTGRES_PASSWORD:}'
 # llm.transcript.audit.postgres.database: 'mercury'
 # llm.transcript.audit.postgres.ssl: true
 # llm.transcript.audit.postgres.timeout.ms: 5000
+# sign in with the AWS identity instead of a password (RDS IAM database authentication): a token at
+# each new connection, for a role granted rds_iam; needs the [aws] extra - leave the password unset
+# llm.transcript.audit.postgres.auth: 'aws'
 
 # OpenTelemetry forwarder (opt-in) - the engines' opentelemetry-forwarder twin. Switch it on
 # at run time with -Dotel.forwarding=true; the endpoint and credential come from the
