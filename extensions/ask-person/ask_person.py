@@ -22,7 +22,8 @@ channel, and it holds no state of the wait: the engine's at-most-once resume is 
   graph id to the engine's entry through the ``ask.graphs`` allowlist (never to an address a
   message told it), prefixes who decided and when to each note, sends the resume (the same entry,
   the correlation id in ``x-correlation-id``, ``{turn, decisions}``) and returns the engine's
-  outcome to the invoker. The page and the endpoints are entries of ``resources/rest.yaml`` - the
+  outcome to the invoker. An entry that needs an access token names it in its ``headers``; a
+  user id or a password inside ``ask.reply.url`` or an entry stops the boot. The page and the endpoints are entries of ``resources/rest.yaml`` - the
   engines' REST automation, served by the pack's host - behind private functions of this process
   (``ask.page``, ``ask.wait``, ``ask.reply``, ``ask.config``); who is asking is resolved by the
   entries' authentication functions (``ask.identity`` for a person, ``ask.reply.identity`` for a
@@ -82,6 +83,7 @@ from mercury_composable import (
     default_registry,
     get_logger,
     iso_utc,
+    mask_url,
     platform,
     preload,
 )
@@ -345,6 +347,7 @@ class Settings:
     oauth2_scopes: str
     app_token: str
     graphs: dict[str, str]
+    graph_headers: dict[str, dict[str, str]]
     engine_timeout_ms: int
     audit: str
     audit_postgres: dict[str, Any]
@@ -397,6 +400,79 @@ def _pairs(value: Any, key_name: str, value_name: str, setting: str) -> dict[str
             raise AskError(f"{setting} takes {key_name}={value_name} pairs")
         result[key] = target
     return result
+
+
+# the name of a request header (RFC 9110, a token), and the headers a request to an entry sets itself
+_HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+_OWN_HEADERS = frozenset((CORRELATION_HEADER, "content-type", "accept"))
+_REFERENCE = re.compile(r"\$\{[^}]*\}")
+
+
+def _holds_user_information(url: str) -> bool:
+    """True when the authority of a URL holds a user id or a password. ``mask_url`` writes ``***``
+    for that part and for nothing else, so the masked authority begins with ``***@`` exactly then -
+    the pack's one rule for a URL, read through its public function."""
+    _scheme, separator, rest = mask_url(url).partition("://")
+    return bool(separator) and rest.startswith("***@")
+
+
+def _resolved(config: AppConfig, text: str) -> str:
+    """A text of a list entry with its ``${NAME:default}`` references resolved, as a key's own
+    value is; a text whose references resolve to nothing is an empty one."""
+    resolved = config.resolve_property(text)
+    return "" if resolved is None else _trimmed(resolved)
+
+
+def _entry_headers(config: AppConfig, graph_id: str, value: Any) -> dict[str, str]:
+    """The request headers of a graph's entry, where an access token for the engine travels: a map
+    of header names to text values, the names in lower case and the values printable ASCII - the
+    characters both packs' HTTP libraries send as the same bytes. A value takes ``${NAME}``
+    references, so a token stays out of the file. An AskError names the entry and the header and
+    never a value."""
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise AskError(f"{GRAPHS}: the headers of {graph_id} must be a map of names to values")
+    headers: dict[str, str] = {}
+    for name, item in value.items():
+        written = _trimmed(str(name))
+        if not _HEADER_NAME.fullmatch(written):
+            raise AskError(f"{GRAPHS}: the headers of {graph_id} hold a name that is no header name")
+        header = written.lower()
+        if header in _OWN_HEADERS:
+            raise AskError(f"{GRAPHS}: the headers of {graph_id} may not set {header} - the reply sets it")
+        if header in headers:
+            raise AskError(f"{GRAPHS}: the headers of {graph_id} name {header} twice")
+        if not isinstance(item, str):
+            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be a text")
+        text = _resolved(config, item)
+        # a value whose references all resolve to nothing is no value: 'Bearer ${NAME}' without the
+        # variable would reach the engine as a token of no characters, after a person has decided
+        if not text or (_REFERENCE.search(item) and text == _trimmed(_REFERENCE.sub("", item))):
+            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} has no value - set the variable it names")
+        if not all(0x20 <= ord(character) <= 0x7E for character in text):
+            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be printable ASCII")
+        headers[header] = text
+    return headers
+
+
+def _graphs(config: AppConfig, value: Any) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """The allowlist: each graph's entry and, where the entry has any, its request headers. A YAML
+    list of ``{id, entry, headers}`` maps, whose texts resolve references, or the ``id=entry``
+    text of a ``-D`` override, which has no place for a header."""
+    if not isinstance(value, list):
+        return _pairs(value, "id", "entry", GRAPHS), {}
+    entries: dict[str, str] = {}
+    headers: dict[str, dict[str, str]] = {}
+    for item in value:
+        if not isinstance(item, Mapping) or not item.get("id") or not item.get("entry"):
+            raise AskError(f"{GRAPHS} entries need id and entry")
+        graph_id = _trimmed(str(item["id"]))
+        entries[graph_id] = _resolved(config, str(item["entry"]))
+        own = _entry_headers(config, graph_id, item.get("headers"))
+        if own:
+            headers[graph_id] = own
+    return entries, headers
 
 
 def _timeout(config: AppConfig, key: str, default: str) -> int:
@@ -467,6 +543,7 @@ def load_settings(config: AppConfig) -> Settings:
     reply_url = _text(config, REPLY_URL).rstrip("/")
     auth = _text(config, REPLY_AUTH, "none").lower()
     audit = _text(config, AUDIT, "memory").lower()
+    graphs, graph_headers = _graphs(config, config.get(GRAPHS))
     postgres_timeout_ms = _whole(config, AUDIT_POSTGRES_PREFIX + "timeout.ms", 5000, 1, MAX_TIMER_MS)
     settings = Settings(
         enabled=enabled,
@@ -482,7 +559,8 @@ def load_settings(config: AppConfig) -> Settings:
         oauth2_client_id=_text(config, OAUTH2_CLIENT_ID),
         oauth2_scopes=_text(config, OAUTH2_SCOPES, "openid profile email"),
         app_token=_text(config, APP_TOKEN),
-        graphs=_pairs(config.get(GRAPHS), "id", "entry", GRAPHS),
+        graphs=graphs,
+        graph_headers=graph_headers,
         engine_timeout_ms=_timeout(config, ENGINE_TIMEOUT, "60s"),
         audit=audit,
         audit_postgres=_audit_postgres(config, postgres_timeout_ms),
@@ -497,6 +575,9 @@ def load_settings(config: AppConfig) -> Settings:
         raise AskError(f"{TICKET_KEY} is not set - the ticket's HMAC key, a ${{ASK_TICKET_KEY}} reference")
     if not reply_url.startswith(("http://", "https://")):
         raise AskError(f"{REPLY_URL} must be the public base of the resume link (http or https)")
+    if _holds_user_information(reply_url):
+        # the link goes to every channel, into the question record and into the graph's result
+        raise AskError(f"{REPLY_URL} must not contain a user id or a password - a person signs in through {REPLY_AUTH}")
     if auth not in AUTH_MODES:
         raise AskError(f"{REPLY_AUTH} must be one of {', '.join(AUTH_MODES)}")
     if auth == "oauth2":
@@ -506,6 +587,10 @@ def load_settings(config: AppConfig) -> Settings:
     for graph_id, entry in settings.graphs.items():
         if not entry.startswith(("http://", "https://")):
             raise AskError(f"{GRAPHS}: the entry of {graph_id} must be an http or https URL")
+        if _holds_user_information(entry):
+            # as an Event-over-HTTP target: a text that names the fault and never the entry
+            raise AskError(f"{GRAPHS}: the entry of {graph_id} must not contain a user id or a password - "
+                           "send an access token in the entry's headers")
     return settings
 
 
@@ -856,12 +941,26 @@ def _entry(payload: Mapping[str, Any], graphs: Mapping[str, str]) -> str:
     return entry
 
 
-def readvice_request(payload: Mapping[str, Any], graphs: Mapping[str, str]) -> EngineRequest:
+def _request_headers(
+    payload: Mapping[str, Any], headers: Mapping[str, Mapping[str, str]] | None
+) -> dict[str, str]:
+    """The headers of a request to a graph's entry: the entry's own, and the correlation id, which
+    is the reply's whatever the entry's headers say."""
+    own = dict(headers.get(str(payload["g"])) or {}) if headers else {}
+    own[CORRELATION_HEADER] = str(payload["c"])
+    return own
+
+
+def readvice_request(
+    payload: Mapping[str, Any],
+    graphs: Mapping[str, str],
+    headers: Mapping[str, Mapping[str, str]] | None = None,
+) -> EngineRequest:
     """The reference graph's re-advice: a request on the same entry and correlation id with the
     turn and no decisions - it answers the current wait and suspends again."""
     return EngineRequest(
         url=_entry(payload, graphs),
-        headers={CORRELATION_HEADER: str(payload["c"])},
+        headers=_request_headers(payload, headers),
         body={"turn": payload["t"]},
     )
 
@@ -914,13 +1013,14 @@ def build_resume(
     who: str,
     at: str,
     graphs: Mapping[str, str],
+    headers: Mapping[str, Mapping[str, str]] | None = None,
 ) -> EngineRequest:
-    """The resume the reply endpoint sends: the graph's entry from the allowlist, the correlation
-    id, the turn and the stamped decisions."""
+    """The resume the reply endpoint sends: the graph's entry from the allowlist with its headers,
+    the correlation id, the turn and the stamped decisions."""
     checked = validate_decisions(decisions)
     return EngineRequest(
         url=_entry(payload, graphs),
-        headers={CORRELATION_HEADER: str(payload["c"])},
+        headers=_request_headers(payload, headers),
         body={"turn": payload["t"], "decisions": stamp_decisions(checked, who, at)},
     )
 
@@ -1818,7 +1918,7 @@ async def _engine(request: EngineRequest, timeout_ms: int) -> tuple[int, dict[st
             text = await response.text()
             return map_outcome(response.status, text, None)
     except (TimeoutError, aiohttp.ClientError) as exc:
-        log.warning("The graph at %s did not answer - %s", request.url, type(exc).__name__)
+        log.warning("The graph at %s did not answer - %s", mask_url(request.url), type(exc).__name__)
         return map_outcome(None, None, type(exc).__name__)
 
 
@@ -1857,7 +1957,7 @@ async def ask_wait(_headers: dict[str, str], body: Body) -> Any:
     except TicketError as exc:
         return _ticket_refusal(exc)
     try:
-        readvice = readvice_request(payload, settings.graphs)
+        readvice = readvice_request(payload, settings.graphs, settings.graph_headers)
     except ReplyError as exc:
         raise AppException(exc.status, exc.message) from exc
     status, advice = await _engine(readvice, settings.engine_timeout_ms)
@@ -1895,7 +1995,8 @@ async def ask_reply(_headers: dict[str, str], body: Body) -> Any:
     at = iso_utc()
     identity = _identity(request)
     try:
-        resume = build_resume(payload, reply.get("decisions"), identity.who, at, settings.graphs)
+        resume = build_resume(payload, reply.get("decisions"), identity.who, at, settings.graphs,
+                              settings.graph_headers)
     except ReplyError as exc:
         raise AppException(exc.status, exc.message) from exc
     status, outcome = await _engine(resume, settings.engine_timeout_ms)
@@ -1964,7 +2065,7 @@ async def boot() -> None:
         _sweeper = asyncio.get_running_loop().create_task(_sweep(settings.audit_sweep_ms), name="question-audit-sweep")
     log.info(
         "person.ask ready - %d channel(s) %s, %d graph(s), reply page %s/ask/{ticket}, auth %s, record %s",
-        len(settings.channels), list(settings.channels), len(settings.graphs), settings.reply_url,
+        len(settings.channels), list(settings.channels), len(settings.graphs), mask_url(settings.reply_url),
         settings.auth, store.name,
     )
 

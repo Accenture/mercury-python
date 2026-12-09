@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from patching import set_attribute
 from test_llm_helper import helper
 
 from mercury_composable import AppException, AsyncHttpRequest
@@ -26,7 +27,7 @@ async def test_the_files_are_saved_under_new_names_and_their_references_returned
 ) -> None:
     root = tmp_path / "root"
     root.mkdir()
-    monkeypatch.setattr(helper, "_attachments_root", root.resolve())
+    set_attribute(monkeypatch, helper, "_attachments_root", root.resolve())
     pdf = (_FIXTURES / "three-pages.pdf").read_bytes()
     docx = b"PK\x03\x04 a word-processor file"
     result = await helper.llm_upload({}, _request(
@@ -61,14 +62,14 @@ async def test_without_a_file_the_request_is_a_400_and_without_a_root_a_503(
 ) -> None:
     root = tmp_path / "root"
     root.mkdir()
-    monkeypatch.setattr(helper, "_attachments_root", root.resolve())
+    set_attribute(monkeypatch, helper, "_attachments_root", root.resolve())
     without_a_file = _request()
     with pytest.raises(AppException) as raised:
         await helper.llm_upload({}, without_a_file)
     assert raised.value.status == 400
     assert raised.value.message == helper.UPLOAD_NO_FILES
-    monkeypatch.setattr(helper, "_attachments_root", None)
-    monkeypatch.setattr(helper, "_prop", lambda key, default=None: None)
+    set_attribute(monkeypatch, helper, "_attachments_root", None)
+    set_attribute(monkeypatch, helper, "_prop", lambda key, default=None: None)
     with_a_file = _request(("a.pdf", "application/pdf", b"%PDF-1.4", "doc"))
     with pytest.raises(AppException) as raised:
         await helper.llm_upload({}, with_a_file)

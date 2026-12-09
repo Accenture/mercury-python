@@ -141,7 +141,7 @@ The same conventions as the engines, so a polyglot installation stays uniform:
 | `application.name` | application identity in logs | `application` |
 | `rest.server.port` | Event API port | `8085` |
 | `log.format` | `text`, `json` (pretty-printed) or `compact` (single-line JSONL) | `text` |
-| `log.level` | log level (`LOG_LEVEL` env var wins) | `INFO` |
+| `log.level` | log level (`LOG_LEVEL` env var wins); a trace record is written whatever the level says | `INFO` |
 | `static.html.folder` | the folder of static web content the host serves (HTML, CSS, JS, images), relative to the application file | `resources/public` |
 
 Configuration lives in the `resources` folder next to the application file, mirroring the
@@ -332,19 +332,23 @@ A function always runs in this process, never in a subprocess or an embedded int
 The one subprocess the pack may start is an **MCP server reached over stdio**: the pack runs it
 as a child process and talks to it over its standard input and output. That is why the MCP
 clients of the engines' agent loop (RFC-0011) live in the language packs: no engine starts a
-child process. The MCP binding in `extensions/mcp-binding/` is that client: one composable route per
-allowlisted remote tool, over stdio or streamable HTTP, on the official MCP SDK.
+child process. The MCP binding in `extensions/mcp-binding/` is that client: one composable function per
+tool of an MCP server, bound in code, over stdio or streamable HTTP, on the official MCP SDK.
 
 The LLM helper in `extensions/llm-helper/` is an application on this package, not part of it.
 Its `llm.chat` is configurable: a stateless chat, or one turn of a multi-turn tool-use loop whose
 transcript lives in the store the helper is configured with. The built-in agent tools in
 `extensions/agent-tools/` are the essential tools such a loop names in its catalog - files inside one
-workspace, the web inside an allowlist of sites, a clock - each a composable function whose sandbox is
-deployment configuration, never an argument of a call.
-The ask-a-person main flow in `extensions/ask-person/` carries such a loop's wait for a person to the
-installation's channels and brings the decision back through a resume link, knowing no channel and keeping
-no store; the agent-question app, a store-and-forward channel for an occasionally connected device, is a
-separate application on the same package.
+workspace, the web inside an allowlist of sites, the agent's knowledge graph inside one database, a clock -
+each a composable function whose sandbox is deployment configuration, never an argument of a call.
+The ask-a-person main flow in `extensions/ask-person/`, another application on the package, carries such a
+loop's wait for a person to the installation's channels and brings the decision back through a resume link.
+It knows no channel and holds no state of the wait; what it keeps is the question record - what was asked,
+advised and decided, and by whom - as part of the transcript audit log. The agent-question app in
+`extensions/agent-question/` is one of those channels and the backend of the React UI whose bundle it
+serves: it reads that record and writes nothing, a separate application on the same package.
+The elective log filter in `extensions/log-masking/` applies the rules of a `log-masking.yaml` file to a
+line before it is written; an application copies it next to its file and calls its `install()`.
 
 ## Development
 

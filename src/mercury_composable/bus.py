@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import secrets
 import time
 import traceback
@@ -35,8 +36,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from .envelope import EventEnvelope, iso_utc
+from .event_stream import stream_signal
 from .exceptions import AppException
-from .log import get_logger
+from .log import TRACE_RECORD_LOGGER, get_logger
 from .trace import (
     DISTRIBUTED_TRACE_FORWARDER,
     MY_CID_TAG,
@@ -52,7 +54,7 @@ if TYPE_CHECKING:
 
 log = get_logger("mercury.bus")
 # the engines' distributed-trace log stream (Java Telemetry parity)
-telemetry_log = get_logger("distributed.tracing")
+telemetry_log = get_logger(TRACE_RECORD_LOGGER)
 
 # The loop hosting the current sync handler - stamped by _execute before the
 # handler is dispatched to the executor thread (copy_context carries it), so
@@ -64,6 +66,48 @@ _HOST_LOOP: contextvars.ContextVar[asyncio.AbstractEventLoop | None] = \
 def get_host_loop() -> asyncio.AbstractEventLoop | None:
     """The event loop hosting the current sync handler (None off-host)."""
     return _HOST_LOOP.get()
+
+
+@dataclass
+class _Execution:
+    """One execution of an interceptor: what its answer takes from it."""
+    info: TraceInfo
+    reply_to: str | None
+    started: float
+
+
+# The interceptor execution that the current code runs in. An interceptor answers for itself,
+# so no worker shapes its answer: the answer takes the execution's context when it is sent.
+_EXECUTION: contextvars.ContextVar[_Execution | None] = \
+    contextvars.ContextVar("mercury_execution", default=None)
+
+
+def stamp_answer(event: EventEnvelope) -> None:
+    """Give the answer of an interceptor what a worker gives the reply of a function that
+    returns it: the execution's span, its annotations and the time it took - the caller writes
+    the record of a request-response call from them - and the sender and the trace, so a
+    function that receives the answer through a reply route runs under the trace, as the child
+    of this execution.
+
+    The answer is an unmarked envelope sent from inside the execution to the request's reply
+    address. An envelope to another route is not one, and a stream's segments are the stream
+    writer's. An answer that another function wrote keeps that function's sender and time."""
+    execution = _EXECUTION.get()
+    if execution is None or not execution.reply_to or event.to != execution.reply_to:
+        return
+    if stream_signal(event) is not None:
+        return
+    info = execution.info
+    if not event.sender and info.route:
+        event.set_from(info.route)
+    if info.trace_id and not event.trace_id:
+        event.set_trace(info.trace_id, info.trace_path or execution.reply_to)
+    if info.span_id:
+        event.set_span_id(info.span_id)
+    # the answer's annotations are the execution's, as a worker's reply holds them
+    event.annotations = dict(info.annotations)
+    if event.exec_time is None:
+        event.exec_time = round((time.perf_counter() - execution.started) * 1000, 3)
 
 
 class DeliveryTimeout(Exception):
@@ -78,6 +122,18 @@ def async_ack() -> EventEnvelope:
     """The 202 drop-n-forget acknowledgement (EventApiService shape)."""
     return EventEnvelope().set_status(202).set_body(
         {"type": "async", "delivered": True, "time": iso_utc()})
+
+
+def _error_text(body: Any) -> Any:
+    """An error body for a line: a text as it is, a map or a list as a JSON string - compact, with
+    its characters as they are, as the Node.js pack writes a map or a list - and any other value as
+    it prints. A line never fails the worker: a body that JSON cannot write is written as it prints."""
+    if isinstance(body, (dict, list)):
+        try:
+            return json.dumps(body, ensure_ascii=False, separators=(",", ":"), default=str)
+        except (TypeError, ValueError, RecursionError):
+            return body
+    return body
 
 
 @dataclass
@@ -296,6 +352,7 @@ class EventBus:
         # inherit the creating task's contextvars - clear the trace so nothing
         # from an arbitrary first caller leaks into later executions' logs
         _set_trace(None)
+        _EXECUTION.set(None)
         while True:
             delivery = await mailbox.get()
             # dead-work check: the caller of a queued RPC already gave up (408 sent) -
@@ -308,7 +365,7 @@ class EventBus:
                     delivery.reply.set_result(reply)
             elif reply.has_error():
                 log.warning("Async event %s ended with status %d - %s",
-                            delivery.service.route, reply.get_status(), reply.body)
+                            delivery.service.route, reply.get_status(), _error_text(reply.body))
 
     async def _execute(self, delivery: _Delivery) -> EventEnvelope:
         """Run the handler under its trace context and shape the outcome as a reply."""
@@ -355,8 +412,10 @@ class EventBus:
             # the responder's span rides the reply, so the caller's round-trip record chains
             # onto it - the engines' WorkerHandler contract
             reply.span_id = info.span_id
-        if info.annotations:
-            reply.annotations.update(info.annotations)
+        # the answer's annotations are those the execution wrote with annotate_trace: a returned
+        # envelope transports its body, its headers and its status (the Java engine's
+        # WorkerHandler, which sets the response's annotations from the trace)
+        reply.annotations = dict(info.annotations)
         self._forward(_emit_trace(delivery, info, start_iso, exec_time,
                                   reply.get_status(), not reply.has_error(),
                                   str(reply.body) if reply.has_error() else None))
@@ -377,6 +436,8 @@ class EventBus:
         token = _set_trace(info)
         start_iso = iso_utc()
         start = time.perf_counter()
+        # the answer that the handler sends to its reply address takes this execution's context
+        execution = _EXECUTION.set(_Execution(info, event.reply_to, start))
         error: Exception | None = None
         handler = cast("InterceptorHandler", service.handler)
         try:
@@ -397,6 +458,7 @@ class EventBus:
             error = e
             self._reply_interceptor_error(service.route, event, e)
         finally:
+            _EXECUTION.reset(execution)
             _reset_trace(token)
         if isinstance(error, AppException):
             status = error.status
@@ -417,7 +479,8 @@ class EventBus:
         through here; a worker-side record is emitted by the execution itself."""
         dataset: dict[str, Any] = {"trace": trace}
         if notes:
-            dataset["notes"] = dict(notes)
+            # the key of every record, which the trace forwarder reads
+            dataset["annotations"] = dict(notes)
         telemetry_log.info(dataset)
         self._forward(dataset)
 
@@ -449,4 +512,4 @@ class EventBus:
             and self._registry.send_event(error.set_to(reply_to)))
         if not delivered:
             log.warning("Interceptor %s ended with status %d - %s",
-                        route, error.get_status(), error.body)
+                        route, error.get_status(), _error_text(error.body))

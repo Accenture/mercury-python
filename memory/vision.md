@@ -12,6 +12,7 @@
 > development server - the engines' `rest.yaml` edge in front of its functions - for the field's
 > utility apps, inspired by the AI SDLC work where utility functions run in the language packs
 > (RFC-0018 in mercury-composable); the scope fence is unchanged.
+> **Current-state line refreshed 2026-12-07:** v4.12.31 published.
 > Treated as `core` (never decays) but re-confirmed on the
 > invariant-verification cadence — a vision can go stale. The **Blueprint** (Open Threads
 > tagged `(blueprint)` in `continuity.md`) tracks the gap from Current State to here;
@@ -33,10 +34,12 @@ The Python member of the Mercury Composable polyglot initiative (August 2026): a
 API host (`POST /api/event`), a thin `PostOffice` client, the standard event-envelope
 codec (verified against the engines' shared golden vectors), the primitive in-process
 event bus (route mailboxes + workers — dispatch, not orchestration), and engine-consistent
-minimalist utilities. **v4.12.30 is on PyPI** (`pip install mercury-composable`, published
-2026-11-16; the first public package was v4.12.1, 2026-09-01); the 4.12.x line carries the
-`llm.chat` / `llm.stream` AI nodes, the pack's half of the engines' agent loop (the loop contract,
-the Bedrock backend, the MCP binding) and a constrained sdist. Tests green including the golden vectors; cross-wrapper
+minimalist utilities. **v4.12.31 is on PyPI** (`pip install mercury-composable`, published
+2026-12-01; the first public package was v4.12.1, 2026-09-01); the 4.12.x line carries the
+`llm.chat` / `llm.stream` AI nodes, the pack's half of the engines' agent work (the loop contract,
+the Bedrock backend, the MCP binding, the transcript audit store, the built-in agent tools,
+ask-a-person with the agent-question app, a single call's attachments and audit, and REST
+automation) and a constrained sdist. Tests green including the golden vectors; cross-wrapper
 interop proven at the v4.12.0 progressive-rendering milestone. The legacy language pack
 lives in tagged releases (v1.11.39–v2.5.0).
 

@@ -26,6 +26,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logging
 import os
 import sys
 import time
@@ -43,6 +44,7 @@ from aiohttp import web
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
+from patching import set_attribute
 
 from mercury_composable import FunctionRegistry, Platform, PostOffice, app_config, default_registry
 from mercury_composable.server import EventApiServer
@@ -124,7 +126,7 @@ def _placed(value: Any, numbers: list[dict[str, Any]]) -> Any:
 
 def test_the_vector_file_is_the_shared_contract() -> None:
     assert VECTORS["contract"] == "ask-person"
-    assert VECTORS["version"] == 5
+    assert VECTORS["version"] == 6
     for section in ("ticket_cases", "verify_cases", "message_cases", "readvice_cases", "reply_cases",
                     "outcome_cases", "record_cases", "answer_cases", "transition_cases", "number_cases",
                     "switch_cases", "time_cases", "text_cases", "exact_cases"):
@@ -165,12 +167,12 @@ def test_message_cases(name: str) -> None:
 def test_readvice_cases(name: str) -> None:
     case = _case("readvice_cases", name)
     if "request" in case:
-        request = ask.readvice_request(case["payload"], case["graphs"])
+        request = ask.readvice_request(case["payload"], case["graphs"], case.get("headers"))
         sent = {"url": request.url, "headers": request.headers, "body": request.body}
         assert sent == case["request"]
     else:
         with pytest.raises(ask.ReplyError) as refused:
-            ask.readvice_request(case["payload"], case["graphs"])
+            ask.readvice_request(case["payload"], case["graphs"], case.get("headers"))
         assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
 
 
@@ -178,12 +180,14 @@ def test_readvice_cases(name: str) -> None:
 def test_reply_cases(name: str) -> None:
     case = _case("reply_cases", name)
     if "request" in case:
-        request = ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"])
+        request = ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"],
+                                   case.get("headers"))
         sent = {"url": request.url, "headers": request.headers, "body": request.body}
         assert sent == case["request"]
     else:
         with pytest.raises(ask.ReplyError) as refused:
-            ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"])
+            ask.build_resume(case["payload"], case["decisions"], case["who"], case["at"], case["graphs"],
+                             case.get("headers"))
         assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
 
 
@@ -337,14 +341,17 @@ def test_a_wait_ends_before_the_year_10000_whenever_it_was_requested() -> None:
     """requested_at is now when the message names none: a ttl that carries now past the year 9999 is the 400 a
     requested_at of that year gets - where the expiry was an OverflowError no caller could read - and a message
     that was never validated is refused the same way when its event is built."""
+    past_the_bound = approval_message(ttl="2913000d")
     with pytest.raises(ask.AppException) as refused:
-        ask.validate_message(approval_message(ttl="2913000d"))
+        ask.validate_message(past_the_bound)
     assert (refused.value.status, refused.value.message) == (400, "ttl must end before the year 10000")
     message = ask.validate_message(approval_message(ttl="2800000d"))
     event = ask.build_event(message, KEY.encode(), REPLY_URL)
     assert ask.parse_iso(event["expires_at"]) - ask.parse_iso(event["requested_at"]) == timedelta(days=2_800_000)
+    never_validated = dataclasses.replace(message, ttl_ms=ask.MAX_WHOLE)
+    key = KEY.encode()
     with pytest.raises(ask.AppException) as unchecked:
-        ask.build_event(dataclasses.replace(message, ttl_ms=ask.MAX_WHOLE), KEY.encode(), REPLY_URL)
+        ask.build_event(never_validated, key, REPLY_URL)
     assert (unchecked.value.status, unchecked.value.message) == (400, "ttl must end before the year 10000")
 
 
@@ -510,6 +517,45 @@ def test_settings_read_lists_and_pairs_in_both_forms(configure: Callable[[dict[s
         ({ask.AUDIT_SWEEP: "never"}, "ask.audit.sweep must be a duration"),
         ({ask.GRAPHS: [{"id": "g", "entry": "ftp://x"}]}, "the entry of g must be an http or https URL"),
         ({ask.GRAPHS: [{"id": "g"}]}, "ask.graphs entries need id and entry"),
+        # a user id or a password in a URL stops the boot: an access token travels in a request header
+        ({ask.REPLY_URL: "https://sample-user:sample-word@ask.example.test"},
+         "ask.reply.url must not contain a user id or a password"),
+        ({ask.REPLY_URL: "https://sample-user@ask.example.test"},
+         "ask.reply.url must not contain a user id or a password"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "https://sample-user:sample-word@engine.example.test/api/graph/g"}]},
+         "ask.graphs: the entry of g must not contain a user id or a password"),
+        ({ask.GRAPHS: "g=https://sample-user:sample-word@engine.example.test/api/graph/g"},
+         "ask.graphs: the entry of g must not contain a user id or a password"),
+        # the headers of an entry: a map of header names to text values, each with a value
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": "authorization=x"}]},
+         "ask.graphs: the headers of g must be a map of names to values"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": ["authorization"]}]},
+         "ask.graphs: the headers of g must be a map of names to values"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"x bad": "v"}}]},
+         "ask.graphs: the headers of g hold a name that is no header name"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"X-Correlation-Id": "v"}}]},
+         "ask.graphs: the headers of g may not set x-correlation-id - the reply sets it"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"Content-Type": "text/plain"}}]},
+         "ask.graphs: the headers of g may not set content-type - the reply sets it"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": "  "}}]},
+         "ask.graphs: the header authorization of g has no value - set the variable it names"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g",
+                        "headers": {"authorization": "Bearer ${ASK_TEST_VARIABLE_NOT_SET:}"}}]},
+         "ask.graphs: the header authorization of g has no value - set the variable it names"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": 5}}]},
+         "ask.graphs: the header authorization of g must be a text"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": "Bearer a\nb"}}]},
+         "ask.graphs: the header authorization of g must be printable ASCII"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": "Bearer a\tb"}}]},
+         "ask.graphs: the header authorization of g must be printable ASCII"),
+        # the two HTTP libraries send a character past ASCII as different bytes, and one of them refuses some
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": "Bearer Zo\u00eb"}}]},
+         "ask.graphs: the header authorization of g must be printable ASCII"),
+        # a name is checked as it is written: the Kelvin sign is no letter of a header name, though its lower case is k
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"\u212a": "v"}}]},
+         "ask.graphs: the headers of g hold a name that is no header name"),
+        ({ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"Authorization": "a", "authorization": "b"}}]},
+         "ask.graphs: the headers of g name authorization twice"),
         ({ask.CHANNEL_ENDPOINTS: "nonsense"}, "ask.channel.endpoints takes route=url pairs"),
         ({ask.CHANNEL_TIMEOUT: "0"}, "ask.channel.timeout must be a duration"),
         # a switch is true or false: any other value stops the boot instead of leaving the switch off
@@ -559,6 +605,65 @@ def test_the_boot_fails_by_name(
     with pytest.raises(ask.AskError) as refused:
         configure({**BASE, **values})
     assert names in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {ask.REPLY_URL: "https://sample-user:sample-word@ask.example.test"},
+        {ask.GRAPHS: [{"id": "g", "entry": "https://sample-user:sample-word@engine.example.test/api/graph/g"}]},
+        {ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"authorization": "Bearer sample-token\nsecond"}}]},
+        {ask.GRAPHS: [{"id": "g", "entry": "http://e/g", "headers": {"sample key": "sample-token"}}]},
+    ],
+)
+def test_a_refusal_at_the_boot_repeats_no_url_and_no_header(
+    configure: Callable[[dict[str, Any]], Any], values: dict[str, Any]
+) -> None:
+    """The text names the key and the fault, never the value (RFC-0019)."""
+    with pytest.raises(ask.AskError) as refused:
+        configure({**BASE, **values})
+    for word in ("sample-user", "sample-word", "sample-token", "sample key", "example.test"):
+        assert word not in str(refused.value)
+
+
+def test_a_graph_s_entry_takes_headers_and_its_texts_resolve_references(
+    configure: Callable[[dict[str, Any]], Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An access token for the engine travels in a request header, from an environment variable."""
+    monkeypatch.setenv("ASK_TEST_ENGINE_TOKEN", "sample-token")
+    monkeypatch.setenv("ASK_TEST_ENGINE_HOST", "engine.example.test")
+    settings = configure({
+        **BASE,
+        ask.GRAPHS: [
+            {"id": "order-assistant", "entry": "https://${ASK_TEST_ENGINE_HOST}/api/graph/order-assistant",
+             "headers": {"Authorization": "Bearer ${ASK_TEST_ENGINE_TOKEN}", "x-tenant": " t1 "}},
+            {"id": "plan-assistant", "entry": "http://127.0.0.1:8085/api/graph/plan-assistant", "headers": None},
+            {"id": "third", "entry": "http://127.0.0.1:8085/api/graph/third"},
+        ],
+    })
+    assert settings.graphs == {
+        "order-assistant": "https://engine.example.test/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant",
+        "third": "http://127.0.0.1:8085/api/graph/third",
+    }
+    assert settings.graph_headers == {"order-assistant": {"authorization": "Bearer sample-token", "x-tenant": "t1"}}
+    # the text form names entries alone: it has no place for a header
+    assert configure({ask.GRAPHS: "g1=http://e/1"}).graph_headers == {}
+
+
+def test_a_request_to_an_entry_carries_its_headers_and_the_reply_s_correlation_id() -> None:
+    graphs = {"g": "http://e/g", "other": "http://e/o"}
+    headers = {"g": {"authorization": "Bearer sample-token"}}
+    payload = {"g": "g", "c": "case-1", "t": 2, "k": "approval", "e": 1795252324}
+    expected = {"authorization": "Bearer sample-token", "x-correlation-id": "case-1"}
+    assert ask.readvice_request(payload, graphs, headers).headers == expected
+    resume = ask.build_resume(payload, [{"id": "a", "approved": True}], "w", "2026-11-19T10:00:00.000Z", graphs, headers)
+    assert resume.headers == expected
+    # an entry without headers, and a caller that passes none
+    assert ask.readvice_request({**payload, "g": "other"}, graphs, headers).headers == {"x-correlation-id": "case-1"}
+    assert ask.readvice_request(payload, graphs).headers == {"x-correlation-id": "case-1"}
+    # the entry's map is not changed by a request
+    assert headers == {"g": {"authorization": "Bearer sample-token"}}
 
 
 def test_a_disabled_extension_loads_without_a_key(configure: Callable[[dict[str, Any]], Any]) -> None:
@@ -660,7 +765,7 @@ async def test_a_channel_named_as_a_member_every_object_has_is_a_route_nobody_se
     __proto__ with none is looked for in this process and, as nobody serves it, reported as any missing route."""
     settings = configure({**BASE, ask.CHANNELS: ["constructor", "__proto__", "ask.test.nobody"]})
     registry = FunctionRegistry()
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=registry))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=registry))
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     try:
         delivered = await ask.deliver(event, settings)
@@ -763,7 +868,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
     settings = configure({**BASE, ask.AUDIT_TIMEOUT: "1s"})
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     # no recorder anywhere: the write is refused by the bus and logged by type
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=FunctionRegistry()))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=FunctionRegistry()))
     with caplog.at_level("WARNING"):
         assert await ask.record({"record": event}, settings) is False
     assert "question.audit did not record" in caplog.text
@@ -774,7 +879,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
         return {"recorded": False, "error": "OperationalError sqlstate=08006"}
 
     registry.register(ask.AUDIT_ROUTE, failing, instances=1, private=True)
-    monkeypatch.setattr(ask, "_post_office", PostOffice(registry=registry))
+    set_attribute(monkeypatch, ask, "_post_office", PostOffice(registry=registry))
     caplog.clear()
     with caplog.at_level("WARNING"):
         assert await ask.record({"answer": {}}, settings) is False
@@ -788,7 +893,7 @@ async def test_a_write_the_recorder_does_not_take_is_logged_and_never_fails_the_
         async def record(self, _event: Any, _now: str) -> Any:
             raise RuntimeError("the row would be quoted here")
 
-    monkeypatch.setattr(ask, "_store", Broken())
+    set_attribute(monkeypatch, ask, "_store", Broken())
     caplog.clear()
     with caplog.at_level("WARNING"):
         assert await ask.question_audit({}, {"record": event}) == {"recorded": False, "error": "RuntimeError"}
@@ -865,12 +970,14 @@ class FakeEngine:
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self.authorizations: list[str | None] = []
         self.jwks: dict[str, Any] = {"keys": []}
 
     async def graph(self, request: web.Request) -> web.Response:
         body = await request.json()
         cid = request.headers.get("x-correlation-id")
         self.requests.append({"graph": request.match_info["graph_id"], "cid": cid, "body": body})
+        self.authorizations.append(request.headers.get("authorization"))
         if cid == "slow-case":
             await asyncio.sleep(0.1)  # an engine that takes its time
         if cid == "expired-case":
@@ -1103,6 +1210,45 @@ async def test_the_engine_s_outcome_is_passed_through_and_a_silent_engine_is_a_5
     assert outcome["message"].startswith("the graph did not answer - ")
 
 
+async def test_the_line_for_a_silent_engine_writes_its_entry_by_the_url_rule(
+    configure: Callable[[dict[str, Any]], Any], host: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A URL in a line is written without a user id, a password or a query string (RFC-0019)."""
+    entry = "http://127.0.0.1:9/api/graph/order-assistant?key=sample-key"
+    configure({**BASE, ask.GRAPHS: f"order-assistant={entry}", ask.ENGINE_TIMEOUT: "2s"})
+    async with aiohttp.ClientSession() as http:
+        body = {"ticket": _ticket(), "decisions": [{"id": "toolu_01A", "approved": True}]}
+        with caplog.at_level(logging.WARNING):
+            async with http.post(f"{host}/ask/reply", json=body) as response:
+                assert response.status == 502
+    assert "The graph at http://127.0.0.1:9/api/graph/order-assistant did not answer - " in caplog.text
+    assert "sample-key" not in caplog.text
+
+
+async def test_a_reply_and_a_wait_send_the_entry_s_headers_to_the_engine(
+    configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The engine's entry is reached with the access token of its headers, and no line writes it."""
+    fake, engine_url = engine
+    monkeypatch.setenv("ASK_TEST_ENGINE_TOKEN", "sample-token")
+    configure({**BASE, ask.GRAPHS: [{"id": "order-assistant", "entry": f"{engine_url}/api/graph/order-assistant",
+                                     "headers": {"authorization": "Bearer ${ASK_TEST_ENGINE_TOKEN}"}}]})
+    ticket = _ticket()
+    body = {"ticket": ticket, "decisions": [{"id": "toolu_01A", "approved": True}]}
+    with caplog.at_level(logging.DEBUG):
+        async with aiohttp.ClientSession() as http:
+            async with http.get(f"{host}/ask/{ticket}/wait") as response:
+                assert response.status == 200
+            async with http.post(f"{host}/ask/reply", json=body) as response:
+                assert response.status == 200
+            async with http.get(f"{host}/health") as response:
+                health = await response.text()
+    assert fake.authorizations == ["Bearer sample-token", "Bearer sample-token"]
+    assert "sample-token" not in caplog.text
+    assert "sample-token" not in health
+
+
 async def test_a_reply_records_the_answer_with_who_decided_and_the_outcome(
     configure: Callable[[dict[str, Any]], Any], engine: tuple[FakeEngine, str], host: str, recorder: Any
 ) -> None:
@@ -1154,7 +1300,7 @@ async def test_the_oauth2_mode_validates_an_access_token_and_the_page_learns_how
                ask.REPLY_AUTH: "oauth2", ask.OAUTH2_ISSUER: ISSUER, ask.OAUTH2_AUDIENCE: AUDIENCE,
                ask.OAUTH2_JWKS_URL: f"{engine_url}/jwks", ask.OAUTH2_CLIENT_ID: "ask-page",
                ask.APP_TOKEN: APP_TOKEN})
-    monkeypatch.setattr(ask, "_verifier", None)
+    set_attribute(monkeypatch, ask, "_verifier", None)
     now = int(time.time())
     claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "u-17", "preferred_username": "operator-17",
               "iat": now, "exp": now + 300}
@@ -1367,7 +1513,7 @@ async def test_a_row_past_the_whole_numbers_a_double_holds_is_told_by_the_number
     largest, past = 2**63 - 1, 2**53 + 1
     row = ask.row_from_record(_record(id=largest, seq=past))
     assert (str(row.id), str(row.seq)) == ("9223372036854775807", "9007199254740993")
-    monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(_FakePool([_record(id=largest, seq=past)]), 2.5))
+    set_attribute(monkeypatch, ask, "_store", ask.PostgresQuestionStore(_FakePool([_record(id=largest, seq=past)]), 2.5))
     event = ask.build_event(ask.validate_message(approval_message()), KEY.encode(), REPLY_URL)
     with caplog.at_level("INFO"):
         answer = await ask.question_audit({}, {"record": event})
@@ -1385,7 +1531,7 @@ async def test_exact_cases_reach_the_record_with_every_digit(monkeypatch: pytest
                                 case["key"].encode(), case["reply_url"])
         assert event["ticket"] == case["ticket"]
         pool = _FakePool([_record()])
-        monkeypatch.setattr(ask, "_store", ask.PostgresQuestionStore(pool, 2.5))
+        set_attribute(monkeypatch, ask, "_store", ask.PostgresQuestionStore(pool, 2.5))
         recorded = await ask.question_audit({}, {"record": event})
         assert recorded["recorded"] is True, case["name"]
         params = pool.log[-1][1]
@@ -1456,7 +1602,7 @@ async def test_the_boot_registers_the_recorder_and_a_silent_database_does_not_st
                ask.AUDIT_POSTGRES_PREFIX + "port": "9", ask.AUDIT_POSTGRES_PREFIX + "ssl": "false",
                ask.AUDIT_POSTGRES_PREFIX + "timeout.ms": "300", ask.AUDIT_INSTANCES: "3"})
     fresh = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", fresh)
+    set_attribute(monkeypatch, ask, "platform", fresh)
     ask._attach()
     runner = web.AppRunner(fresh.create_app())
     with caplog.at_level("WARNING"):
@@ -1532,7 +1678,7 @@ async def test_the_platform_hooks_run_the_boot_and_fail_by_name(
 ) -> None:
     configure(BASE)
     fresh = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", fresh)
+    set_attribute(monkeypatch, ask, "platform", fresh)
     ask._attach()
     runner = web.AppRunner(fresh.create_app())
     with caplog.at_level("WARNING"):
@@ -1547,9 +1693,9 @@ async def test_the_platform_hooks_run_the_boot_and_fail_by_name(
     finally:
         await runner.cleanup()
     app_config().set(ask.TICKET_KEY, "")
-    monkeypatch.setattr(ask, "_settings", None)
+    set_attribute(monkeypatch, ask, "_settings", None)
     failing = Platform(FunctionRegistry())
-    monkeypatch.setattr(ask, "platform", failing)
+    set_attribute(monkeypatch, ask, "platform", failing)
     ask._attach()
     runner = web.AppRunner(failing.create_app())
     with pytest.raises(ask.AskError) as refused:

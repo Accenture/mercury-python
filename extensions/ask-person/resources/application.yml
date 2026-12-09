@@ -45,7 +45,9 @@ ask.channel.timeout: 5s
 ask.ticket.key: '${ASK_TICKET_KEY:}'
 ask.ticket.previous-key: '${ASK_TICKET_PREVIOUS_KEY:}'
 
-# The resume link: <ask.reply.url>/ask/<ticket>, the public base a person's device reaches.
+# The resume link: <ask.reply.url>/ask/<ticket>, the public base a person's device reaches. It holds no user id
+# and no password - the link goes to every channel and into the question record - and a person signs in through
+# ask.reply.auth.
 ask.reply.url: '${ASK_REPLY_URL:http://127.0.0.1:8091}'
 # Who may answer: none (development - no sign-in), oauth2 (an OAuth 2.0 access token validated against the
 # issuer's published keys; pip install 'mercury-composable[ask]'). The reply page signs a person in by
@@ -86,12 +88,15 @@ ask.audit.instances: 1
 ask.audit.timeout: 5s
 
 # The allowlist: the graphs a reply may resume, each with the engine entry the resume is sent to.
-# The reply endpoint never posts to an address a message told it.
+# The reply endpoint never posts to an address a message told it. An entry holds no user id and no password:
+# an engine that needs authentication takes an access token in the entry's headers, from an environment variable.
 ask.graphs: []
 # - id: order-assistant
 #   entry: http://127.0.0.1:8085/api/graph/order-assistant
 # - id: plan-assistant
-#   entry: http://127.0.0.1:8085/api/graph/plan-assistant
+#   entry: https://engine.example.com/api/graph/plan-assistant
+#   headers:
+#     authorization: 'Bearer ${ASK_ENGINE_TOKEN}'
 # how long the engine may take to answer a re-advice or a resume (the Playground allows 60 seconds)
 ask.engine.timeout: 60s
 

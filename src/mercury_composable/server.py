@@ -38,13 +38,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Iterable
+from datetime import datetime, timedelta
 from typing import Any, NamedTuple
 
 from aiohttp import web
+from aiohttp.abc import AbstractAccessLogger
 
 from . import log_context, otel
 from .actuator import Actuator, app_origin
@@ -62,7 +65,7 @@ from .event_stream import (
     stream_signal,
 )
 from .exceptions import AppException
-from .log import get_logger
+from .log import get_logger, mask_url
 from .registry import FunctionRegistry, ServiceDef, default_registry
 from .rest_automation import (
     MAX_BODY_BYTES,
@@ -72,7 +75,7 @@ from .rest_automation import (
     unrendered,
 )
 from .static_content import StaticContent, resolve_folder
-from .trace import MY_CID_TAG, MY_CORRELATION_ID
+from .trace import MY_CID_TAG, MY_CORRELATION_ID, RPC_TAG
 
 OCTET_STREAM = "application/octet-stream"
 X_TTL = "x-ttl"
@@ -362,26 +365,20 @@ class EventApiServer:
         bus = self.registry.bus
         sink_route, queue = bus.open_sink()
         capable = TEXT_EVENT_STREAM in (request.headers.get("accept") or "")
+        # the execution of a request-response call writes no record of its own (the rpc tag),
+        # so the host writes the function's round trip, as it does for a function that returns
+        # its answer; any other call leaves the record its execution writes
+        rpc = edge if event.tags.get(RPC_TAG) else None
+        dispatched, started = iso_utc(), time.perf_counter()
         try:
             bus.publish_envelope(service, _handler_event(service, event, headers, sink_route))
             try:
                 first = await asyncio.wait_for(queue.get(), ttl / 1000)
             except TimeoutError:
-                log.warning("Event %s timeout for %d ms (trace_id=%s)",
-                            event.to, ttl, event.trace_id)
-                if edge:
-                    edge.record_edge(408, f"Timeout for {ttl} ms")
-                return _transport_error(408, f"Timeout for {ttl} ms")
+                return self._interceptor_timeout(event, ttl, rpc, edge, dispatched, started)
             marker = stream_signal(first)
             if marker is None:
-                # the classic single-shot reply (a manual answer, or the bus's
-                # error contract for an uncaught interceptor exception)
-                log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
-                         event.to, first.get_status(), first.exec_time, event.trace_id)
-                response, status, error = _relay(event.to, first)
-                if edge:
-                    edge.record_edge(status, error)
-                return response
+                return self._single_shot(event, first, rpc, edge, dispatched, started)
             if not capable:
                 # a streaming reply cannot ride a single-shot response
                 if edge:
@@ -403,6 +400,36 @@ class EventApiServer:
             return response
         finally:
             bus.close_sink(sink_route)
+
+    @staticmethod
+    def _interceptor_timeout(event: EventEnvelope, ttl: int, rpc: _Edge | None,
+                             edge: _Edge | None, dispatched: str,
+                             started: float) -> web.Response:
+        """An interceptor that sent no first reply in time: the 408, recorded for the function
+        of a request-response call and at the edge."""
+        log.warning("Event %s timeout for %d ms (trace_id=%s)",
+                    event.to, ttl, event.trace_id)
+        if rpc:
+            timeout = EventEnvelope().set_status(408).set_body(f"Timeout for {ttl} ms")
+            rpc.record_function(event.sender, timeout, dispatched, started)
+        if edge:
+            edge.record_edge(408, f"Timeout for {ttl} ms")
+        return _transport_error(408, f"Timeout for {ttl} ms")
+
+    @staticmethod
+    def _single_shot(event: EventEnvelope, first: EventEnvelope, rpc: _Edge | None,
+                     edge: _Edge | None, dispatched: str, started: float) -> web.Response:
+        """The classic single-shot reply of an interceptor: a manual answer, or the bus's error
+        contract for an uncaught interceptor exception."""
+        log.info("Handled %s status=%d exec_time=%sms trace_id=%s",
+                 event.to, first.get_status(), first.exec_time, event.trace_id)
+        response, status, error = _relay(event.to, first)
+        if rpc:
+            # the function answered - its own record stands whatever becomes of the reply
+            rpc.record_function(event.sender, first, dispatched, started)
+        if edge:
+            edge.record_edge(status, error)
+        return response
 
     async def _stream_response(self, request: web.Request,
                                queue: asyncio.Queue[EventEnvelope],
@@ -608,13 +635,37 @@ class Platform:
             log.info("Loaded %s %s, instances=%d", visibility, route, service.instances)
         log.info("Configuration: %s", config.source)
         log.info("%s - Event API service started on port %d", app_name, actual_port)
-        web.run_app(app, host=host, port=actual_port, print=None, handle_signals=True)
+        web.run_app(app, host=host, port=actual_port, print=None, handle_signals=True,
+                    access_log_class=AccessLogger)
 
 
 def _lifecycle(callback: Callable[[], Awaitable[None]]) -> Callable[[web.Application], Awaitable[None]]:
     async def run(_app: web.Application) -> None:
         await callback()
     return run
+
+
+class AccessLogger(AbstractAccessLogger):
+    """The host's access line: the HTTP library's default line, with its URLs written by the rule
+    for a URL in a line (:func:`mercury_composable.mask_url`) - the request target without its
+    query string, and the ``Referer`` header without a user id, a password or a query string.
+    The line stays on the ``aiohttp.access`` logger, at INFO."""
+
+    @property
+    def enabled(self) -> bool:
+        return self.logger.isEnabledFor(logging.INFO)
+
+    # the third parameter keeps the name that aiohttp's AbstractAccessLogger gives it
+    def log(self, request: web.BaseRequest, response: web.StreamResponse, time: float) -> None:
+        if not self.enabled:
+            return
+        started = datetime.now().astimezone() - timedelta(seconds=time)
+        version = request.version
+        self.logger.info(
+            '%s %s "%s %s HTTP/%d.%d" %d %d "%s" "%s"', request.remote or "-",
+            started.strftime("[%d/%b/%Y:%H:%M:%S %z]"), request.method, mask_url(request.path_qs),
+            version.major, version.minor, response.status, response.body_length,
+            mask_url(request.headers.get("Referer", "-")), request.headers.get("User-Agent", "-"))
 
 
 platform = Platform()

@@ -5,6 +5,7 @@ the Python twin of the engines' forwarder tests."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -377,6 +378,25 @@ def test_a_misconfigured_endpoint_is_refused_at_construction() -> None:
         Exporter(wrong_scheme)
 
 
+def test_a_refused_endpoint_is_named_without_its_query_string() -> None:
+    """A refusal quotes the endpoint as a line writes a URL (RFC-0019): without a query string."""
+    settings = ForwarderSettings.fixed("ftp://collector.example.com/v1/traces?api-token=sample-word")
+    with pytest.raises(ValueError) as refused:
+        Exporter(settings)
+    assert "otel.exporter.otlp.endpoint='ftp://collector.example.com/v1/traces' must be" in str(refused.value)
+    assert "sample-word" not in str(refused.value)
+
+
+def test_an_endpoint_with_a_user_id_and_password_is_refused_by_name() -> None:
+    """The credential of an OTLP backend travels in otel.exporter.otlp.headers. An endpoint that holds
+    a user id and a password is refused when the forwarder starts, by a text that does not repeat it."""
+    settings = ForwarderSettings.fixed("https://sample-user:sample-word@collector.example.com/v1/traces")
+    with pytest.raises(ValueError) as refused:
+        Exporter(settings)
+    assert str(refused.value) == ("otel.exporter.otlp.endpoint must not contain a user id or a password - "
+                                  "send the credential in otel.exporter.otlp.headers")
+
+
 # ---------------------------------------------------------------------------
 # the exporter against the collector
 # ---------------------------------------------------------------------------
@@ -506,8 +526,9 @@ def test_the_switch_is_true_or_false_and_off_without_a_value() -> None:
 
 def test_a_switch_that_is_neither_stops_the_start_by_name() -> None:
     registry = FunctionRegistry()
+    config = _config(otel_forwarding="yes")
     with pytest.raises(AppException) as refusal:
-        activate(_config(otel_forwarding="yes"), registry)
+        activate(config, registry)
     assert refusal.value.message == "otel.forwarding must be true or false"
     assert not registry.exists(DISTRIBUTED_TRACE_FORWARDER)
 
@@ -533,6 +554,20 @@ def test_the_switch_is_the_only_thing_that_turns_it_on() -> None:
 
     other.register(DISTRIBUTED_TRACE_FORWARDER, mine)
     assert activate(_config(otel_forwarding="true"), other) is None
+
+
+def test_the_start_up_line_writes_the_endpoint_without_its_query_string(
+        caplog: pytest.LogCaptureFixture) -> None:
+    registry = FunctionRegistry()
+    with caplog.at_level(logging.INFO):
+        exporter = activate(_config(otel_forwarding="true",
+                                    otel_exporter_otlp_endpoint="http://127.0.0.1:4318/v1/traces?api-token=sample-word"),
+                            registry)
+    assert exporter is not None
+    # the export still goes to the endpoint as configured
+    assert exporter.endpoint.endswith("?api-token=sample-word")
+    assert "OTLP endpoint=http://127.0.0.1:4318/v1/traces, " in caplog.text
+    assert "sample-word" not in caplog.text
 
 
 def test_a_bad_endpoint_fails_the_activation() -> None:

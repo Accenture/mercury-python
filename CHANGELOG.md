@@ -4,7 +4,47 @@
 
 ### Added
 
-1. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
+1. **`extensions/log-masking`, an elective filter for the logger.** The pack masks what its own lines write
+   (Security 1 to 5); what the lines of an application's functions hold is the application's to know. The extension
+   applies the rules of a `log-masking.yaml` file to a line before the pack's handler writes it: to a line's message
+   after its arguments are formatted, to each text value of a structured message such as a trace record, and to the
+   text of an attached exception, its cause, its notes and the members of a group. A rule has a `name`, a `pattern`
+   and an optional `replacement` (`***`) and `ignore.case`; it replaces what its pattern matches or, when the pattern
+   has a capture group, its first group only, so `password=sample-word` is written `password=***`. A text longer
+   than `masking.max.length` (8192) is written cut at that length, with a mark. An application copies
+   `log_masking.py` next to its file and a rule file into its `resources` folder and calls `log_masking.install()`;
+   a rule file that is not there, or that holds a rule which cannot be used, stops the start by the rule's name. The
+   Python twin of the Java engine's `extensions/log-masking` and of the Rust engine's `mercury-log-masking` crate
+   (RFC-0019 in mercury-composable), with the same rule file, the same sample and the same vector file,
+   `tests/vectors/log-masking-vectors.json` (27 texts, 6 structured messages and 15 refused rule files). It is
+   elective and a best effort: nothing is filtered until an application adopts it, it masks what its rules match
+   and nothing else, and the sample file is a few rules to start from. It does not reach the `context` block of the
+   JSON formats, the frames of a stack trace, a line that a library prints without the logger, an exported span or
+   the transcript audit store. Measured through a handler that formats each line and writes nowhere: about 155,000
+   lines per second without the filter and about 85,000 with the four sample rules. The guide is *Log Masking*.
+   **Upgrade note:** none - nothing changes for an application that does not adopt it.
+2. **`add_log_filter()`, the hook of the pack's logger.** It adds a filter - a `logging.Filter`, or a callable that
+   takes the record - to the handler that the pack installs on the root logger, through which every line of the
+   application passes, the trace records included. A filter that an application added stays when logging is set up
+   again. **Upgrade note:** none.
+3. **A module next to the application file is importable under `mercury-serve`.** `mercury-serve app.py` puts the
+   folder of `app.py` first on the module search path, as `python app.py` does, so an application imports a file
+   beside it - the copy of `log_masking.py` among them - under either command. **Upgrade note:** read - under
+   `mercury-serve`, a file in the application's folder that has the name of an installed module is now the one
+   imported, as it is under `python app.py`.
+4. **An entry of `ask.graphs` takes `headers`.** An engine entry that needs authentication had one place for a
+   credential, its URL, which is now refused (Security 6). An entry of the list form takes `headers`, a map of
+   header names to values, and the reply endpoint sends them with the re-advice and the resume, beside
+   `x-correlation-id`, `content-type` and `accept`, which are the reply's own and which an entry may not set. A
+   name is an HTTP header name, read without regard to case; a value is a text of printable ASCII characters. A
+   value and the `entry` take a `${NAME:default}` reference, which a list entry did not resolve before, so a token
+   stays in an environment variable. A header whose variable is not set, a name set twice and a `headers` that is
+   no map stop the start by a text that names the graph and the header and never a value, and no line and no
+   health answer writes a header's value. The `id=url` text of a `-D` override names entries alone. The shared
+   vector file, `tests/vectors/ask-person-vectors.json`, is version 6, the same file in the Node.js pack: 7 cases
+   of a re-advice and 2 of a reply with an entry's headers. **Upgrade note:** none - an entry without `headers`
+   is read as before.
+5. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
    `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
    connection then signs in as the store's user with a short-lived token made from the identity the deployment
    already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
@@ -14,6 +54,131 @@
    names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
    what the source needs stops the start by name. `tests/test_llm_store_auth.py` pins the ElastiCache token against
    botocore's own presigner with fixed credentials and a fixed clock.
+
+### Fixed
+
+1. **The answer of a function that answers for itself carries its execution.** An interceptor answers through its
+   reply address, and the caller writes the trace record of a request-response call from that answer. An answer that
+   a handler built and sent with `registry.send_event()` carried nothing of the execution: the record held no
+   `exec_time`, no `span_id` and no annotations, and an engine that called the function through `/api/event` read an
+   answer without them. The answer carried no trace either, so a function that received it through a reply route ran
+   untraced. An unmarked envelope sent from inside an interceptor's execution to the request's reply address now
+   takes the execution's span, its annotations and the time since the execution started, and the sender and the trace
+   where it has none; the error envelope of an uncaught exception takes them too. An envelope to another route is not
+   touched, a stream's segments stay the stream writer's, and an answer passed on from another function keeps that
+   function's `exec_time` and sender. For a request-response call that arrives at `/api/event`, the host now writes
+   the function's round-trip record for an interceptor as it does for a function that returns its answer, also when
+   the call times out; a call without the `rpc` tag keeps the one record its execution writes. The twin of the
+   engines' fix for their HTTP client (mercury-composable #715 and #716). Not covered: a handler that returns before
+   its answer is sent - the worker's own record, written for a call with a reply route, holds the time until the
+   handler returned. **Upgrade note:** read - the record of a request-response call to an interceptor gains
+   `exec_time`, `span_id` and its annotations; a wire request-response call to an interceptor leaves one more record,
+   the function's; a function that an interceptor answers through a reply route is traced, as the child of the
+   interceptor's span.
+2. **A caller's trace record holds its annotations under `annotations`.** The record that the caller's side writes
+   for a request-response call - the `PostOffice` for a local call, the host for a wire call - has held the
+   responder's annotations under the key `notes` since the record was introduced in 4.12.30. Every other record, the
+   Node.js pack and the engines write `annotations`, and the OpenTelemetry forwarder reads that key, so the
+   annotations of such a call were on the log line under another name and on no exported span. **Upgrade note:**
+   read - a log query that reads `notes` of a `distributed.tracing` record reads `annotations`.
+3. **An answer carries the annotations of its execution, and no others.** The worker merged the execution's
+   annotations into those of an envelope that a function returned, so a key that the envelope carried and the
+   execution did not write stayed on the answer. The Node.js pack merged them the other way round: a key that both
+   wrote ended with the execution's value here and with the envelope's value there. The Java engine's worker does
+   neither. A returned envelope transports its body, its headers and its status, and the answer's annotations are
+   those the execution wrote; the Rust engine does the same. Both packs now follow that rule, with or without a
+   trace, for a returned answer and for the answer an interceptor sends. **Upgrade note:** read - a function that
+   returned an envelope carrying annotations, such as the reply of a call it passed on, answers without them; an
+   annotation is written with `annotate_trace()`.
+4. **The line for a failure that no caller waits for writes a structured error body as a JSON string.** When a
+   function fails and nothing waits for its answer, the worker writes
+   `Async event <route> ended with status <n> - <body>`, and the host writes
+   `Interceptor <route> ended with status <n> - <body>` for an interceptor. A body that is a map or a list was
+   written as Python prints it, `{'reason': 'sample'}`, where the Node.js pack wrote `[object Object]` for a map
+   and a list's items joined by commas. Both packs now write a map or a list as one JSON string, compact and with
+   its characters as they are, `{"reason":"sample"}`, and a text as before - the Java engine's worker writes the
+   error's text in that place. **Upgrade note:** read - a log query that reads a map or a list from that line
+   reads JSON.
+
+### Changed
+
+1. **Code quality: the findings of a local SonarQube and IDE round (2026-12-06) on this release's code, with no
+   behaviour change** - beside the Node pack's round of the same day. Two functions above the cognitive-complexity
+   threshold of 15 are split along their seams, every check in the order it ran: the stand-in of an exception in
+   `extensions/log-masking` (its cause and context, its notes, a group, a plain exception), and the host's dispatch to
+   an interceptor (a first reply that did not come in time, and the single-shot reply). In the extension a rule's
+   spans, a map and a list are copied without a variable that is `None` until the first change, which the IDE could
+   not follow; what is written is the same, and so is the object that is returned when nothing changed. In the tests a
+   `pytest.raises` block holds the one call that must raise (six blocks), and an attribute of an extension's module is
+   replaced through `set_attribute()` of the new `tests/patching.py` (142 calls in nine files). Those modules are
+   loaded from a file path; an IDE reads the literal name in `monkeypatch.setattr(module, "name", value)` as a
+   reference and reported each one as unresolved; the helper passes the name as an argument, and pytest still refuses
+   a name that the module does not have. One finding is kept and says why on its line: the static-content filter's
+   `log.error`, one line without a traceback as the engines write it, where the analyzer asks for
+   `logging.exception()`. **Upgrade note:** none.
+2. **The README's Scope section describes the extensions as they are.** It had not followed four changes: the
+   MCP binding was "one composable route per allowlisted remote tool", where a tool is a composable function
+   bound in code; the agent tools were listed without the knowledge-graph tools; the ask-a-person main flow was
+   "keeping no store", where it holds no state of a wait and keeps the question record; and the agent-question
+   app was "a store-and-forward channel", where it is the backend of the React UI and reads that record.
+   Documentation only. **Upgrade note:** none.
+
+### Security
+
+The pack's half of RFC-0019 in mercury-composable, credentials and personal data in the application log: the pack
+writes its own lines by the rules of the Java and Rust engines. The masks are a best effort, and
+*What the log holds, and what the pack masks* in the configuration, logging and actuators guide lists what is
+written as it is.
+
+1. **The trace path is the method and the path.** At a `rest.yaml` entry the edge built the trace path from the
+   method, the path and the query string, so a token or a person's identifier in a query parameter went into the
+   `path` of every trace record of the request, into `trace_path` in the `context` block of the JSON log formats,
+   into the `path` attribute of an exported span and into the `trace_path` column of the transcript audit store.
+   The trace path is now `GET /api/profile/100`: the query string and a fragment are left out, as at the engines'
+   edge, and a function reads its parameters from the request as before. **Upgrade note:** read - a log query or a
+   dashboard that reads a query string from a trace path finds none; the request's parameters are in the function's
+   input.
+2. **A URL in a line is written by one rule, `mask_url()`.** A user id and a password become `***`, and the query
+   string and the fragment are left out. The function is public and reads a text, so it takes a `redis://`, a
+   `mongodb://` and a `jdbc:` URL as it takes an `https://` one; `tests/vectors/mask-url-vectors.json` is the file
+   the two engines and the Node.js pack hold too. The pack's lines that wrote a URL as configured now go through
+   it: the start-up line of the OpenTelemetry forwarder, the line of `ask-person` for a graph that does not answer
+   and its start-up line, and the refusals that quote `otel.exporter.otlp.endpoint` and `tools.graph.uri`.
+   **Upgrade note:** none - a line names the same host and path.
+3. **An endpoint that holds a user id and a password is refused.** `PostOffice` sent such an Event-over-HTTP
+   endpoint's credential as HTTP basic authentication, and a malformed one was repeated in the HTTP library's error
+   text; the Node.js pack's runtime refuses such a URL by a text that repeats it. A call to an endpoint such as
+   `http://user:password@peer:8085/api/event` is now refused with a 400 before anything is sent, by the engines'
+   text: `Event-over-HTTP target must not contain a user id or a password - send an access token or an API key in a
+   request header`. The same for the OpenTelemetry forwarder: `otel.exporter.otlp.endpoint` with a user id and a
+   password stops the start, by a text that names the key and `otel.exporter.otlp.headers`. **Upgrade note:**
+   action - an application that put a user id and a password into a `PostOffice` endpoint passes the credential as
+   `security_headers`, and one that put them into `otel.exporter.otlp.endpoint` moves them to
+   `otel.exporter.otlp.headers`.
+4. **The host's access line leaves the query string out.** The host ran with the HTTP library's default access
+   logger, which writes the request line of every request at INFO, query string included, and the `Referer` header
+   as it arrived. The line keeps its logger, `aiohttp.access`, and its shape; the request target is written without
+   its query string and the `Referer` header by the rule for a URL. **Upgrade note:** read - a log query that reads
+   a query string from the access line finds none.
+5. **A trace record is written whatever the log level says.** The record was an INFO line under the root level, so
+   `LOG_LEVEL=WARN` silenced every trace record of the application together with its INFO lines. The
+   `distributed.tracing` logger now has the level INFO of its own, as the engines write the record at any level.
+   The record still passes through the logger and its handler, so a filter there reads it. **Upgrade note:** read -
+   an application that runs at `WARN` or `ERROR` writes its trace records from this version on; whether a request
+   is traced stays the `tracing` flag of its `rest.yaml` entry and the caller's trace.
+
+6. **A user id and a password in `ask.reply.url` or in a graph's entry stop the start.** The resume link is
+   `<ask.reply.url>/ask/<ticket>`. It goes to every channel, into the `link` column of the question record and
+   into the result that `person.ask` returns to the graph, and `ask.health` answers with its base, so a credential
+   in that setting went to each of them; the mask of (2) covered the log alone. The `entry` of a graph in
+   `ask.graphs` is the engine's address, and the HTTP library sent a user id and a password in it as HTTP basic
+   authentication. Both now stop the start, by the rule of an Event-over-HTTP target (3) and by a text that names
+   the key - for an entry, the graph - and never the URL:
+   `ask.reply.url must not contain a user id or a password - a person signs in through ask.reply.auth` and
+   `ask.graphs: the entry of <id> must not contain a user id or a password - send an access token in the entry's
+   headers`. **Upgrade note:** action - an installation that put a user id and a password into an entry of
+   `ask.graphs` sends an access token in the entry's `headers` (Added 4); one that put them into `ask.reply.url`
+   takes them out, and a person signs in through `ask.reply.auth`.
 
 ## Version 4.12.31, 11/30/2026
 

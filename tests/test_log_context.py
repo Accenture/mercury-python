@@ -149,8 +149,9 @@ def test_the_switch_is_true_or_false_and_on_without_a_value():
 
 def test_a_switch_that_is_neither_stops_the_host_by_name():
     app_config().set("app.log.context", "off")
+    registry = FunctionRegistry()
     with pytest.raises(AppException) as refusal:
-        EventApiServer(FunctionRegistry())
+        EventApiServer(registry)
     assert refusal.value.message == "app.log.context must be true or false"
     app_config().set("app.log.context", "FALSE")
     assert EventApiServer(FunctionRegistry()).registry.routes() == {}

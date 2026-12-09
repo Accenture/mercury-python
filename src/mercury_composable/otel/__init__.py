@@ -19,7 +19,7 @@ from typing import Any
 
 from ..config import switch_value
 from ..exceptions import AppException
-from ..log import get_logger
+from ..log import get_logger, mask_url
 from ..trace import DISTRIBUTED_TRACE_FORWARDER
 from .config import FORWARDING_SWITCH, HEADERS, ForwarderSettings, parse_headers
 from .export import INSTRUMENTATION_SCOPE, Exporter, ExportFailure, describe_http_failure
@@ -91,8 +91,8 @@ def activate(config: Any, registry: Any) -> Exporter | None:
     exporter = Exporter(ForwarderSettings.from_config(config))
     names = exporter.header_names()
     log.info("OpenTelemetry trace forwarder ready - service=%s, OTLP endpoint=%s, "
-             "compression=%s, credential headers=%s", exporter.service_name, exporter.endpoint,
-             exporter.compression, names)
+             "compression=%s, credential headers=%s", exporter.service_name,
+             mask_url(exporter.endpoint), exporter.compression, names)
     if not names:
         log.info("No OTLP credential header yet (%s unset) - it is re-read on every export, so "
                  "a credential published later takes effect without a restart", HEADERS)

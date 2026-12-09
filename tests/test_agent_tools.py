@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 import pytest
 import pytest_asyncio
 from aiohttp import web
+from patching import set_attribute
 
 from mercury_composable import AppException, FunctionRegistry, Platform, PostOffice, app_config
 
@@ -719,7 +720,7 @@ def test_the_walk_reads_only_the_folders_a_pattern_can_reach(
         read.append(os.path.relpath(path, glob_files.root))
         return scandir(path)
 
-    monkeypatch.setattr(tools.os, "scandir", counting)
+    set_attribute(monkeypatch, tools.os, "scandir", counting)
     assert _listed(glob_files, ".", "src/pkg/*.py") == "src/pkg/mod.py"
     assert sorted(read) == [".", "src", "src/pkg"], (
         "a folder is entered only when its name matches the segment at its level"
@@ -865,7 +866,7 @@ def test_a_child_whose_host_does_not_end_it_ends_itself(
         def cancel(self) -> None:
             self.started = False
 
-    monkeypatch.setattr(tools.threading, "Timer", Never)
+    set_attribute(monkeypatch, tools.threading, "Timer", Never)
     (workspace / "long.txt").write_text("a" * 40 + "b\n", encoding="utf-8")
     configure({tools.FILE_ROOT: str(workspace), "tools.file.search.timeout.ms": 200})
     files = tools.FileTools(tools.load_file_sandbox())
@@ -995,8 +996,8 @@ def test_a_walk_looks_at_the_scan_limit_and_says_that_it_was_cut(
         read.append(os.path.relpath(path, glob_files.root))
         return scandir(path)
 
-    monkeypatch.setattr(tools.os, "scandir", counting)
-    monkeypatch.setattr(tools, "SCAN_LIMIT", 5)
+    set_attribute(monkeypatch, tools.os, "scandir", counting)
+    set_attribute(monkeypatch, tools, "SCAN_LIMIT", 5)
     cut = glob_files.list({}, {"glob": "**/nothing-is-named-so"})
     assert cut == {"entries": [], "truncated": True}, "the walk stopped, and the result says so"
     assert read == ["."], "five entries of the root were looked at, and no folder beneath it"
@@ -1007,14 +1008,14 @@ def test_a_walk_looks_at_the_scan_limit_and_says_that_it_was_cut(
     assert searched["truncated"] is True
     assert searched["files_searched"] <= 5
     # a folder of two entries: the walk is cut only when an entry is left
-    monkeypatch.setattr(tools, "SCAN_LIMIT", 2)
+    set_attribute(monkeypatch, tools, "SCAN_LIMIT", 2)
     for body in ({"path": "src/pkg/deep"}, {"path": "src/pkg/deep", "glob": "*"}):
         whole = glob_files.list({}, body)
         assert ([e["path"] for e in whole["entries"]], whole["truncated"]) == (
             ["src/pkg/deep/leaf.py", "src/pkg/deep/leaf.txt"],
             False,
         ), body
-    monkeypatch.setattr(tools, "SCAN_LIMIT", 1)
+    set_attribute(monkeypatch, tools, "SCAN_LIMIT", 1)
     for body in ({"path": "src/pkg/deep"}, {"path": "src/pkg/deep", "glob": "*"}):
         part = glob_files.list({}, body)
         assert (len(part["entries"]), part["truncated"]) == (1, True), body
@@ -2475,7 +2476,7 @@ async def test_crawl_honours_robots_the_host_and_the_caps(
     capped = await web_tools.web_crawl({}, {"url": f"{site}/", "max_pages": 2})
     assert len(capped["pages"]) == 2
     assert capped["truncated"] is True
-    monkeypatch.setattr(tools, "CRAWL_RESULT_MAX_CHARS", 30)
+    set_attribute(monkeypatch, tools, "CRAWL_RESULT_MAX_CHARS", 30)
     budget = await web_tools.web_crawl({}, {"url": f"{site}/"})
     assert budget["truncated"] is True
     assert sum(len(p["text"]) for p in budget["pages"]) <= 30
@@ -2504,7 +2505,7 @@ async def test_a_crawl_follows_links_on_a_site_named_by_a_literal_or_with_a_dot(
     async def fixture_address(_host: str, _port: int) -> list[Any]:
         return [ipaddress.ip_address("127.0.0.1")]
 
-    monkeypatch.setattr(tools, "_resolve", fixture_address)
+    set_attribute(monkeypatch, tools, "_resolve", fixture_address)
     configure({**SITE_SETTINGS, tools.WEB_ALLOW: "http://*"})
     client = tools.WebTools(tools.load_web_sandbox())
     port = site.rsplit(":", 1)[1]
@@ -2569,7 +2570,7 @@ async def test_a_crawl_knows_a_site_and_a_page_by_one_form(
     async def fixture_address(_host: str, _port: int) -> list[Any]:
         return [ipaddress.ip_address("127.0.0.1")]
 
-    monkeypatch.setattr(tools, "_resolve", fixture_address)
+    set_attribute(monkeypatch, tools, "_resolve", fixture_address)
     configure({**SITE_SETTINGS, tools.WEB_ALLOW: "http://*"})
     client = tools.WebTools(tools.load_web_sandbox())
     port = site.rsplit(":", 1)[1]
@@ -2735,7 +2736,7 @@ async def test_a_full_configuration_registers_every_tool_and_serves_them_through
     configure({**SITE_SETTINGS, tools.FILE_ROOT: str(workspace), tools.WEB_CRAWL_MAX_PAGES: 80})
     registry = FunctionRegistry()
     app = tools.AgentTools(registry)
-    monkeypatch.setattr(tools, "agent_tools", app)
+    set_attribute(monkeypatch, tools, "agent_tools", app)
     with caplog.at_level(logging.WARNING):
         await app.boot()
     assert "tools.web.crawl.max.pages=80 is over the tool's cap 50" in caplog.text
@@ -2777,8 +2778,8 @@ async def test_the_platform_hooks_boot_and_shut_the_tools_down(
 ) -> None:
     fresh = Platform(FunctionRegistry())
     app = tools.AgentTools(fresh.registry)
-    monkeypatch.setattr(tools, "platform", fresh)
-    monkeypatch.setattr(tools, "agent_tools", app)
+    set_attribute(monkeypatch, tools, "platform", fresh)
+    set_attribute(monkeypatch, tools, "agent_tools", app)
     tools._attach()
     runner = web.AppRunner(fresh.create_app())
     await runner.setup()
@@ -3782,7 +3783,7 @@ async def test_the_graph_tools_register_by_the_uri_and_the_write_gate(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr(tools, "Bolt", FakeBolt)
+    set_attribute(monkeypatch, tools, "Bolt", FakeBolt)
     configure(
         {
             tools.GRAPH_URI: "bolt://graph.example:7687",
@@ -3808,7 +3809,7 @@ async def test_the_graph_tools_register_by_the_uri_and_the_write_gate(
         await writes.boot()
     assert writes.registered == ["graph.schema", "graph.query", "graph.write", "graph.ingest"]
     assert "writes allowed, deletion allowed" in caplog.text
-    monkeypatch.setattr(tools, "agent_tools", writes)
+    set_attribute(monkeypatch, tools, "agent_tools", writes)
     info = await tools.tools_health({"type": "info"}, None)
     assert info["graph"] == "bolt://graph.example:7687"
     assert info["tools"] == writes.registered
@@ -3824,7 +3825,7 @@ async def test_a_graph_that_does_not_answer_at_boot_is_logged_not_fatal(
         async def verify(self) -> None:
             raise OSError("connection refused")
 
-    monkeypatch.setattr(tools, "Bolt", Unreachable)
+    set_attribute(monkeypatch, tools, "Bolt", Unreachable)
     configure({tools.GRAPH_URI: "bolt://graph.example:7687", tools.TIME_ENABLED: False})
     app = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.WARNING):
@@ -3844,8 +3845,19 @@ async def test_a_bad_graph_configuration_stops_the_boot_by_name(
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
         await booting.boot()
     assert "tools.graph.uri must be a Bolt URI" in caplog.text
+    # the refusal quotes the URI as a line writes a URL: no user id, no password, no query string
+    caplog.clear()
+    configure(
+        {tools.GRAPH_URI: "http://sample-user:sample-word@graph.example:7474/db?key=sample-key"}
+    )
+    booting = tools.AgentTools(FunctionRegistry())
+    with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
+        await booting.boot()
+    assert "not http://***@graph.example:7474/db\n" in caplog.text
+    assert "sample-word" not in caplog.text
+    assert "sample-key" not in caplog.text
     configure({tools.GRAPH_URI: "bolt://graph.example:7687"})
-    monkeypatch.setattr(tools, "neo4j", None)
+    set_attribute(monkeypatch, tools, "neo4j", None)
     booting = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.ERROR), pytest.raises(SystemExit):
         await booting.boot()
@@ -3865,7 +3877,7 @@ async def test_file_extract_registers_only_with_the_documents_extra(
     with_documents = tools.AgentTools(FunctionRegistry())
     await with_documents.boot()
     assert "file.extract" in with_documents.registered
-    monkeypatch.setattr(tools, "pypdf", None)
+    set_attribute(monkeypatch, tools, "pypdf", None)
     without = tools.AgentTools(FunctionRegistry())
     with caplog.at_level(logging.INFO):
         await without.boot()

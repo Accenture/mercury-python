@@ -1,7 +1,7 @@
 {
   "contract": "ask-person",
-  "version": 5,
-  "description": "The ask-a-person main flow's shared vectors (RFC-0014, build plan step 1): the pure half of extensions/ask-person, run by mercury-python and mercury-nodejs against the same file. ticket_cases pin the ticket a payload and a key produce (v1.<payload>.<mac>: the canonical JSON of the payload - keys sorted, no spaces, Unicode kept - and its HMAC-SHA256, both base64url without padding). verify_cases pin how a ticket is read with a list of keys (the current key first, then the previous one) at a given time: the payload, or the exact status and message that refuse it (400 malformed or another version, 403 no key signs it, 410 expired). message_cases pin the message a hold node sends - validated in a fixed order - and the event the channels receive, with requested_at given so the ticket, the link and expires_at are deterministic; or the exact 400 that refuses it. readvice_cases and reply_cases pin the requests the reply page and endpoint send to the engine's entry (the allowlist by graph id, the correlation id header, the turn, the decisions with who decided and when prefixed to each tool call's note; a question's answer unchanged), or the exact refusal. outcome_cases pin what the invoker gets back from the engine's status and body. No HTTP is exchanged by these cases; the transports are tested by each pack against a fake engine. Version 2 (round 4 - the question record): record_cases pin the row a message event becomes in the record (a wait open with its ticket, link and expiry; an advice with none and no state); answer_cases pin the state an answer's outcome leaves (the engine accepted it: answered; nothing was waiting: expired; a refusal or an engine that did not answer: open); transition_cases pin the record's transitions on a scripted sequence - a wait upserted on (graph_id, correlation_id, turn) unless an older message lands late, an advice appended, the first accepted decision standing, the expiry sweep, the change sequence a feed reads from. Version 3 (a ticket has one spelling): a ticket is well-formed only when it has the three parts and its payload and signature parts are canonical base64url without padding - the alphabet from start to end, and the one spelling the encoder gives the bytes - the signature as long as the MAC (32 bytes, 43 characters); a ticket that is not well-formed is the 400 whatever it resembles, and the 403 is a well-formed ticket that no key signs. ticket_cases gain a payload part of each length base64url without padding can have (4n characters, 4n+2 and 4n+3) and one that holds - and _; verify_cases gain the mangled tickets made from them - a newline, a character more or fewer, padding, the standard alphabet, bits left over in a last character, a part missing, empty or added, another version - each with the status it gets. One earlier case changed with the rule: the signature of 'a tampered signature' left bits over in its last character, so it is now tampered in canonical form (403) and its earlier ticket is the case after it (400). Version 4 (one rule for a number, a duration, a switch and a payload). number_cases pin how a value is read as a whole number (whole) and as a duration (duration_ms, in milliseconds), null where it spells none: a whole number is a JSON number with a whole value or ASCII digits, at most 9007199254740991 - the largest whole number both runtimes hold exactly - with the white space both runtimes' trim takes ignored around it and none inside; a duration is such a number of seconds, or such a number and right after it one of ms, s, m, h, d, at most 9007199254740991 milliseconds. The first 101 values are the LLM helper's numbers.probes as they stood when this version was written, with the same verdicts but for the durations between that many milliseconds and that many seconds, which the helper holds in seconds. switch_cases pin a switch: true or false for the boolean and for the text in any letter case, \"default\" for no value and an empty one, null for any other value, which a setting refuses by name. message_cases gain a turn and a ttl in each spelling the rule reads - the event carries the whole number - and in spellings it refuses, and a graph id and a correlation id with a lone surrogate, which no ticket can carry: the exact 400, for an advice too. ticket_cases gain the escapes of the canonical form and the largest numbers. verify_cases gain payloads a key holder signed (their names begin 'signed:'): the signed bytes are the canonical JSON of a wait's five fields or the ticket is malformed - a float for a whole number, a number past 9007199254740991, an escape the canonical form does not write, a key twice, a space, another order of the keys, bytes that are not UTF-8. readvice_cases and reply_cases gain graphs named as members every object has (constructor, toString, __proto__): a graph is one the allowlist names or it is the 404. Version 5 (one reader of a time; an expiry both packs can write; a turn the record holds; blank by one rule; every digit of a number in the record). time_cases pin a time a caller supplies: ms, the instant in milliseconds from 1970-01-01T00:00:00Z, and stamp, the text both packs write for that instant - or null for both where the text is no time. A time is a date YYYY-MM-DD, an upper-case T, a time HH:MM or HH:MM:SS with a fraction of one to nine digits at most, then Z or +HH:MM or -HH:MM, and nothing before or after it: a date the calendar has, hour 0 to 23, minute and second 0 to 59, an offset of at most 23:59, the years 0001 to 9999 as written and in UTC; the instant is read to the millisecond, a longer fraction cut. text_cases pin the white space around a text: trimmed, the text without it, and blank, whether nothing is left - the 24 characters of the number rule and no other, so U+FEFF, U+0085 and U+001C to U+001F are characters of a name. message_cases gain requested_at in the spellings the rule reads - the event keeps it as written, the expiry is written in UTC - and in spellings it refuses; a wait whose expiry is not before the year 10000, the exact 400; an expiry before 1970, whose whole seconds in the ticket are the floor; a turn up to 2147483647, the largest the record's INTEGER column holds, and the 400 past it (the largest turn of version 4 was 9007199254740991); required texts that are blank, and texts of characters that are not white space. transition_cases gain a row whose re-advices and whose sweep write their times in another spelling - at an offset, without the milliseconds: the record orders them by their instants, as the reference store compares two stamps, never by their texts. exact_cases pin a whole number past 9007199254740991 in a waiting call's input and in a decision: numbers gives each as text with the place it stands at, since a JSON number that large is not exact in every reader; record is the text the record's message column is given and decisions_record its decisions column's - compact JSON with every digit, the event's members in the order kind, graph_id, description, correlation_id, turn, node, summary, details, calls, ttl, requested_at, expires_at, ticket, link.",
+  "version": 6,
+  "description": "The ask-a-person main flow's shared vectors (RFC-0014, build plan step 1): the pure half of extensions/ask-person, run by mercury-python and mercury-nodejs against the same file. ticket_cases pin the ticket a payload and a key produce (v1.<payload>.<mac>: the canonical JSON of the payload - keys sorted, no spaces, Unicode kept - and its HMAC-SHA256, both base64url without padding). verify_cases pin how a ticket is read with a list of keys (the current key first, then the previous one) at a given time: the payload, or the exact status and message that refuse it (400 malformed or another version, 403 no key signs it, 410 expired). message_cases pin the message a hold node sends - validated in a fixed order - and the event the channels receive, with requested_at given so the ticket, the link and expires_at are deterministic; or the exact 400 that refuses it. readvice_cases and reply_cases pin the requests the reply page and endpoint send to the engine's entry (the allowlist by graph id, the correlation id header, the turn, the decisions with who decided and when prefixed to each tool call's note; a question's answer unchanged), or the exact refusal. outcome_cases pin what the invoker gets back from the engine's status and body. No HTTP is exchanged by these cases; the transports are tested by each pack against a fake engine. Version 2 (round 4 - the question record): record_cases pin the row a message event becomes in the record (a wait open with its ticket, link and expiry; an advice with none and no state); answer_cases pin the state an answer's outcome leaves (the engine accepted it: answered; nothing was waiting: expired; a refusal or an engine that did not answer: open); transition_cases pin the record's transitions on a scripted sequence - a wait upserted on (graph_id, correlation_id, turn) unless an older message lands late, an advice appended, the first accepted decision standing, the expiry sweep, the change sequence a feed reads from. Version 3 (a ticket has one spelling): a ticket is well-formed only when it has the three parts and its payload and signature parts are canonical base64url without padding - the alphabet from start to end, and the one spelling the encoder gives the bytes - the signature as long as the MAC (32 bytes, 43 characters); a ticket that is not well-formed is the 400 whatever it resembles, and the 403 is a well-formed ticket that no key signs. ticket_cases gain a payload part of each length base64url without padding can have (4n characters, 4n+2 and 4n+3) and one that holds - and _; verify_cases gain the mangled tickets made from them - a newline, a character more or fewer, padding, the standard alphabet, bits left over in a last character, a part missing, empty or added, another version - each with the status it gets. One earlier case changed with the rule: the signature of 'a tampered signature' left bits over in its last character, so it is now tampered in canonical form (403) and its earlier ticket is the case after it (400). Version 4 (one rule for a number, a duration, a switch and a payload). number_cases pin how a value is read as a whole number (whole) and as a duration (duration_ms, in milliseconds), null where it spells none: a whole number is a JSON number with a whole value or ASCII digits, at most 9007199254740991 - the largest whole number both runtimes hold exactly - with the white space both runtimes' trim takes ignored around it and none inside; a duration is such a number of seconds, or such a number and right after it one of ms, s, m, h, d, at most 9007199254740991 milliseconds. The first 101 values are the LLM helper's numbers.probes as they stood when this version was written, with the same verdicts but for the durations between that many milliseconds and that many seconds, which the helper holds in seconds. switch_cases pin a switch: true or false for the boolean and for the text in any letter case, \"default\" for no value and an empty one, null for any other value, which a setting refuses by name. message_cases gain a turn and a ttl in each spelling the rule reads - the event carries the whole number - and in spellings it refuses, and a graph id and a correlation id with a lone surrogate, which no ticket can carry: the exact 400, for an advice too. ticket_cases gain the escapes of the canonical form and the largest numbers. verify_cases gain payloads a key holder signed (their names begin 'signed:'): the signed bytes are the canonical JSON of a wait's five fields or the ticket is malformed - a float for a whole number, a number past 9007199254740991, an escape the canonical form does not write, a key twice, a space, another order of the keys, bytes that are not UTF-8. readvice_cases and reply_cases gain graphs named as members every object has (constructor, toString, __proto__): a graph is one the allowlist names or it is the 404. Version 5 (one reader of a time; an expiry both packs can write; a turn the record holds; blank by one rule; every digit of a number in the record). time_cases pin a time a caller supplies: ms, the instant in milliseconds from 1970-01-01T00:00:00Z, and stamp, the text both packs write for that instant - or null for both where the text is no time. A time is a date YYYY-MM-DD, an upper-case T, a time HH:MM or HH:MM:SS with a fraction of one to nine digits at most, then Z or +HH:MM or -HH:MM, and nothing before or after it: a date the calendar has, hour 0 to 23, minute and second 0 to 59, an offset of at most 23:59, the years 0001 to 9999 as written and in UTC; the instant is read to the millisecond, a longer fraction cut. text_cases pin the white space around a text: trimmed, the text without it, and blank, whether nothing is left - the 24 characters of the number rule and no other, so U+FEFF, U+0085 and U+001C to U+001F are characters of a name. message_cases gain requested_at in the spellings the rule reads - the event keeps it as written, the expiry is written in UTC - and in spellings it refuses; a wait whose expiry is not before the year 10000, the exact 400; an expiry before 1970, whose whole seconds in the ticket are the floor; a turn up to 2147483647, the largest the record's INTEGER column holds, and the 400 past it (the largest turn of version 4 was 9007199254740991); required texts that are blank, and texts of characters that are not white space. transition_cases gain a row whose re-advices and whose sweep write their times in another spelling - at an offset, without the milliseconds: the record orders them by their instants, as the reference store compares two stamps, never by their texts. exact_cases pin a whole number past 9007199254740991 in a waiting call's input and in a decision: numbers gives each as text with the place it stands at, since a JSON number that large is not exact in every reader; record is the text the record's message column is given and decisions_record its decisions column's - compact JSON with every digit, the event's members in the order kind, graph_id, description, correlation_id, turn, node, summary, details, calls, ttl, requested_at, expires_at, ticket, link. Version 6 (an entry's headers). readvice_cases and reply_cases gain headers, a map from a graph id to the request headers of its entry - where an access token for the engine travels, since an entry that holds a user id or a password stops the start: the request carries the headers of its own entry beside the correlation id, their names in lower case as the settings give them; the correlation id header is the reply's, whatever an entry's headers say; an entry without headers, and a case without the member, send the correlation id alone; a graph id and a header name that every object has as a member (constructor, __proto__) are names like any other.",
   "ticket_cases": [
     {
       "name": "an approval's ticket",
@@ -7400,6 +7400,209 @@
           "turn": 2
         }
       }
+    },
+    {
+      "name": "an entry with headers: the request carries them beside the correlation id",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "order-assistant": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1",
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "the headers of another graph's entry are not sent",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "plan-assistant": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "an entry with an empty map of headers",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "order-assistant": {}
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "the correlation id is the reply's, whatever an entry's headers say",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "order-assistant": {
+          "x-correlation-id": "another-case",
+          "authorization": "Bearer sample-token"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "authorization": "Bearer sample-token",
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "a graph the allowlist names constructor has no headers unless the map names it",
+      "payload": {
+        "g": "constructor",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "constructor": "http://127.0.0.1:8085/api/graph/c"
+      },
+      "headers": {
+        "order-assistant": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/c",
+        "headers": {
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "a graph the allowlist names __proto__ with headers of its own",
+      "payload": {
+        "g": "__proto__",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "__proto__": "http://127.0.0.1:8085/api/graph/p"
+      },
+      "headers": {
+        "__proto__": {
+          "authorization": "Bearer sample-token"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/p",
+        "headers": {
+          "authorization": "Bearer sample-token",
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
+    },
+    {
+      "name": "a header named __proto__ is a header like any other",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "order-assistant": {
+          "__proto__": "sample-word",
+          "constructor": "sample-word"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "__proto__": "sample-word",
+          "constructor": "sample-word",
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2
+        }
+      }
     }
   ],
   "reply_cases": [
@@ -7905,6 +8108,83 @@
       "at": "2026-11-19T10:00:00.000Z",
       "status": 404,
       "error": "graph __proto__ is not configured for replies"
+    },
+    {
+      "name": "an approval through an entry with headers",
+      "payload": {
+        "g": "order-assistant",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "decisions": [
+        {
+          "id": "toolu_01A",
+          "approved": true,
+          "note": "Carrier confirmed the loss"
+        }
+      ],
+      "who": "operator-17",
+      "at": "2026-11-19T10:00:00.000Z",
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "order-assistant": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1"
+        }
+      },
+      "request": {
+        "url": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "headers": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1",
+          "x-correlation-id": "order-1002-case"
+        },
+        "body": {
+          "turn": 2,
+          "decisions": [
+            {
+              "id": "toolu_01A",
+              "approved": true,
+              "note": "[operator-17 at 2026-11-19T10:00:00.000Z] Carrier confirmed the loss"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "a graph that is not in the allowlist, though the headers name it",
+      "payload": {
+        "g": "other-graph",
+        "c": "order-1002-case",
+        "t": 2,
+        "k": "approval",
+        "e": 1795252324
+      },
+      "decisions": [
+        {
+          "id": "toolu_01A",
+          "approved": true
+        }
+      ],
+      "who": "operator-17",
+      "at": "2026-11-19T10:00:00.000Z",
+      "graphs": {
+        "order-assistant": "http://127.0.0.1:8085/api/graph/order-assistant",
+        "plan-assistant": "http://127.0.0.1:8085/api/graph/plan-assistant"
+      },
+      "headers": {
+        "other-graph": {
+          "authorization": "Bearer sample-token",
+          "x-tenant": "t1"
+        }
+      },
+      "status": 404,
+      "error": "graph other-graph is not configured for replies"
     }
   ],
   "outcome_cases": [
