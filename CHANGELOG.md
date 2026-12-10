@@ -62,8 +62,11 @@
    client retries a refused sign-in for longer than that. The shipped `application.yml` lists both under
    `optional.health.dependencies`, so a store that does not answer is reported and `/health` stays `UP`; an
    installation lists one under `mandatory.health.dependencies` to let it decide `/health`, and the README says
-   what that means while `/livenessprobe` follows `/health`. Not in this change: the audit's lag, and the
-   Node.js pack's twin. **Upgrade note:** read - an installation with its own `application.yml` adds the
+   what that means while `/livenessprobe` follows `/health`. The Node.js pack's helper has the same two checks,
+   with the names of its own drivers' errors in a reply, and `tests/vectors/llm-health-vectors.json`, the same
+   file in both packs, holds what both answer: 17 cases of checks against a store that answers, fails, hangs or
+   answers late, and 11 values of the deadline's key at start. Not in this change: the audit's lag.
+   **Upgrade note:** read - an installation with its own `application.yml` adds the
    two routes to `optional.health.dependencies` or `mandatory.health.dependencies` to see them in `/health`; a
    probe of a container manager needs a timeout above the sum of the checks' deadlines.
 
@@ -156,6 +159,16 @@
    "keeping no store", where it holds no state of a wait and keeps the question record; and the agent-question
    app was "a store-and-forward channel", where it is the backend of the React UI and reads that record.
    Documentation only. **Upgrade note:** none.
+3. **Code quality: the findings of a local SonarQube and IDE scan (2026-12-10), with no behaviour change.** In
+   `extensions/ask-person` the reading of an entry's `headers` was above the cognitive-complexity threshold of 15:
+   the checks of one header are a function of their own, `_entry_header`, each in the order it ran with its
+   message, as the Node.js twin has them; the pattern for a `${NAME}` reference loses an escape it did not need;
+   and two places tell an IDE the type it could not follow - a local for the settings that `configure()` returns,
+   and a message's `kind` checked to be a text before it is looked up. In `extensions/llm-helper` the `href` of
+   the three health functions' info maps is one constant. In `tests/test_llm_store_health.py` the pool that has no
+   connection to give is a context manager of its own with no statement after its `raise`, the stand-ins of the
+   drivers' errors are built by the name of their type, so the file imports no driver, and the scripted store
+   records the statements it is given. **Upgrade note:** none.
 
 ### Security
 

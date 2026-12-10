@@ -242,6 +242,9 @@ AUDIT_HEALTH_ROUTE = "llm.audit.health"
 # gives up sooner than that
 _HEALTH_TIMEOUT_KEY = "llm.transcript.health.timeout.ms"
 DEFAULT_HEALTH_TIMEOUT_MS = 1000
+# the href of a health function's info map. The function runs in this process; the address of the
+# model's endpoint or of a store is not for a reply that is read without a sign-in
+_HEALTH_HREF = "http://127.0.0.1"
 
 
 def _prop(key: str, default: str | None = None) -> str | None:
@@ -2798,7 +2801,7 @@ async def llm_health(headers: dict[str, str], _body: Body) -> Any:
     if headers.get("type") == "info":
         info: dict[str, Any] = {
             "service": "llm.helper",
-            "href": "http://127.0.0.1",
+            "href": _HEALTH_HREF,
             "backend": backend.name,
             "model": _prop("llm.model", DEFAULT_MODEL),
         }
@@ -2921,7 +2924,7 @@ async def llm_transcript_health(headers: dict[str, str], _body: Body) -> Any:
     not configured answers that it is not in use."""
     name = str(_prop(_TRANSCRIPT_STORE_KEY, "") or "").lower()
     if headers.get("type") == "info":
-        return {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": name or "none"}
+        return {"service": "llm.transcript.store", "href": _HEALTH_HREF, "store": name or "none"}
     if not name:
         return "transcript store not in use"
     store = get_store()
@@ -2936,7 +2939,7 @@ async def llm_audit_health(headers: dict[str, str], _body: Body) -> Any:
     answer shows. An audit that is not configured answers that it is not in use."""
     name = str(_prop(_TRANSCRIPT_AUDIT_KEY, "") or "").lower()
     if headers.get("type") == "info":
-        return {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": name or "none"}
+        return {"service": "llm.transcript.audit", "href": _HEALTH_HREF, "audit": name or "none"}
     if not name:
         return "transcript audit store not in use"
     audit = get_audit_store()

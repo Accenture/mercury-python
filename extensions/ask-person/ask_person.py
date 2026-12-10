@@ -405,7 +405,7 @@ def _pairs(value: Any, key_name: str, value_name: str, setting: str) -> dict[str
 # the name of a request header (RFC 9110, a token), and the headers a request to an entry sets itself
 _HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 _OWN_HEADERS = frozenset((CORRELATION_HEADER, "content-type", "accept"))
-_REFERENCE = re.compile(r"\$\{[^}]*\}")
+_REFERENCE = re.compile(r"\$\{[^}]*}")
 
 
 def _holds_user_information(url: str) -> bool:
@@ -423,6 +423,31 @@ def _resolved(config: AppConfig, text: str) -> str:
     return "" if resolved is None else _trimmed(resolved)
 
 
+def _entry_header(
+    config: AppConfig, graph_id: str, headers: Mapping[str, str], name: Any, item: Any
+) -> tuple[str, str]:
+    """One request header of a graph's entry, as its name in lower case and its value: every check
+    of a header in its order. ``headers`` holds the entry's headers read so far."""
+    written = _trimmed(str(name))
+    if not _HEADER_NAME.fullmatch(written):
+        raise AskError(f"{GRAPHS}: the headers of {graph_id} hold a name that is no header name")
+    header = written.lower()
+    if header in _OWN_HEADERS:
+        raise AskError(f"{GRAPHS}: the headers of {graph_id} may not set {header} - the reply sets it")
+    if header in headers:
+        raise AskError(f"{GRAPHS}: the headers of {graph_id} name {header} twice")
+    if not isinstance(item, str):
+        raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be a text")
+    text = _resolved(config, item)
+    # a value whose references all resolve to nothing is no value: 'Bearer ${NAME}' without the
+    # variable would reach the engine as a token of no characters, after a person has decided
+    if not text or (_REFERENCE.search(item) and text == _trimmed(_REFERENCE.sub("", item))):
+        raise AskError(f"{GRAPHS}: the header {header} of {graph_id} has no value - set the variable it names")
+    if not all(0x20 <= ord(character) <= 0x7E for character in text):
+        raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be printable ASCII")
+    return header, text
+
+
 def _entry_headers(config: AppConfig, graph_id: str, value: Any) -> dict[str, str]:
     """The request headers of a graph's entry, where an access token for the engine travels: a map
     of header names to text values, the names in lower case and the values printable ASCII - the
@@ -435,23 +460,7 @@ def _entry_headers(config: AppConfig, graph_id: str, value: Any) -> dict[str, st
         raise AskError(f"{GRAPHS}: the headers of {graph_id} must be a map of names to values")
     headers: dict[str, str] = {}
     for name, item in value.items():
-        written = _trimmed(str(name))
-        if not _HEADER_NAME.fullmatch(written):
-            raise AskError(f"{GRAPHS}: the headers of {graph_id} hold a name that is no header name")
-        header = written.lower()
-        if header in _OWN_HEADERS:
-            raise AskError(f"{GRAPHS}: the headers of {graph_id} may not set {header} - the reply sets it")
-        if header in headers:
-            raise AskError(f"{GRAPHS}: the headers of {graph_id} name {header} twice")
-        if not isinstance(item, str):
-            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be a text")
-        text = _resolved(config, item)
-        # a value whose references all resolve to nothing is no value: 'Bearer ${NAME}' without the
-        # variable would reach the engine as a token of no characters, after a person has decided
-        if not text or (_REFERENCE.search(item) and text == _trimmed(_REFERENCE.sub("", item))):
-            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} has no value - set the variable it names")
-        if not all(0x20 <= ord(character) <= 0x7E for character in text):
-            raise AskError(f"{GRAPHS}: the header {header} of {graph_id} must be printable ASCII")
+        header, text = _entry_header(config, graph_id, headers, name, item)
         headers[header] = text
     return headers
 
@@ -600,8 +609,9 @@ _settings: Settings | None = None
 def configure(config: AppConfig | None = None) -> Settings:
     """Load (or reload) the settings; the boot and the tests call it, the handlers read it."""
     global _settings
-    _settings = load_settings(config or app_config())
-    return _settings
+    settings = load_settings(config or app_config())
+    _settings = settings
+    return settings
 
 
 def current_settings() -> Settings:
@@ -827,7 +837,7 @@ def validate_message(body: Any) -> Message:
     if not isinstance(body, Mapping):
         raise AppException(400, "person.ask takes a map")
     kind = body.get("kind")
-    if kind not in KINDS:
+    if not isinstance(kind, str) or kind not in KINDS:
         raise AppException(400, "kind must be one of approval, question, advice")
     graph_id = _ticket_text(body, "graph_id")
     description = _required_text(body, "description")
