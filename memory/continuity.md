@@ -465,14 +465,14 @@
     stands now (`symtable`, the old file against the new, with a planted control).
   - `agent_tools.py`, `tests/test_agent_tools.py` and `tests/test_mcp_recipes.py` are `ruff format` clean and stay
     so; the other files are not, and are not reformatted for it (`ruff format` is not a gate).
-  - **The round of 2026-12-06:** the runner is not committed and is rebuilt for a round from the plugin's jar;
-    it builds the project's symbols, and with them the analyzer raises "Use logging.exception()" (S8572) on a
-    `log.error` in an `except` block, so that finding is the analyzer's and takes the marker. Its own rule for a
-    test file leaves a test with the rules that apply to tests, S5778 among them; with every rule on every
-    file, compare the counts per rule with the last commit's. A helper annotated `BaseException | None` whose
-    result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function that
-    assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last one too.
-    Merged as #102 (merge `65d48c5`, 2026-12-07).
+  - **The rounds of 2026-12-06 and 2026-12-10:** the runner is not committed and is rebuilt for a round from the
+    plugin's jar, in some eighty lines of Java: the jar carries `org.sonar.python.TestPythonVisitorRunner`
+    (`globalSymbols`, `createContext`) and `OpenSourceCheckList`. With the project's symbols the analyzer raises
+    "Use logging.exception()" (S8572) on a `log.error` in an `except` block, so that finding takes the marker.
+    A check's own `scope()` says whether it applies to a test file (`MAIN`: main code only); with every rule on
+    every file, compare the counts per rule with the last commit's. A helper annotated `BaseException | None`
+    whose result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function
+    that assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last too.
   The Node pack holds the twin of this rule.
   <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-07 | uses: 5 | tier: active | origin: 2026-11-30-031840 -->
 

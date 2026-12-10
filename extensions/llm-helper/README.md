@@ -568,6 +568,9 @@ stopped before it replaces a working one. For the audit store it is the weaker c
 write never refuses a turn, and the working record keeps the turn's facts for
 `llm.transcript.audit.grace` while the sweep repairs the gap.
 
+The Node.js pack's helper has the same two checks, with the names of its own drivers' errors in a
+reply; `tests/vectors/llm-health-vectors.json` holds what both packs answer.
+
 ### The default model and the token budget
 
 The default stays `claude-opus-5-5`, on purpose: it is the most capable model, and a graph's AI node is where
@@ -682,7 +685,10 @@ LLM_TRANSCRIPT_AUDIT_TEST_URL='postgres://mercury:...@127.0.0.1:5432/mercury?ssl
 The live runs touch only the keys and rows of the tests' own conversations; mercury-composable's
 `helpers/redis-standalone` is a local Redis without Docker, and `dev/postgres-up.sh` the PostgreSQL on Colima.
 
-`tests/test_llm_store_health.py` pins the stores' health checks on stand-ins of the two clients: a store that is
+`tests/test_llm_store_health.py` pins the stores' health checks with a shared file of their own,
+`tests/vectors/llm-health-vectors.json`, the same file in the Node.js pack (17 cases of one or more checks against
+a store that answers, fails, hangs or answers late: the info map, the reply, the log's lines and the round trips;
+and 11 values of the deadline's key at start), and on stand-ins of the two clients: a store that is
 not in use, one `PING` and one `SELECT 1` through the store's own client, the 503 that names a failure by its type
 and SQLSTATE and never by the driver's message, the deadline against a store that hangs, one probe in flight for
 checks that arrive together, a probe that ends after the deadline telling the log why, the log's one line for each
