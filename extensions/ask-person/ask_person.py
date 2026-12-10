@@ -1311,7 +1311,14 @@ class PostgresQuestionStore:
         self._timeout_s = timeout_s
 
     async def open(self) -> None:
-        await self._pool.open(wait=True, timeout=self._timeout_s)
+        """Open the pool and check its first connection. The pool is opened without waiting: psycopg_pool
+        closes a pool whose wait gives up, and a closed pool cannot be opened again, so a database that did
+        not answer at start would never be written to until the process restarted. Opened this way the pool
+        keeps connecting in the background, and the check of the first connection raises without closing it
+        (the transcript audit store's rule in the LLM helper)."""
+        await self._pool.open(wait=False)
+        async with self._pool.connection(timeout=self._timeout_s) as connection:
+            await connection.execute("SELECT 1")
 
     async def close(self) -> None:
         await self._pool.close()
