@@ -4,7 +4,8 @@
   - **The maintainer's rule (2026-12-10):** "a health check for a data store should use the lightest mean to test
     if the database is available. If authentication is required, it should use the given access token or
     credentials from the environment variables."
-  - **Step 1 BUILT 2026-12-10 as PR #111 (commit `32b54df`, open; the contributor of #107 waits for it):**
+  - **Step 1 BUILT 2026-12-10 as PR #111, MERGED the same day (merge `e9672b2`); issue #107 closed as completed
+    on the maintainer's word, with a comment that names #111:**
     `llm.transcript.health` (`PING`) and `llm.audit.health` (`SELECT 1`), each one round trip through the store's
     own client and pool, so with the store's sign-in and no credential or connection of its own; both always
     registered, a store that is not configured answering "not in use"; a 503 that names a failure by its type and
@@ -25,9 +26,16 @@
     deadline the reply says `TimeoutError` and only a probe that is left to end tells the log
     `AuthenticationError`; a stopped PostgreSQL first answers `AdminShutdown sqlstate=57P01` on the pooled
     connections and then `PoolTimeout`; `/health` with both stores down answers in 1.8 s.
-  - **Next:** the Node.js twin with shared vector cases (the helper's contract is one in both packs); the audit's
-    lag, read from what the sweep finds and never scanned by a probe; the maintainer's rulings on the points set
-    without one. **Deferred:** a required audit - it would change ADR-0035, so it starts as an RFC in
-    mercury-composable.
+  - **Step 2 BUILT 2026-12-10 as PR #112 (commit `d0d1734`, open; the twin built on
+    `feat/llm-helper-store-health` in mercury-nodejs and not committed, the maintainer: "then proceed with node
+    twin."):**
+    `tests/vectors/llm-health-vectors.json`, the same file in both packs (17 cases, 11 values of the deadline's
+    key at start), each pack running it on a stand-in of its own that plays a case's script; what a pack's
+    drivers alone decide - the pool's four fifths here, a system error's `code=` there - stays in that pack's
+    own tests. With it, the findings of the maintainer's local scan of #111's code, fixed with no behaviour
+    change and re-scanned ([[conv-kept-finding-says-why-and-rescan]]).
+  - **Next:** the twin's pull request, on the maintainer's word; the audit's lag, read from what the sweep finds
+    and never scanned by a probe; the maintainer's rulings on the points set without one. **Deferred:** a
+    required audit - it would change ADR-0035, so it starts as an RFC in mercury-composable.
   → serves: vision-mercury-python
   <!-- id: bp-llm-store-health-python | created: 2026-12-10 | last_used: 2026-12-10 | uses: 1 | tier: working | origin: 2026-12-10-183313 -->
