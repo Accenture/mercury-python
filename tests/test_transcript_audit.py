@@ -622,9 +622,10 @@ class _FakePool:
         self.rows = rows or []
         self.opened: tuple[bool, float] | None = None
         self.closed = False
+        self.waited: float | None = None
         self._open_error = open_error
 
-    async def open(self, wait: bool, timeout: float) -> None:
+    async def open(self, wait: bool = False, timeout: float = 30.0) -> None:
         self.opened = (wait, timeout)
         if self._open_error is not None:
             raise self._open_error
@@ -633,7 +634,8 @@ class _FakePool:
         self.closed = True
 
     @asynccontextmanager
-    async def connection(self) -> AsyncIterator[_FakeConnection]:
+    async def connection(self, timeout: float | None = None) -> AsyncIterator[_FakeConnection]:
+        self.waited = timeout
         yield _FakeConnection(self)
 
 
@@ -665,7 +667,10 @@ async def test_the_postgres_store_runs_the_statements_in_one_transaction() -> No
     pool = _FakePool(rows=[(1,), (2,)])
     store = helper.PostgresAuditStore(pool, 2.5)
     await store.open()
-    assert pool.opened == (True, 2.5)
+    assert pool.opened == (False, 30.0)  # opened without waiting: psycopg_pool closes a pool its wait gives up on
+    assert pool.waited == 2.5  # the first connection is checked apart, within the store's timeout
+    assert pool.log == [("SELECT 1", None)]
+    pool.log.clear()
     assert await store.turns(conversation) == {1, 2}
     assert pool.log == [(helper.SQL_TURNS, (conversation,))]
     pool.log.clear()
@@ -799,7 +804,8 @@ async def test_the_boot_registers_the_function_once_opens_the_store_and_starts_t
     assert service.instances == 1
     assert service.private
     assert service.handler is helper.transcript_audit
-    assert pool.opened == (True, 5.0)
+    assert pool.opened == (False, 30.0)
+    assert pool.waited == 5.0
     assert "transcript audit store postgres ready" in caplog.text
     task = helper._sweep_task
     assert task is not None
@@ -824,6 +830,26 @@ async def test_a_store_that_does_not_answer_at_boot_is_logged_and_the_applicatio
     assert ("transcript audit store postgres not answering at start - TimeoutError: no server at "
             "127.0.0.1:5432; the sweep repairs what the outage defers") in caplog.text
     assert helper._sweep_task is None, "sweep.ms 0 disables the sweep"
+
+
+async def test_a_database_that_does_not_answer_at_start_leaves_the_pool_open() -> None:
+    """psycopg_pool's own pool, against a port where nothing listens: the first connection fails within the
+    store's timeout, and the pool stays open, still connecting in the background, so the store is reached once the
+    database answers. Opened with wait=True, as before, the pool was closed for good and every later write failed
+    with PoolClosed."""
+    from psycopg_pool import AsyncConnectionPool, PoolTimeout
+
+    pool = AsyncConnectionPool(
+        kwargs={"host": "127.0.0.1", "port": 1, "dbname": "x", "user": "x", "connect_timeout": 1},
+        min_size=1, max_size=2, open=False, timeout=0.5,
+    )  # fmt: skip
+    store = helper.PostgresAuditStore(pool, 0.5)
+    try:
+        with pytest.raises(PoolTimeout):
+            await store.open()
+        assert not pool.closed
+    finally:
+        await pool.close()
 
 
 async def test_a_configured_driver_that_is_not_installed_stops_the_application_by_name(

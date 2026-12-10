@@ -90,6 +90,15 @@
    error's text in that place. **Upgrade note:** read - a log query that reads a map or a list from that line
    reads JSON.
 
+5. **The transcript audit store is reached once its database answers, even when it did not answer at start.** The
+   helper opened the store's connection pool and waited for its first connection, `llm.transcript.audit.postgres.timeout.ms`
+   (5 s). psycopg_pool closes a pool whose wait gives up, and a closed pool cannot be opened again, so a database that
+   was down, slow or refusing the sign-in when the helper started was never written to: every write and every sweep
+   failed with `PoolClosed` until the process restarted, although the log said "the sweep repairs what the outage
+   defers". The pool is now opened without waiting, so it keeps connecting in the background, and the first connection
+   is checked apart, which raises without closing it. A test opens psycopg_pool's own pool against a port where nothing
+   listens and checks that it stays open. **Upgrade note:** none.
+
 ### Changed
 
 1. **Code quality: the findings of a local SonarQube and IDE round (2026-12-06) on this release's code, with no
