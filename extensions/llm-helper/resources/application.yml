@@ -18,6 +18,13 @@ log.level: INFO
 # engines' type=info / type=health contract (llm.health in llm_helper.py). It reports
 # whether a call could be sent (a credential is present) with no network traffic.
 mandatory.health.dependencies: 'llm.health'
+# The two stores have a health check each (README.md, "The stores' health checks"): one round
+# trip through the store's own client - PING, SELECT 1 - within llm.transcript.health.timeout.ms.
+# A store that is not configured answers that it is not in use. Listed here, a store that does
+# not answer is reported and /health stays UP. Move a route to mandatory.health.dependencies and
+# it decides /health - and /livenessprobe follows /health, so a container manager restarts every
+# copy for as long as a shared store is down, plain llm.chat calls included.
+optional.health.dependencies: 'llm.transcript.health, llm.audit.health'
 
 # Opt-in lists for the /env endpoint - nothing is ever dumped wholesale.
 show.env.variables: 'LOG_LEVEL'
@@ -83,6 +90,10 @@ llm.transcript.store: 'memory'
 # llm.transcript.redis.ssl: false
 # llm.transcript.redis.database: 0
 # llm.transcript.redis.timeout.ms: 5000
+# the deadline of a store's health check (llm.transcript.health, llm.audit.health): a check answers
+# within it whatever the store's own timeout is. /health runs its checks one after the other, so
+# give a container manager's probe a timeout above the sum of the deadlines
+# llm.transcript.health.timeout.ms: 1000
 
 # --- the transcript audit store (RFC-0012): every model turn, durable and queryable ---------
 # unset: no audit, the helper as above. postgres: the transcript.audit function records every turn

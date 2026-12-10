@@ -43,7 +43,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -231,6 +231,17 @@ MISSING_SINGLE_STORE = (
 MISSING_POSTGRES_SDK = (
     "The postgres transcript audit store needs psycopg - pip install 'mercury-composable[postgres]'"
 )
+
+# --- the health checks of the two stores -----------------------------------------------------
+# one function per store, so an installation lists each under mandatory.health.dependencies or
+# optional.health.dependencies; both are registered whatever the settings say, because /health
+# answers a listed route that it does not find with a 404 and DOWN
+STORE_HEALTH_ROUTE = "llm.transcript.health"
+AUDIT_HEALTH_ROUTE = "llm.audit.health"
+# a check's own deadline: a store's timeout is seconds long, and a container manager's probe
+# gives up sooner than that
+_HEALTH_TIMEOUT_KEY = "llm.transcript.health.timeout.ms"
+DEFAULT_HEALTH_TIMEOUT_MS = 1000
 
 
 def _prop(key: str, default: str | None = None) -> str | None:
@@ -1400,6 +1411,11 @@ class TranscriptStore(Protocol):
         ttl_s to live; ttl_s 0 deletes it instead. False when another write came first."""
         ...
 
+    async def ping(self) -> None:
+        """One round trip that shows the store answers, through the client a turn uses and so
+        with its sign-in; a store that does not answer raises. The health check's work."""
+        ...
+
     # the audit half (RFC-0012): the audited mark is the audit function's, never the turn's
 
     async def audited(self, conversation: str) -> int:
@@ -1462,6 +1478,9 @@ class MemoryStore:
                 self._clock() + ttl_s, record.turn, record.to_json(), audited
             )
         return True
+
+    async def ping(self) -> None:  # NOSONAR - async by contract: the health check awaits it
+        return None  # the records are in this process
 
     async def audited(self, conversation: str) -> int:  # NOSONAR - async by contract: the interface
         entry = self._live(conversation)
@@ -1545,6 +1564,9 @@ class RedisStore:
         key = TRANSCRIPT_PREFIX + conversation
         args = (str(expected_turn), str(record.turn), record.to_json(), str(ttl_s))
         return bool(await self._client.eval(REDIS_SAVE, 1, key, *args))
+
+    async def ping(self) -> None:
+        await self._client.ping()
 
     async def audited(self, conversation: str) -> int:
         value = await self._client.hget(TRANSCRIPT_PREFIX + conversation, "audited")
@@ -1930,6 +1952,12 @@ class AuditStore(Protocol):
 
     async def close(self) -> None: ...
 
+    async def ping(self, timeout_s: float, /) -> None:
+        """One round trip that shows the store answers, through the connections the audit function
+        uses and so with its sign-in, waiting no longer than timeout_s for one; a store that does
+        not answer raises. The check of the first connection at boot, and the health check's work."""
+        ...
+
     async def turns(self, conversation: str) -> set[int]:
         """The turn numbers the store holds for a conversation."""
         ...
@@ -1962,6 +1990,9 @@ class MemoryAuditStore:
 
     async def close(self) -> None:  # NOSONAR - async by contract: audit_shutdown awaits it
         return None
+
+    async def ping(self, _timeout_s: float) -> None:  # NOSONAR - async by contract: the health check
+        return None  # the rows are in this process
 
     async def turns(self, conversation: str) -> set[int]:  # NOSONAR - async by contract: the audit
         return set(self.turn_rows.get(conversation, {}))
@@ -2057,11 +2088,16 @@ class PostgresAuditStore:
         answer at start would never be written to until the process restarted. Opened this way, the pool keeps
         connecting in the background, and the check of the first connection raises without closing it."""
         await self._pool.open(wait=False)
-        async with self._pool.connection(timeout=self._timeout_s) as connection:
-            await connection.execute("SELECT 1")
+        await self.ping(self._timeout_s)
 
     async def close(self) -> None:
         await self._pool.close()
+
+    async def ping(self, timeout_s: float) -> None:
+        # a connection of the pool is open and signed in as the store is configured: one round
+        # trip, and no sign-in of its own
+        async with self._pool.connection(timeout=timeout_s) as connection:
+            await connection.execute("SELECT 1")
 
     async def turns(self, conversation: str) -> set[int]:
         async with self._pool.connection() as connection:
@@ -2339,13 +2375,21 @@ def _conversation_row(conversation: str, record: Transcript, now: str) -> dict[s
     }
 
 
+def _failure_type(exc: BaseException) -> str:
+    """A failure by its type and the database's SQLSTATE, and nothing of its message: what a
+    health reply may carry, since /health is read without a sign-in and a driver's message names
+    the host, the port and the user."""
+    name = type(exc).__name__
+    state = getattr(exc, "sqlstate", None)
+    return f"{name} sqlstate={state}" if state else name
+
+
 def _audit_failure(exc: BaseException) -> str:
     """A failure as a log may carry it: the type and the database's SQLSTATE, never the message of
     an error that could quote a row (a constraint violation details the failing row); the first
     line of a connection failure or a configuration error, which quotes none."""
     name = type(exc).__name__
-    state = getattr(exc, "sqlstate", None)
-    detail = f"{name} sqlstate={state}" if state else name
+    detail = _failure_type(exc)
     quotes_no_row = isinstance(exc, (OSError, TimeoutError, AppException)) or name in (
         "OperationalError", "PoolTimeout",
     )  # fmt: skip
@@ -2516,6 +2560,7 @@ def _check_settings() -> None:
         _prop(_TRANSCRIPT_RETENTION_KEY, DEFAULT_TRANSCRIPT_RETENTION),
         0,
     )
+    _health_timeout_ms()
 
 
 async def settings_boot() -> None:  # NOSONAR - async by contract: the host awaits it at startup
@@ -2773,6 +2818,129 @@ async def llm_health(headers: dict[str, str], _body: Body) -> Any:
     if problem:
         raise AppException(503, problem)
     return "llm.helper is running fine"
+
+
+# --- the health checks of the two stores -----------------------------------------------------
+# A health check for a data store uses the lightest means to test that the database is
+# available, and signs in with the credentials the store is given (the maintainer's rule,
+# issue #107): one round trip through the store's own client - PING, SELECT 1 - on a connection
+# that is open and signed in already, so a probe signs in nowhere and needs no cache.
+
+_probes: dict[str, asyncio.Task[None]] = {}  # the probe in flight, per store
+# per store, the kinds of failure the log has told since the store last answered
+_failing: dict[str, set[str]] = {}
+# of a check's deadline, the share a store may take to hand out a connection; the rest is the
+# round trip's, so "no connection" (PoolTimeout) is told apart from "no answer" (TimeoutError)
+_CONNECTION_SHARE = 0.8
+
+
+def _health_timeout_ms() -> int:
+    return _whole_number(
+        _HEALTH_TIMEOUT_KEY,
+        _prop(_HEALTH_TIMEOUT_KEY, str(DEFAULT_HEALTH_TIMEOUT_MS)),
+        1,
+        MAX_TIMER_MS,
+    )
+
+
+def _probe_failure(exc: BaseException) -> str:
+    """A probe's failure as the log carries it: the type, the SQLSTATE and the first line of the
+    driver's message. A probe sends PING or SELECT 1 and no data, so the message quotes none; it
+    names the host, the port and the user, which the health reply leaves out."""
+    detail = _failure_type(exc)
+    text = str(getattr(exc, "message", None) or exc).strip()
+    return f"{detail}: {text.splitlines()[0]}" if text else detail
+
+
+def _note_failure(what: str, name: str, exc: BaseException) -> None:
+    """The log's line for a store that does not answer: one for each kind of failure since the
+    store last answered, never one for each probe of a container manager."""
+    told = _failing.setdefault(what, set())
+    kind = _failure_type(exc)
+    if kind not in told:
+        told.add(kind)
+        log.warning("%s %s not answering - %s", what, name, _probe_failure(exc))
+
+
+def _note_answer(what: str, name: str) -> None:
+    if _failing.pop(what, None):
+        log.info("%s %s answering again", what, name)
+
+
+def _probe_ended(what: str, name: str, task: asyncio.Task[None]) -> None:
+    """A probe that outlasts the deadline is not cancelled: it ends by itself, bounded by the
+    store's own timeouts, and what it says then is the cause - a client that retries a refused
+    sign-in reports it seconds after the check has answered. The log is told here; an answer
+    that comes late is not the store answering in time and is not told. Reading the outcome
+    also keeps the event loop from reporting an exception that nobody retrieved."""
+    if task.cancelled():
+        return
+    failure = task.exception()
+    if failure is not None:
+        _note_failure(what, name, failure)
+
+
+async def _probe(
+    what: str, name: str, ping: Callable[[], Coroutine[Any, Any, None]], timeout_ms: int
+) -> None:
+    """One round trip to a store within the check's own deadline. One probe is in flight per
+    store and a check that arrives meanwhile waits for it, so a store that is slow is not asked
+    again by every probe of a container manager. At the deadline the check answers: it does
+    not wait for the round trip to end."""
+    task = _probes.get(what)
+    if task is None or task.done():
+        task = asyncio.get_running_loop().create_task(ping(), name=f"{what} health")
+        task.add_done_callback(lambda ended: _probe_ended(what, name, ended))
+        _probes[what] = task
+    done, _ = await asyncio.wait({task}, timeout=timeout_ms / 1000)
+    if not done or task.cancelled():
+        raise TimeoutError(f"no answer within {timeout_ms} ms")
+    task.result()
+
+
+async def _store_answers(
+    what: str, name: str, ping: Callable[[float], Coroutine[Any, Any, None]]
+) -> str:
+    """A store's health: it answered one round trip in time, or a 503 that names the failure by
+    its type - never by the driver's message, which goes to the log."""
+    timeout_ms = _health_timeout_ms()
+    try:
+        await _probe(what, name, lambda: ping(timeout_ms / 1000 * _CONNECTION_SHARE), timeout_ms)
+    except Exception as exc:  # whatever the driver raises is the store not answering
+        _note_failure(what, name, exc)
+        raise AppException(503, f"{what} {name} not answering - {_failure_type(exc)}") from exc
+    _note_answer(what, name)
+    return f"{what} {name} is running fine"
+
+
+@preload(route=STORE_HEALTH_ROUTE, instances=5, private=True)
+async def llm_transcript_health(headers: dict[str, str], _body: Body) -> Any:
+    """The transcript store's health check (type=info / type=health): one PING through the
+    store's own client. Listed under mandatory.health.dependencies it decides /health, under
+    optional.health.dependencies it is reported and never changes the status. A store that is
+    not configured answers that it is not in use."""
+    name = str(_prop(_TRANSCRIPT_STORE_KEY, "") or "").lower()
+    if headers.get("type") == "info":
+        return {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": name or "none"}
+    if not name:
+        return "transcript store not in use"
+    store = get_store()
+    return await _store_answers("transcript store", store.name, lambda _timeout_s: store.ping())
+
+
+@preload(route=AUDIT_HEALTH_ROUTE, instances=5, private=True)
+async def llm_audit_health(headers: dict[str, str], _body: Body) -> Any:
+    """The transcript audit store's health check (type=info / type=health): one SELECT 1 on a
+    connection of the store's own pool. Listed as the transcript store's check is; a failed
+    audit write never refuses a turn, so this check is where an audit store that does not
+    answer shows. An audit that is not configured answers that it is not in use."""
+    name = str(_prop(_TRANSCRIPT_AUDIT_KEY, "") or "").lower()
+    if headers.get("type") == "info":
+        return {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": name or "none"}
+    if not name:
+        return "transcript audit store not in use"
+    audit = get_audit_store()
+    return await _store_answers("transcript audit store", audit.name, audit.ping)
 
 
 # the settings first: a wrong one stops the start before the audit opens its store

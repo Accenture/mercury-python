@@ -45,6 +45,28 @@
    of a re-advice and 2 of a reply with an entry's headers. **Upgrade note:** none - an entry without `headers`
    is read as before.
 
+5. **The LLM helper has a health check for each of its two stores (issue #107).** `llm.health` tells whether a
+   call to the model could be sent and connects to no store, so a transcript store or an audit store that
+   refused the helper's sign-in left `/health` at `UP` while every loop turn answered
+   `503 transcript store unreachable` and the audit's failures showed in the log alone. Two functions follow the
+   maintainer's rule for a data store's health check - the lightest means to test that the database is
+   available, signed in with the credentials the store is given: `llm.transcript.health` sends `PING` through
+   the transcript store's own client, and `llm.audit.health` runs `SELECT 1` on a connection of the audit
+   store's own pool. A check holds no credential and opens no connection of its own, and its result is not
+   cached. A store that is not configured answers that it is not in use. A store that does not answer is a 503
+   that names the failure by its type and the database's SQLSTATE and never by the driver's message, which names
+   the host, the port and the user; the log has its first line, one line for each kind of failure since the
+   store last answered and one when it answers again. A check answers within
+   `llm.transcript.health.timeout.ms` (one second), whatever the store's own timeout is, and one probe is in
+   flight per store; a probe that outlasts the deadline is left to end, so the log names the cause when a
+   client retries a refused sign-in for longer than that. The shipped `application.yml` lists both under
+   `optional.health.dependencies`, so a store that does not answer is reported and `/health` stays `UP`; an
+   installation lists one under `mandatory.health.dependencies` to let it decide `/health`, and the README says
+   what that means while `/livenessprobe` follows `/health`. Not in this change: the audit's lag, and the
+   Node.js pack's twin. **Upgrade note:** read - an installation with its own `application.yml` adds the
+   two routes to `optional.health.dependencies` or `mandatory.health.dependencies` to see them in `/health`; a
+   probe of a container manager needs a timeout above the sum of the checks' deadlines.
+
 ### Fixed
 
 1. **The answer of a function that answers for itself carries its execution.** An interceptor answers through its
