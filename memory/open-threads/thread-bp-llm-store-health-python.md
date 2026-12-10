@@ -26,16 +26,15 @@
     deadline the reply says `TimeoutError` and only a probe that is left to end tells the log
     `AuthenticationError`; a stopped PostgreSQL first answers `AdminShutdown sqlstate=57P01` on the pooled
     connections and then `PoolTimeout`; `/health` with both stores down answers in 1.8 s.
-  - **Step 2 BUILT 2026-12-10 as PR #112 (commit `d0d1734`, open; the twin built on
-    `feat/llm-helper-store-health` in mercury-nodejs and not committed, the maintainer: "then proceed with node
-    twin."):**
+  - **Step 2 BUILT 2026-12-10 as PR #112, MERGED the same day (merge `fe826f2`); the twin is mercury-nodejs
+    #166 (merge `f3973da`), merged the same minute (the maintainer: "then proceed with node twin."):**
     `tests/vectors/llm-health-vectors.json`, the same file in both packs (17 cases, 11 values of the deadline's
     key at start), each pack running it on a stand-in of its own that plays a case's script; what a pack's
     drivers alone decide - the pool's four fifths here, a system error's `code=` there - stays in that pack's
     own tests. With it, the findings of the maintainer's local scan of #111's code, fixed with no behaviour
     change and re-scanned ([[conv-kept-finding-says-why-and-rescan]]).
-  - **Next:** the twin's pull request, on the maintainer's word; the audit's lag, read from what the sweep finds
-    and never scanned by a probe; the maintainer's rulings on the points set without one. **Deferred:** a
+  - **Next:** the audit's lag, read from what the sweep finds and never scanned by a probe, in both packs with
+    a case in the shared file; the maintainer's rulings on the points set without one. **Deferred:** a
     required audit - it would change ADR-0035, so it starts as an RFC in mercury-composable.
   → serves: vision-mercury-python
   <!-- id: bp-llm-store-health-python | created: 2026-12-10 | last_used: 2026-12-10 | uses: 1 | tier: working | origin: 2026-12-10-183313 -->
