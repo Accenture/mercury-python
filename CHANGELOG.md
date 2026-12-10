@@ -99,6 +99,19 @@
    is checked apart, which raises without closing it. A test opens psycopg_pool's own pool against a port where nothing
    listens and checks that it stays open. **Upgrade note:** none.
 
+6. **The question record is reached once its database answers, even when it did not answer at start.** The
+   ask-person extension opened the record's connection pool and waited for its first connection,
+   `ask.audit.postgres.timeout.ms` (5 s). psycopg_pool closes a pool whose wait gives up, and a closed pool cannot
+   be opened again, so a database that was down, slow or refusing the sign-in when the application started was
+   never written to: every wait, advice and answer, and every sweep of the expired waits, failed with `PoolClosed`
+   until the process restarted, although the start treats a database that does not answer as an outage ("the
+   writes then fail by type until it does"). The pool is now opened without waiting, so it keeps connecting in
+   the background, and the first connection is checked apart, which raises without closing it - the defect and
+   the change of item 5, in the one other store that opens its pool that way and keeps running. The
+   agent-question app is not affected: it stops when its database does not answer at start. Tests open
+   psycopg_pool's own pool against a port where nothing listens, by itself and through the extension's start,
+   and check that it stays open. **Upgrade note:** none.
+
 ### Changed
 
 1. **Code quality: the findings of a local SonarQube and IDE round (2026-12-06) on this release's code, with no

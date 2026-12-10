@@ -1409,17 +1409,19 @@ class _FakePool:
         self.log: list[tuple[str, tuple[Any, ...] | None]] = []
         self.rows = rows or []
         self.queue: list[list[tuple[Any, ...]]] = []  # answers for the next executes, when a test scripts them
-        self.opened: tuple[bool, float] | None = None
+        self.opened: tuple[bool, float | None] | None = None
+        self.waited: list[float | None] = []  # the timeout each connection was asked for with
         self.closed = False
 
-    async def open(self, wait: bool, timeout: float) -> None:
+    async def open(self, wait: bool = False, timeout: float | None = None) -> None:
         self.opened = (wait, timeout)
 
     async def close(self) -> None:
         self.closed = True
 
     @asynccontextmanager
-    async def connection(self) -> AsyncIterator[_FakeConnection]:
+    async def connection(self, timeout: float | None = None) -> AsyncIterator[_FakeConnection]:
+        self.waited.append(timeout)
         yield _FakeConnection(self)
 
 
@@ -1440,7 +1442,9 @@ async def test_the_postgres_store_runs_the_statements_and_maps_the_records() -> 
     pool = _FakePool([_record()])
     store = ask.PostgresQuestionStore(pool, 2.5)
     await store.open()
-    assert pool.opened == (True, 2.5)
+    assert pool.opened == (False, None)  # without waiting: psycopg_pool closes for good a pool whose wait gives up
+    assert pool.waited == [2.5]  # the first connection is checked apart, within the store's timeout
+    assert pool.log == [("SELECT 1", None)]
     now = "2026-11-19T09:12:05.123Z"
     event = ask.build_event(ask.validate_message(approval_message(requested_at="2026-11-19T09:12:04.118Z")),
                             KEY.encode(), REPLY_URL)
@@ -1612,12 +1616,37 @@ async def test_the_boot_registers_the_recorder_and_a_silent_database_does_not_st
         assert ask._store is not None
         assert ask._store.name == "postgres"
         assert "is not answering at start" in caplog.text
+        assert not ask._store._pool.closed, "the pool stays open: the record is reached once the database answers"
         assert ask._sweeper is not None
         assert not ask._sweeper.done()
     finally:
         await runner.cleanup()
     assert ask._store is None, "the shutdown closed the store and stopped the sweeper"
     assert ask._sweeper is None, "the shutdown closed the store and stopped the sweeper"
+
+
+async def test_a_database_that_does_not_answer_at_start_leaves_the_pool_open() -> None:
+    """psycopg_pool's own pool, against a port where nothing listens: the first connection fails within the
+    store's timeout and the pool stays open, still connecting in the background, so the record is reached once
+    the database answers. Opened with wait=True, as before, the pool was closed for good - psycopg_pool closes a
+    pool whose wait gives up, and a closed pool cannot be opened again - and every later write failed with
+    PoolClosed. The twin of the transcript audit store's test in the LLM helper."""
+    psycopg_pool = pytest.importorskip("psycopg_pool")
+    pool = psycopg_pool.AsyncConnectionPool(
+        kwargs={"host": "127.0.0.1", "port": 9, "dbname": "x", "user": "x", "sslmode": "disable",
+                "connect_timeout": 1},
+        min_size=1, max_size=2, open=False, timeout=0.3,
+    )  # fmt: skip
+    store = ask.PostgresQuestionStore(pool, 0.3)
+    try:
+        with pytest.raises(psycopg_pool.PoolTimeout):
+            await store.open()
+        assert not pool.closed
+        # a later read still asks the database and gives up in time, where a closed pool refused it at once
+        with pytest.raises(psycopg_pool.PoolTimeout):
+            await store.counts()
+    finally:
+        await pool.close()
 
 
 # --- the host hook, the boot and the inspect command -----------------------------------------------
