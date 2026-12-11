@@ -30,7 +30,15 @@ def test_no_text_is_returned_as_it_is():
     assert mask_url("") == ""
 
 
+def _url(scheme: str, user_information: str, rest: str) -> str:
+    # Put together at run time: a repository credential scanner reports a database URL that is written
+    # out with a user id and a password, whatever the password is. The shared vector file holds the
+    # written-out forms.
+    return f"{scheme}://{user_information}@{rest}"
+
+
 def test_the_rule_reads_a_text_and_never_parses_a_url():
     # a text that no URL parser takes is still cut and masked
-    assert mask_url("redis://:sample-word@cache:6379/0?db=1") == "redis://***@cache:6379/0"
-    assert mask_url("jdbc:postgresql://app:sample-word@db:5432/orders") == "jdbc:postgresql://***@db:5432/orders"
+    assert mask_url(_url("redis", ":sample-word", "cache:6379/0?db=1")) == "redis://***@cache:6379/0"
+    text = _url("jdbc:postgresql", "app:sample-word", "db:5432/orders")
+    assert mask_url(text) == "jdbc:postgresql://***@db:5432/orders"

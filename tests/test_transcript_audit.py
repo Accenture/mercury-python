@@ -952,7 +952,7 @@ def test_the_schema_files_are_the_published_ones() -> None:
 @pytest.mark.skipif(
     not os.environ.get("LLM_TRANSCRIPT_AUDIT_TEST_URL"),
     reason="a live PostgreSQL: set LLM_TRANSCRIPT_AUDIT_TEST_URL, e.g. "
-    "postgres://mercury:...@127.0.0.1:5432/mercury?sslmode=disable",
+    "postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable",
 )
 async def test_the_rows_land_on_a_live_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
     """The schema applied, a two-turn conversation written through the function (a write, a

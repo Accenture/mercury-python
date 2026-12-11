@@ -678,7 +678,7 @@ the log and the start with a folder that is not one.
 pip install -e '.[dev]'
 pytest tests/test_llm_helper.py tests/test_transcript_audit.py tests/test_llm_attachments.py
 LLM_TRANSCRIPT_REDIS_URL=redis://127.0.0.1:6379/15 pytest tests/test_llm_helper.py -k live_redis   # on a real Redis
-LLM_TRANSCRIPT_AUDIT_TEST_URL='postgres://mercury:...@127.0.0.1:5432/mercury?sslmode=disable' \
+LLM_TRANSCRIPT_AUDIT_TEST_URL="postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable" \
   pytest tests/test_transcript_audit.py -k live_postgres                                          # on a real PostgreSQL
 ```
 

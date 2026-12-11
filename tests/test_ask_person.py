@@ -1753,7 +1753,7 @@ def test_inspect_reads_a_ticket_or_says_why_not(
 
 @pytest.mark.skipif(
     not os.environ.get("ASK_AUDIT_TEST_URL"),
-    reason="a live PostgreSQL: set ASK_AUDIT_TEST_URL, e.g. postgres://mercury:...@127.0.0.1:5432/mercury?sslmode=disable",
+    reason="a live PostgreSQL: set ASK_AUDIT_TEST_URL, e.g. postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable",
 )
 async def test_the_record_lands_on_a_live_postgres() -> None:
     from psycopg_pool import AsyncConnectionPool
