@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## Version 4.12.33, 12/10/2026
+
+The pack's half of the engines' 4.12.33, in lockstep with the Node.js pack. The pack had nothing to catch up at the
+engines' 4.12.32 and moves from 4.12.31 to 4.12.33. **Credentials and personal data in the log (ADR-0040 in
+mercury-composable, raised as RFC-0019):** the pack masks what its own lines write, as a best effort, by the rules of
+the two engines. The trace path is the method and the path (Security 1); a URL in a line is written by `mask_url()`
+(Security 2); an endpoint that holds a user id and a password is refused, and so are `ask.reply.url` and a graph's
+entry, which takes `headers` for a credential (Security 3 and 6, Added 4); the host's access line leaves the query
+string out (Security 4); a trace record is written whatever the log level says (Security 5); and
+`extensions/log-masking` is an elective filter for an application's own lines, on the logger's new hook (Added 1 to
+3). **Traces:** the answer of a function that answers for itself carries its execution, and a record holds the
+annotations of its own execution, under `annotations` (Fixed 1 to 3). **The LLM helper's stores:** a health check
+for the transcript store and one for the audit store (Added 5), and the audit store and the question record are
+reached once their database answers, even when it did not answer at start (Fixed 5 and 6). Also: the line for a
+failure that no caller waits for writes a structured error body as JSON (Fixed 4), the README's Scope section
+(Changed 2), and two local code-quality rounds with no behaviour change (Changed 1 and 3). Driven live from both
+engines through this pack on 2026-12-06, with the released 4.12.31 as the control: the log rules and the filter
+(`log-content-live-drive.md` in the engine repository). Merged after that drive and not driven from an engine:
+Added 4 and 5, Fixed 4 to 6 and Security 6; the stores' health checks were driven against Redis and PostgreSQL in
+containers.
+
+**Upgrade notes - ACTION:** an application that put a user id and a password into a `PostOffice` endpoint passes
+the credential as `security_headers`, and one that put them into `otel.exporter.otlp.endpoint` moves them to
+`otel.exporter.otlp.headers` (Security 3); an installation that put them into an entry of `ask.graphs` sends an
+access token in the entry's `headers`, and one that put them into `ask.reply.url` takes them out (Security 6,
+Added 4). **READ:** a trace path and the host's access line hold no query string (Security 1 and 4); an application
+that runs at `WARN` or `ERROR` writes its trace records (Security 5); a log query that reads `notes` of a
+`distributed.tracing` record reads `annotations`, the record of a request-response call to an interceptor gains
+`exec_time`, `span_id` and its annotations, and a function that returned an envelope carrying annotations answers
+without them (Fixed 1 to 3); a log query that reads a map or a list from the line of a failure that no caller waits
+for reads JSON (Fixed 4); under `mercury-serve`, a file in the application's folder that has the name of an
+installed module is the one imported (Added 3); an installation with its own `application.yml` adds the two health
+routes to its health dependencies to see them in `/health` (Added 5). Each entry carries its own note.
+
 ### Added
 
 1. **`extensions/log-masking`, an elective filter for the logger.** The pack masks what its own lines write
