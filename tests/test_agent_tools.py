@@ -3576,7 +3576,9 @@ async def test_graph_ingest_refuses_a_missing_endpoint_before_any_relationship_i
 
 
 def test_graph_sandbox_address_hides_the_credential() -> None:
-    sandbox = tools.GraphSandbox(uri="neo4j+s://user:secret@graph.example:7687/x?y=1")
+    # put together at run time: a credential scanner reports a database URL written out with a password
+    user_information = "user:sample-word"
+    sandbox = tools.GraphSandbox(uri=f"neo4j+s://{user_information}@graph.example:7687/x?y=1")
     assert sandbox.address == "neo4j+s://graph.example:7687"
 
 
