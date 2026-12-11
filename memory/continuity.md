@@ -13,15 +13,15 @@
 ## Project State
 
 - **project:** mercury-python (PyPI: `mercury-composable`)
-- **status:** **v4.12.31 PUBLISHED to PyPI 2026-12-01 and VERIFIED** (PR #95 merge `300cd65`, the tag `v4.12.31` on the merge
-  commit, the GitHub release 03:15:04Z, CI green on the tag commit; the wheel uploaded 03:47:50Z and the sdist 03:47:53Z,
-  `mercury-composable` 4.12.31 the latest; both files' SHA-256 equal the built files'; the wheel's 26
-  `src/mercury_composable` files identical to the tag's 26 and the sdist's 127 files to the tag's, `PKG-INFO` generated;
-  `Requires-Python >=3.11`, the license shipped as `LICENSE`). The 4.12.31 line carries the pack's half of the agent work
-  the engines released as 4.12.31 - the transcript audit store (ADR-0035), the built-in agent tools (ADR-0036),
-  ask-a-person with the agent-question app (RFC-0014, ADR-0039 since 2026-12-06), a single call's attachments and audit, and `rest.yaml` as the
-  router of a pack application - driven live from both engines the same day, after the publication (mercury's
-  `docs/test-reports/release-4-12-31-live-drive.md`; the readings are [[live-drive-readings-20261201]]) — the
+- **status:** **v4.12.33 PUBLISHED to PyPI 2026-12-11 and VERIFIED** (PR #113 merge `2f523a2`, the tag `v4.12.33` on the merge
+  commit, the GitHub release 04:51:45Z, every check green on the pull request; the wheel uploaded 05:06:58Z and the sdist
+  05:06:59Z, `mercury-composable` 4.12.33 the latest; both files' SHA-256 equal the built files'; the wheel's 26
+  `src/mercury_composable` files identical to the tag's 26 and the sdist's 139 files to the tag's, `PKG-INFO` generated;
+  `Requires-Python >=3.11`, the license shipped as `LICENSE`). The 4.12.33 line carries the pack's half of the engines'
+  4.12.33, the pack having stayed at 4.12.31 through the engines' 4.12.32: the log rules of ADR-0040 with the elective
+  `extensions/log-masking`, the trace of a function that answers for itself, `headers` for an entry of `ask.graphs`, a
+  health check for each of the LLM helper's two stores; the log rules and the filter driven live from both engines on
+  2026-12-06, the rest merged after that drive and not driven from an engine ([[release-4-12-33]]) — the
   Python member of the Mercury Composable polyglot initiative: a lightweight Event-over-HTTP function host + thin client,
   repurposed August 2026 (legacy language pack in tagged releases v1.11.39–v2.5.0).
 - **last_enabled:** 2026-08-22
@@ -120,7 +120,7 @@
   **Kind rule since 2026-09-22 (PR #36 MERGED, `cbf1f7f6`):** SERVER iff the record's `service` is `http.request` — an
   engine edge's round-trip record — and every function execution is INTERNAL; a record's `from` no longer decides the kind
   (the engines' connected-span-tree fix, mercury-composable/mercury `fix/connected-edge-spans`).
-  <!-- id: otel-forwarder-python | created: 2026-09-22 | last_used: 2026-12-06 | uses: 7 | tier: active | origin: 2026-09-22-164128 -->
+  <!-- id: otel-forwarder-python | created: 2026-09-22 | last_used: 2026-12-06 | uses: 7 | tier: archive-candidate | origin: 2026-09-22-164128 -->
 
 - **The LLM helper is a dedicated function host on the Anthropic SDK: the engines stay LLM-free, the AI node is a bounded
   function, and one contract is proven by a vector file shared with the Node pack (Eric's rulings, 2026-10-01; PR #38, merge
@@ -162,7 +162,7 @@
   in the helper's store (`llm.transcript.store`: `memory` or `redis`), the loop holds `conversation` and `turn`, a stale or
   ended turn is a 409, the model is pinned at the first turn and no server-side fallback is sent; a second shared vector
   file, `llm-loop-vectors.json`, pins it ([[llm-chat-loop-contract]]).
-  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-07 | uses: 10 | tier: active | origin: 2026-10-02-001146 -->
+  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-10 | uses: 12 | tier: active | origin: 2026-10-02-001146 -->
 
 - **A traced call into the pack leaves the records a Java or Rust callee leaves, so a span lineage is continuous from an
   engine into the pack (2026-11-14; Eric's criterion: for OpenTelemetry to be certified, the span lineage ought to be
@@ -196,7 +196,7 @@
   round. A returned envelope transports its body, its headers and its status. An execution without a trace
   answers with its annotations too, as the Java worker attaches them; a test pins it. #99, merge `c79d0a5`,
   MERGED 2026-12-05; the Node twin is mercury-nodejs #159.
-  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-12-06 | uses: 6 | tier: active | origin: 2026-11-14-115310 -->
+  <!-- id: trace-records-engine-parity | created: 2026-11-14 | last_used: 2026-12-06 | uses: 6 | tier: archive-candidate | origin: 2026-11-14-115310 -->
 
 - **The transcript audit store: every model turn recorded by a composable function behind a local event, off the
   turn's path, into PostgreSQL beside the working store (RFC-0012 in mercury-composable, Eric's rulings of 2026-11-17;
@@ -226,7 +226,7 @@
   `docs/test-reports/transcript-audit-live-drive.md`): every turn recorded off the turn's path, a stopped database repaired by
   the sweep; #62 added a server-side `statement_timeout` from `.timeout.ms`, because a paused database stalls a pooled
   statement where a stopped one fails it.
-  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-01 | uses: 11 | tier: archive-candidate | origin: 2026-11-17-080036 -->
+  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-10 | uses: 12 | tier: active | origin: 2026-11-17-080036 -->
 
 - **Ask a person, the main flow: the pack carries an agent loop's wait to a person and brings the decision back, knowing
   no channel and keeping no store (RFC-0014 in mercury-composable, build plan step 1; Eric's concept and rulings R1-R8 of
@@ -263,7 +263,7 @@
   **2026-12-07 (the maintainer's ruling):** an entry of `ask.graphs` takes `headers` for an access token, and a
   user id and a password in `ask.reply.url` or in an entry stop the start ([[log-lines-by-the-engines-rules]]);
   the vector file is version 6.
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-07 | uses: 9 | tier: active | origin: 2026-11-19-054804 -->
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-10 | uses: 10 | tier: active | origin: 2026-11-19-054804 -->
 
 - **The agent-question app is the first channel of RFC-0014: the backend of the React UI for the person an agent
   asks, a standalone application on the package that the main flow knows nothing of (build plan step 3, built
@@ -306,7 +306,7 @@
   never writes the record - a new fact of a row is the recorder's and the schema's; a new read for the UI is an
   endpoint here, in both packs and in the vectors; a wait decided elsewhere stays open on a card until a device
   tries it (410 → expired) or it expires - the acknowledgement advice beside it tells the person.
-  <!-- id: agent-question-app | created: 2026-11-19 | last_used: 2026-12-07 | uses: 10 | tier: active | origin: 2026-11-19-071444 -->
+  <!-- id: agent-question-app | created: 2026-11-19 | last_used: 2026-12-07 | uses: 10 | tier: archive-candidate | origin: 2026-11-19-071444 -->
 
 - **The host serves static web content from `resources/public` next to the application file - the engines' `public`
   folder (Eric, 2026-11-20; PR #73, the Node twin mercury-nodejs #138).** `static.html.folder` is honoured as the Java
@@ -336,7 +336,7 @@
   reconnect to the next instance from their last sequence; the cleanup (`on_cleanup`) still closes the stores after
   the last request. **How to apply:** a stream or a socket ends in `on_shutdown`, a store closes in `on_cleanup`;
   never a shorter `shutdown_timeout` as the remedy - only the extension knows a response is a stream.
-  <!-- id: platform-on-shutdown-hook | created: 2026-11-20 | last_used: 2026-12-07 | uses: 2 | tier: active | origin: 2026-11-20-094019 -->
+  <!-- id: platform-on-shutdown-hook | created: 2026-11-20 | last_used: 2026-12-07 | uses: 2 | tier: archive-candidate | origin: 2026-11-20-094019 -->
 
 - **REST automation in the pack: `rest.yaml` is the router in front of the functions, the engines' grammar and never a
   dialect (RFC-0018 in mercury-composable, agreed by Eric 2026-11-25; built here the same day as build plan step 1,
@@ -375,7 +375,7 @@
   apply:** a new endpoint is a `rest.yaml` entry and a `@preload` function reading `AsyncHttpRequest(body)`, never a
   mounted route; a behaviour of the edge is first a vector case, then code, in both packs; the grammar's messages
   are the engines' and a pack never grows a dialect; what the engines defer stays deferred until a field request.
-  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-12-06 | uses: 9 | tier: active | origin: 2026-11-25-005844 -->
+  <!-- id: rest-automation-python | created: 2026-11-25 | last_used: 2026-12-06 | uses: 9 | tier: archive-candidate | origin: 2026-11-25-005844 -->
 
 - **`graph.ingest` reaches a node through the label `_Ingested` and its uniqueness constraint; a match on `key`
   without a label is never written (2026-11-27, PR #89, merge `9aae5f3`, MERGED; the Node twin mercury-nodejs #150,
@@ -413,11 +413,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-07 | uses: 28 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-11 | uses: 31 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-07 | uses: 18 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-11 | uses: 21 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The `resources` folder is resolved next to the application file - the file `mercury-serve` is given, or the script Python
   ran (`python app.py`) - and the working directory is never searched (Eric's rule, 2026-10-14; PR #45 merge `a3c5a26`).** The engines' classpath
@@ -429,7 +429,7 @@
   `python llm_helper.py` from the repository root started unconfigured during the Bedrock drive ([[llm-helper-app]]); pinned by
   subprocess tests that run from a decoy working directory. Lock-step with the Node pack (`process.argv[1]`, mercury-nodejs #113 merge `f4132d4`).
   Upgrade: a layout that kept `resources/` in the working directory with the app elsewhere passes `--config` or moves the folder.
-  <!-- id: conv-resources-next-to-the-application-file | created: 2026-10-14 | last_used: 2026-12-06 | uses: 7 | tier: active | origin: 2026-10-14-015420 -->
+  <!-- id: conv-resources-next-to-the-application-file | created: 2026-10-14 | last_used: 2026-12-06 | uses: 7 | tier: archive-candidate | origin: 2026-10-14-015420 -->
 
 - **The live interop gate is a release convention (Eric, 2026-11-25; closes the Blueprint gap [[bp-publish-interop-gate]]).**
   Every pack release is driven live against both engines before it is published - the Vision's success criterion met by
@@ -438,7 +438,7 @@
   the MCP binding driven live from the Java engine). **How to apply:** a release thread names the live drive and the report
   it left before the publication, and a release with no drive is not cut; the cadence and the supply-chain posture stay
   Eric's (design P5/D6).
-  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-01 | uses: 2 | tier: archive-candidate | origin: 2026-11-25-002254 -->
+  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-11 | uses: 3 | tier: active | origin: 2026-11-25-002254 -->
 
 - **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
   (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding
@@ -474,7 +474,7 @@
     whose result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function
     that assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last too.
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-07 | uses: 5 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-10 | uses: 7 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -506,7 +506,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-07 | uses: 3 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-10 | uses: 5 | tier: active | origin: 2026-11-30-083700 -->
 
 - **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
   2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
@@ -529,7 +529,7 @@
   *Write YAML 1.2.2, and none of the additional syntax of YAML 1.1* in the configuration reference is the page
   to point to. "The Java engine does it" binds this pack where a guide or a shipped file states the behaviour,
   never where it is the leniency of the engine's library.
-  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-12-06 | uses: 2 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-yaml-1-2-2-python | created: 2026-11-30 | last_used: 2026-12-06 | uses: 2 | tier: archive-candidate | origin: 2026-11-30-083700 -->
 
 - **The pack writes its own log lines by the engines' rules for credentials and personal data, and the masks are
   a best effort (RFC-0019 in mercury-composable, work package 8; the maintainer: "please proceed with WP8 for the
@@ -563,7 +563,7 @@
   of an extension gets the refusal, by a text that names the key and never the URL, and where the peer may
   need a credential it gets a `headers` map that no line and no health answer writes; a rule for such a
   setting is the same text in both packs, and a request it shapes is a case of the shared vector file.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-07 | uses: 4 | tier: active | origin: 2026-12-06-161356 -->
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-10 | uses: 5 | tier: active | origin: 2026-12-06-161356 -->
 
 - **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
   round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
@@ -579,7 +579,7 @@
   the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
   longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
   call. Merged as #102 (merge `65d48c5`, 2026-12-07).
-  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-07 | uses: 1 | tier: working | origin: 2026-12-07-181553 -->
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-07 | uses: 1 | tier: archive-candidate | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 

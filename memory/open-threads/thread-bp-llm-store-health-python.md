@@ -37,4 +37,4 @@
     a case in the shared file; the maintainer's rulings on the points set without one. **Deferred:** a
     required audit - it would change ADR-0035, so it starts as an RFC in mercury-composable.
   → serves: vision-mercury-python
-  <!-- id: bp-llm-store-health-python | created: 2026-12-10 | last_used: 2026-12-10 | uses: 1 | tier: working | origin: 2026-12-10-183313 -->
+  <!-- id: bp-llm-store-health-python | created: 2026-12-10 | last_used: 2026-12-11 | uses: 3 | tier: working | origin: 2026-12-10-183313 -->
