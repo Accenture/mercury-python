@@ -4,6 +4,66 @@
 
 ### Added
 
+1. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
+   `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
+   connection then signs in as the store's user with a short-lived token made from the identity the deployment
+   already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
+   minute before it expires; a source is a function in `TOKEN_SOURCES`, so another cloud's joins without a change to
+   them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
+   which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
+   names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
+   what the source needs stops the start by name. A sign-in that Redis refuses is tried once more after a second with
+   a new token, because the first IAM sign-in to ElastiCache after a quiet period was refused once and the next
+   accepted. `tests/test_llm_store_auth.py` pins the ElastiCache token against botocore's own presigner with fixed
+   credentials and a fixed clock.
+
+### Changed
+
+1. **Tests and one README example write out no database URL with a password; no behaviour change.** A
+   repository credential scanner reports a database URL that is written out with a user id and a password,
+   whatever the password is; the field's gate reported such examples in a design spec of the engine
+   repository. Here, `tests/test_mask_url.py` and the graph sandbox's address test put their URL together at
+   run time, and the example URL of the live PostgreSQL tests - in three skip reasons and in
+   `extensions/llm-helper/README.md` - takes its password from `POSTGRES_PASSWORD`, as
+   `extensions/llm-helper/dev/postgres-up.sh` does. The tests assert what they asserted, and the shared
+   vector file `tests/vectors/mask-url-vectors.json` is unchanged.
+
+## Version 4.12.33, 12/10/2026
+
+The pack's half of the engines' 4.12.33, in lockstep with the Node.js pack. The pack had nothing to catch up at the
+engines' 4.12.32 and moves from 4.12.31 to 4.12.33. **Credentials and personal data in the log (ADR-0040 in
+mercury-composable, raised as RFC-0019):** the pack masks what its own lines write, as a best effort, by the rules of
+the two engines. The trace path is the method and the path (Security 1); a URL in a line is written by `mask_url()`
+(Security 2); an endpoint that holds a user id and a password is refused, and so are `ask.reply.url` and a graph's
+entry, which takes `headers` for a credential (Security 3 and 6, Added 4); the host's access line leaves the query
+string out (Security 4); a trace record is written whatever the log level says (Security 5); and
+`extensions/log-masking` is an elective filter for an application's own lines, on the logger's new hook (Added 1 to
+3). **Traces:** the answer of a function that answers for itself carries its execution, and a record holds the
+annotations of its own execution, under `annotations` (Fixed 1 to 3). **The LLM helper's stores:** a health check
+for the transcript store and one for the audit store (Added 5), and the audit store and the question record are
+reached once their database answers, even when it did not answer at start (Fixed 5 and 6). Also: the line for a
+failure that no caller waits for writes a structured error body as JSON (Fixed 4), the README's Scope section
+(Changed 2), and two local code-quality rounds with no behaviour change (Changed 1 and 3). Driven live from both
+engines through this pack on 2026-12-06, with the released 4.12.31 as the control: the log rules and the filter
+(`log-content-live-drive.md` in the engine repository). Merged after that drive and not driven from an engine:
+Added 4 and 5, Fixed 4 to 6 and Security 6; the stores' health checks were driven against Redis and PostgreSQL in
+containers.
+
+**Upgrade notes - ACTION:** an application that put a user id and a password into a `PostOffice` endpoint passes
+the credential as `security_headers`, and one that put them into `otel.exporter.otlp.endpoint` moves them to
+`otel.exporter.otlp.headers` (Security 3); an installation that put them into an entry of `ask.graphs` sends an
+access token in the entry's `headers`, and one that put them into `ask.reply.url` takes them out (Security 6,
+Added 4). **READ:** a trace path and the host's access line hold no query string (Security 1 and 4); an application
+that runs at `WARN` or `ERROR` writes its trace records (Security 5); a log query that reads `notes` of a
+`distributed.tracing` record reads `annotations`, the record of a request-response call to an interceptor gains
+`exec_time`, `span_id` and its annotations, and a function that returned an envelope carrying annotations answers
+without them (Fixed 1 to 3); a log query that reads a map or a list from the line of a failure that no caller waits
+for reads JSON (Fixed 4); under `mercury-serve`, a file in the application's folder that has the name of an
+installed module is the one imported (Added 3); an installation with its own `application.yml` adds the two health
+routes to its health dependencies to see them in `/health` (Added 5). Each entry carries its own note.
+
+### Added
+
 1. **`extensions/log-masking`, an elective filter for the logger.** The pack masks what its own lines write
    (Security 1 to 5); what the lines of an application's functions hold is the application's to know. The extension
    applies the rules of a `log-masking.yaml` file to a line before the pack's handler writes it: to a line's message
@@ -44,18 +104,31 @@
    vector file, `tests/vectors/ask-person-vectors.json`, is version 6, the same file in the Node.js pack: 7 cases
    of a re-advice and 2 of a reply with an entry's headers. **Upgrade note:** none - an entry without `headers`
    is read as before.
-5. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
-   `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
-   connection then signs in as the store's user with a short-lived token made from the identity the deployment
-   already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
-   minute before it expires; a source is a function in `TOKEN_SOURCES`, so another cloud's joins without a change to
-   them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
-   which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
-   names the replication group; the `aws` extra adds boto3). A missing user, a password beside the token, no TLS, or
-   what the source needs stops the start by name. A sign-in that Redis refuses is tried once more after a second with
-   a new token, because the first IAM sign-in to ElastiCache after a quiet period was refused once and the next
-   accepted. `tests/test_llm_store_auth.py` pins the ElastiCache token against botocore's own presigner with fixed
-   credentials and a fixed clock.
+
+5. **The LLM helper has a health check for each of its two stores (issue #107).** `llm.health` tells whether a
+   call to the model could be sent and connects to no store, so a transcript store or an audit store that
+   refused the helper's sign-in left `/health` at `UP` while every loop turn answered
+   `503 transcript store unreachable` and the audit's failures showed in the log alone. Two functions follow the
+   maintainer's rule for a data store's health check - the lightest means to test that the database is
+   available, signed in with the credentials the store is given: `llm.transcript.health` sends `PING` through
+   the transcript store's own client, and `llm.audit.health` runs `SELECT 1` on a connection of the audit
+   store's own pool. A check holds no credential and opens no connection of its own, and its result is not
+   cached. A store that is not configured answers that it is not in use. A store that does not answer is a 503
+   that names the failure by its type and the database's SQLSTATE and never by the driver's message, which names
+   the host, the port and the user; the log has its first line, one line for each kind of failure since the
+   store last answered and one when it answers again. A check answers within
+   `llm.transcript.health.timeout.ms` (one second), whatever the store's own timeout is, and one probe is in
+   flight per store; a probe that outlasts the deadline is left to end, so the log names the cause when a
+   client retries a refused sign-in for longer than that. The shipped `application.yml` lists both under
+   `optional.health.dependencies`, so a store that does not answer is reported and `/health` stays `UP`; an
+   installation lists one under `mandatory.health.dependencies` to let it decide `/health`, and the README says
+   what that means while `/livenessprobe` follows `/health`. The Node.js pack's helper has the same two checks,
+   with the names of its own drivers' errors in a reply, and `tests/vectors/llm-health-vectors.json`, the same
+   file in both packs, holds what both answer: 17 cases of checks against a store that answers, fails, hangs or
+   answers late, and 11 values of the deadline's key at start. Not in this change: the audit's lag.
+   **Upgrade note:** read - an installation with its own `application.yml` adds the
+   two routes to `optional.health.dependencies` or `mandatory.health.dependencies` to see them in `/health`; a
+   probe of a container manager needs a timeout above the sum of the checks' deadlines.
 
 ### Fixed
 
@@ -102,6 +175,28 @@
    error's text in that place. **Upgrade note:** read - a log query that reads a map or a list from that line
    reads JSON.
 
+5. **The transcript audit store is reached once its database answers, even when it did not answer at start.** The
+   helper opened the store's connection pool and waited for its first connection, `llm.transcript.audit.postgres.timeout.ms`
+   (5 s). psycopg_pool closes a pool whose wait gives up, and a closed pool cannot be opened again, so a database that
+   was down, slow or refusing the sign-in when the helper started was never written to: every write and every sweep
+   failed with `PoolClosed` until the process restarted, although the log said "the sweep repairs what the outage
+   defers". The pool is now opened without waiting, so it keeps connecting in the background, and the first connection
+   is checked apart, which raises without closing it. A test opens psycopg_pool's own pool against a port where nothing
+   listens and checks that it stays open. **Upgrade note:** none.
+
+6. **The question record is reached once its database answers, even when it did not answer at start.** The
+   ask-person extension opened the record's connection pool and waited for its first connection,
+   `ask.audit.postgres.timeout.ms` (5 s). psycopg_pool closes a pool whose wait gives up, and a closed pool cannot
+   be opened again, so a database that was down, slow or refusing the sign-in when the application started was
+   never written to: every wait, advice and answer, and every sweep of the expired waits, failed with `PoolClosed`
+   until the process restarted, although the start treats a database that does not answer as an outage ("the
+   writes then fail by type until it does"). The pool is now opened without waiting, so it keeps connecting in
+   the background, and the first connection is checked apart, which raises without closing it - the defect and
+   the change of item 5, in the one other store that opens its pool that way and keeps running. The
+   agent-question app is not affected: it stops when its database does not answer at start. Tests open
+   psycopg_pool's own pool against a port where nothing listens, by itself and through the extension's start,
+   and check that it stays open. **Upgrade note:** none.
+
 ### Changed
 
 1. **Code quality: the findings of a local SonarQube and IDE round (2026-12-06) on this release's code, with no
@@ -124,6 +219,16 @@
    "keeping no store", where it holds no state of a wait and keeps the question record; and the agent-question
    app was "a store-and-forward channel", where it is the backend of the React UI and reads that record.
    Documentation only. **Upgrade note:** none.
+3. **Code quality: the findings of a local SonarQube and IDE scan (2026-12-10), with no behaviour change.** In
+   `extensions/ask-person` the reading of an entry's `headers` was above the cognitive-complexity threshold of 15:
+   the checks of one header are a function of their own, `_entry_header`, each in the order it ran with its
+   message, as the Node.js twin has them; the pattern for a `${NAME}` reference loses an escape it did not need;
+   and two places tell an IDE the type it could not follow - a local for the settings that `configure()` returns,
+   and a message's `kind` checked to be a text before it is looked up. In `extensions/llm-helper` the `href` of
+   the three health functions' info maps is one constant. In `tests/test_llm_store_health.py` the pool that has no
+   connection to give is a context manager of its own with no statement after its `raise`, the stand-ins of the
+   drivers' errors are built by the name of their type, so the file imports no driver, and the scripted store
+   records the statements it is given. **Upgrade note:** none.
 
 ### Security
 

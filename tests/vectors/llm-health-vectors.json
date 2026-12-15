@@ -1,0 +1,301 @@
+{
+  "contract": "llm-store-health",
+  "version": 1,
+  "description": "The health checks of the LLM helper's two stores: llm.transcript.health for the transcript store and llm.audit.health for the transcript audit store. mercury-python and mercury-nodejs ship this file byte-identical and run every case against stand-ins of the stores' clients. A case names the route, the config keys in force and the info map (type=info), then steps: each step is one check (type=health), or as many at once as 'together' says, against a store whose round trip does what 'probe' says. A probe 'answers', or 'fails' with an error of the named type and message - with 'sqlstate' it is a database error - or 'hangs' and never comes back; with 'after_ms' it answers or fails after that long, which is after the deadline when the deadline is shorter. A step without a probe makes no round trip. 'expect' is the reply - 200 and the text, or the status and message of the error - and 'log' the helper's own lines the step writes, each a level and a text. 'settle_ms' waits after the step for a probe that was left to end, and 'then_log' is what the log gains meanwhile. 'round_trips' is how many round trips the store saw over the whole case. The deadline is the key under 'key'; 'start' lists values of it, each with the message that stops the start ('llm.helper cannot start - ' before it) or null when the start goes on.",
+  "key": "llm.transcript.health.timeout.ms",
+  "cases": [
+    {
+      "name": "a transcript store that is not configured is not in use, and up",
+      "route": "llm.transcript.health",
+      "config": {},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "none"},
+      "steps": [
+        {"expect": {"status": 200, "message": "transcript store not in use"}, "log": []}
+      ]
+    },
+    {
+      "name": "an audit store that is not configured is not in use, and up",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "none"},
+      "steps": [
+        {"expect": {"status": 200, "message": "transcript audit store not in use"}, "log": []}
+      ]
+    },
+    {
+      "name": "the memory store is in this process and answers without a round trip",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "memory"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "memory"},
+      "steps": [
+        {"expect": {"status": 200, "message": "transcript store memory is running fine"}, "log": []}
+      ]
+    },
+    {
+      "name": "a redis store that answers one round trip is running fine",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {"probe": {"answers": true}, "expect": {"status": 200, "message": "transcript store redis is running fine"}, "log": []}
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "a store that refuses is a 503 by the error's type, and its message goes to the log",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Error 61 connecting to cache.internal:6379. Connection refused."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": [["WARNING", "transcript store redis not answering - ConnectionError: Error 61 connecting to cache.internal:6379. Connection refused."]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "a store that hangs is a 503 at the check's own deadline",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"hangs": true},
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [["WARNING", "transcript store redis not answering - TimeoutError: no answer within 50 ms"]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "the log tells a store that stopped answering once, and once that it answers again",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Error 61 connecting to cache.internal:6379."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": [["WARNING", "transcript store redis not answering - ConnectionError: Error 61 connecting to cache.internal:6379."]]
+        },
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Error 61 connecting to cache.internal:6379."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": []
+        },
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Error 61 connecting to cache.internal:6379."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": []
+        },
+        {
+          "probe": {"answers": true},
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": [["INFO", "transcript store redis answering again"]]
+        },
+        {
+          "probe": {"answers": true},
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": []
+        }
+      ],
+      "round_trips": 5
+    },
+    {
+      "name": "each kind of failure is told once since the store last answered, and again in the next outage",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Connection refused."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": [["WARNING", "transcript store redis not answering - ConnectionError: Connection refused."]]
+        },
+        {
+          "probe": {"after_ms": 120, "answers": true},
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [["WARNING", "transcript store redis not answering - TimeoutError: no answer within 50 ms"]],
+          "settle_ms": 250,
+          "then_log": []
+        },
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Connection refused."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": []
+        },
+        {
+          "probe": {"answers": true},
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": [["INFO", "transcript store redis answering again"]]
+        },
+        {
+          "probe": {"fails": {"type": "ConnectionError", "message": "Connection refused."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - ConnectionError"},
+          "log": [["WARNING", "transcript store redis not answering - ConnectionError: Connection refused."]]
+        }
+      ],
+      "round_trips": 5
+    },
+    {
+      "name": "a probe that ends after the deadline tells the log why",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"after_ms": 120, "fails": {"type": "AuthenticationError", "message": "invalid username-password pair or user is disabled."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [["WARNING", "transcript store redis not answering - TimeoutError: no answer within 50 ms"]],
+          "settle_ms": 250,
+          "then_log": [["WARNING", "transcript store redis not answering - AuthenticationError: invalid username-password pair or user is disabled."]]
+        },
+        {
+          "probe": {"after_ms": 120, "fails": {"type": "AuthenticationError", "message": "invalid username-password pair or user is disabled."}},
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [],
+          "settle_ms": 250,
+          "then_log": []
+        }
+      ],
+      "round_trips": 2
+    },
+    {
+      "name": "an answer that comes after the deadline is not the store answering",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"after_ms": 120, "answers": true},
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [["WARNING", "transcript store redis not answering - TimeoutError: no answer within 50 ms"]],
+          "settle_ms": 250,
+          "then_log": []
+        },
+        {
+          "probe": {"answers": true},
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": [["INFO", "transcript store redis answering again"]]
+        }
+      ],
+      "round_trips": 2
+    },
+    {
+      "name": "checks that arrive together wait for one probe",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"after_ms": 30, "answers": true},
+          "together": 3,
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": []
+        },
+        {
+          "probe": {"answers": true},
+          "expect": {"status": 200, "message": "transcript store redis is running fine"},
+          "log": []
+        }
+      ],
+      "round_trips": 2
+    },
+    {
+      "name": "checks that share a probe which runs out of time are each a 503, and the log has one line",
+      "route": "llm.transcript.health",
+      "config": {"llm.transcript.store": "redis", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.store", "href": "http://127.0.0.1", "store": "redis"},
+      "steps": [
+        {
+          "probe": {"hangs": true},
+          "together": 2,
+          "expect": {"status": 503, "message": "transcript store redis not answering - TimeoutError"},
+          "log": [["WARNING", "transcript store redis not answering - TimeoutError: no answer within 50 ms"]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "an audit store that answers one round trip is running fine",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory", "llm.transcript.audit": "postgres"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "postgres"},
+      "steps": [
+        {"probe": {"answers": true}, "expect": {"status": 200, "message": "transcript audit store postgres is running fine"}, "log": []}
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "a database error is told by its type and SQLSTATE",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory", "llm.transcript.audit": "postgres"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "postgres"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "AdminShutdown", "sqlstate": "57P01", "message": "terminating connection due to administrator command"}},
+          "expect": {"status": 503, "message": "transcript audit store postgres not answering - AdminShutdown sqlstate=57P01"},
+          "log": [["WARNING", "transcript audit store postgres not answering - AdminShutdown sqlstate=57P01: terminating connection due to administrator command"]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "the reply leaves out the host and the user of a refused sign-in, and the log has the message's first line",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory", "llm.transcript.audit": "postgres"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "postgres"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "OperationalError", "sqlstate": "28P01", "message": "connection failed: connection to server at \"10.0.0.7\", port 5432 failed: FATAL:  password authentication failed for user \"mercury\"\nMultiple connection attempts failed."}},
+          "expect": {"status": 503, "message": "transcript audit store postgres not answering - OperationalError sqlstate=28P01"},
+          "log": [["WARNING", "transcript audit store postgres not answering - OperationalError sqlstate=28P01: connection failed: connection to server at \"10.0.0.7\", port 5432 failed: FATAL:  password authentication failed for user \"mercury\""]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "a failure without a message is told by its type alone",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory", "llm.transcript.audit": "postgres"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "postgres"},
+      "steps": [
+        {
+          "probe": {"fails": {"type": "PoolClosed", "message": ""}},
+          "expect": {"status": 503, "message": "transcript audit store postgres not answering - PoolClosed"},
+          "log": [["WARNING", "transcript audit store postgres not answering - PoolClosed"]]
+        }
+      ],
+      "round_trips": 1
+    },
+    {
+      "name": "an audit store that hangs is a 503 at the check's own deadline",
+      "route": "llm.audit.health",
+      "config": {"llm.transcript.store": "memory", "llm.transcript.audit": "postgres", "llm.transcript.health.timeout.ms": "50"},
+      "info": {"service": "llm.transcript.audit", "href": "http://127.0.0.1", "audit": "postgres"},
+      "steps": [
+        {
+          "probe": {"hangs": true},
+          "expect": {"status": 503, "message": "transcript audit store postgres not answering - TimeoutError"},
+          "log": [["WARNING", "transcript audit store postgres not answering - TimeoutError: no answer within 50 ms"]]
+        }
+      ],
+      "round_trips": 1
+    }
+  ],
+  "start": [
+    {"value": "1", "error": null},
+    {"value": "1000", "error": null},
+    {"value": " 250 ", "error": null},
+    {"value": 250, "error": null},
+    {"value": "2147483647", "error": null},
+    {"value": "0", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"},
+    {"value": "-1", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"},
+    {"value": "1.5", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"},
+    {"value": "soon", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"},
+    {"value": "1s", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"},
+    {"value": "2147483648", "error": "llm.transcript.health.timeout.ms must be a whole number >= 1"}
+  ]
+}

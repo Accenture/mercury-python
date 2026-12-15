@@ -1366,7 +1366,7 @@ async def test_the_platform_hooks_mount_the_routes_and_run_the_boot(
 
 @pytest.mark.skipif(
     not os.environ.get("AGENT_QUESTION_TEST_URL"),
-    reason="a live PostgreSQL: set AGENT_QUESTION_TEST_URL, e.g. postgres://mercury:...@127.0.0.1:5432/mercury?sslmode=disable",
+    reason="a live PostgreSQL: set AGENT_QUESTION_TEST_URL, e.g. postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable",
 )
 async def test_the_reader_finds_the_rows_on_a_live_postgres() -> None:
     from psycopg_pool import AsyncConnectionPool
