@@ -40,6 +40,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import threading
 import time
@@ -1674,14 +1675,19 @@ def _aws_token_source(endpoint: StoreEndpoint) -> StoreToken:
     """The token source ``aws``: ElastiCache's token for Redis, on the replication group
     ``<prefix>aws.cache``; RDS's for PostgreSQL, on the store's host and port. A token is signed
     for the region the store runs in: ``<prefix>aws.region`` when the store is not in the region
-    of the Bedrock calls, else llm.aws.region, else the AWS environment."""
+    of the Bedrock calls, else llm.aws.region, else AWS_REGION, else what boto3 itself finds
+    (AWS_DEFAULT_REGION, the profile). boto3 does not read AWS_REGION, which the helper's
+    message and the Bedrock SDK name, so the helper reads it."""
     if importlib.util.find_spec("boto3") is None:
         raise AppException(503, MISSING_AWS_AUTH_SDK)
     import boto3  # the [aws] extra; checked above
 
     session = boto3.Session()
     region = (
-        _prop(endpoint.prefix + "aws.region") or _prop("llm.aws.region") or session.region_name
+        _prop(endpoint.prefix + "aws.region")
+        or _prop("llm.aws.region")
+        or os.environ.get("AWS_REGION")
+        or session.region_name
     )
     if not region:
         raise AppException(503, MISSING_AWS_REGION)

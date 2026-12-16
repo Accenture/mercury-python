@@ -85,8 +85,9 @@ One setting per store names how it signs in:
 A source may need settings the connection does not already give. AWS's ElastiCache token names the replication group,
 so the `aws` source reads `llm.transcript.redis.aws.cache`. A token is signed for the region its store runs in: the
 store's own `aws.region` key (`llm.transcript.redis.aws.region`, `llm.transcript.audit.postgres.aws.region`), else
-`llm.aws.region`, which is the region of the Bedrock calls, else the environment's. A deployment that calls Bedrock
-in another region than the one its stores run in sets the store's key.
+`llm.aws.region`, which is the region of the Bedrock calls, else `AWS_REGION`, else what the SDK finds
+(`AWS_DEFAULT_REGION`, the profile). boto3 does not read `AWS_REGION`, so the helper reads it. A deployment that
+calls Bedrock in another region than the one its stores run in sets the store's key.
 
 ### 4.2 The seam: a token source
 
@@ -189,6 +190,8 @@ allows only `transcript:*` keys).
     server on the loopback interface;
   - a signer made before the credential chain has credentials, which signs once it has them;
   - a store's own region;
+  - `tests/vectors/llm-store-auth-vectors.json`, the same file in the Node.js pack: how each store signs in for a
+    set of settings, every refusal that stops the start, and tokens that both packs sign to the same text;
   - the ElastiCache token compared with botocore's own presign, with fixed credentials and a fixed clock;
   - no token in the helper's logs.
 - **Against a real Redis in Docker:** a Redis whose user accepts only a token shows the sign-in, the retry after a

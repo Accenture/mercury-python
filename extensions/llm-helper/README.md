@@ -503,7 +503,7 @@ Entra ID's for Azure Cache for Redis and Azure Database for PostgreSQL) is added
 
 | Source | Stores | Token | Needs |
 |---|---|---|---|
-| `aws` | Amazon ElastiCache (Valkey or Redis OSS), Amazon RDS for PostgreSQL | An IAM authentication token: the request `connect` presigned with SigV4 by the AWS credential chain, in this process and with no network call; valid 15 minutes | The `aws` extra (boto3); a region (the store's own `aws.region`, else `llm.aws.region`, else `AWS_REGION`); for Redis, `llm.transcript.redis.aws.cache`, the replication group the token names |
+| `aws` | Amazon ElastiCache (Valkey or Redis OSS), Amazon RDS for PostgreSQL | An IAM authentication token: the request `connect` presigned with SigV4 by the AWS credential chain, in this process and with no network call; valid 15 minutes | The `aws` extra (boto3); a region (the store's own `aws.region`, else `llm.aws.region`, else `AWS_REGION`, else `AWS_DEFAULT_REGION` or the profile's); for Redis, `llm.transcript.redis.aws.cache`, the replication group the token names |
 
 **`aws` in practice.** The user is the store's IAM-enabled user: an ElastiCache user whose authentication mode is
 IAM (its name and id must be equal), or a PostgreSQL role granted `rds_iam`. The process's role needs
