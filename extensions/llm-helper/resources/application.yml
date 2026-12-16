@@ -95,6 +95,8 @@ llm.transcript.store: 'memory'
 # and the [aws] extra - leave the password unset
 # llm.transcript.redis.auth: 'aws'
 # llm.transcript.redis.aws.cache: 'my-replication-group'
+# the region the cache runs in, when it is not the region of the Bedrock calls (llm.aws.region)
+# llm.transcript.redis.aws.region: 'us-east-1'
 # the deadline of a store's health check (llm.transcript.health, llm.audit.health): a check answers
 # within it whatever the store's own timeout is. /health runs its checks one after the other, so
 # give a container manager's probe a timeout above the sum of the deadlines
@@ -130,6 +132,8 @@ llm.transcript.audit.postgres.password: '${POSTGRES_PASSWORD:}'
 # sign in with the AWS identity instead of a password (RDS IAM database authentication): a token at
 # each new connection, for a role granted rds_iam; needs the [aws] extra - leave the password unset
 # llm.transcript.audit.postgres.auth: 'aws'
+# the region the database runs in, when it is not the region of the Bedrock calls (llm.aws.region)
+# llm.transcript.audit.postgres.aws.region: 'us-east-1'
 
 # OpenTelemetry forwarder (opt-in) - the engines' opentelemetry-forwarder twin. Switch it on
 # at run time with -Dotel.forwarding=true; the endpoint and credential come from the

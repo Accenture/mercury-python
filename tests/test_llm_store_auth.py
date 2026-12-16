@@ -10,8 +10,12 @@ helper starts, by name.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import datetime
 import logging
+import os
+from collections.abc import AsyncIterator
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -22,7 +26,7 @@ from botocore.hooks import HierarchicalEmitter
 from botocore.model import ServiceId
 from botocore.signers import RequestSigner
 from patching import set_attribute
-from redis.asyncio.connection import SSLConnection
+from redis.asyncio.connection import Connection, SSLConnection
 from redis.exceptions import AuthenticationError, ResponseError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from test_llm_helper import helper
@@ -31,9 +35,8 @@ from mercury_composable import AppException
 
 _NOW = datetime.datetime(2026, 12, 1, 12, 0, 0)
 _REGION = "us-east-1"
-_CREDENTIALS = Credentials(
-    "AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "session-token"
-)
+# placeholder words: a signature needs no real key, and a test never writes the shape of one
+_CREDENTIALS = Credentials("test-access-key", "test-secret-key", "session-token")
 
 
 class _Session:
@@ -103,7 +106,9 @@ def test_an_elasticache_token_is_the_presigned_connect_request_botocore_makes(
     assert query["Action"] == ["connect"]
     assert query["User"] == ["llm-helper"]
     assert query["X-Amz-Expires"] == ["900"]
-    assert query["X-Amz-Credential"] == [f"AKIDEXAMPLE/20261201/{_REGION}/elasticache/aws4_request"]
+    assert query["X-Amz-Credential"] == [
+        f"{_CREDENTIALS.access_key}/20261201/{_REGION}/elasticache/aws4_request"
+    ]
     assert query["X-Amz-Security-Token"] == ["session-token"]
 
 
@@ -114,10 +119,12 @@ def test_an_rds_token_is_boto3s_auth_token_for_the_user_on_the_host(fixed_clock:
     assert query["Action"] == ["connect"]
     assert query["DBUser"] == ["llm_helper"]
     assert query["X-Amz-Expires"] == ["900"]
-    assert query["X-Amz-Credential"] == [f"AKIDEXAMPLE/20261201/{_REGION}/rds-db/aws4_request"]
+    assert query["X-Amz-Credential"] == [
+        f"{_CREDENTIALS.access_key}/20261201/{_REGION}/rds-db/aws4_request"
+    ]
 
 
-@pytest.mark.parametrize(
+_SIGNERS = pytest.mark.parametrize(
     "signer",
     [
         lambda session: helper.elasticache_signer("transcripts", "u", _REGION, session),
@@ -125,11 +132,38 @@ def test_an_rds_token_is_boto3s_auth_token_for_the_user_on_the_host(fixed_clock:
     ],
     ids=["elasticache", "rds"],
 )
+
+
+@_SIGNERS
 def test_a_token_without_aws_credentials_is_a_503_that_names_the_chain(signer: Any) -> None:
     with pytest.raises(AppException) as raised:
         signer(_Session(credentials=None))()
     assert raised.value.status == 503
     assert raised.value.message == helper.MISSING_AWS_CREDENTIAL
+
+
+@_SIGNERS
+def test_a_signer_made_before_the_chain_has_credentials_signs_once_it_has_them(
+    signer: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """The stores are built when the helper starts, and the chain may have nothing yet - an
+    instance's metadata service that answers late. A boto3 client keeps the credentials it was
+    made with, so a signer that held one from the start would refuse every later token. Over a
+    real boto3 session: no key in the environment, then one."""
+    import boto3
+
+    for name in [name for name in os.environ if name.startswith("AWS_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")  # no call to an instance's metadata
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+    sign = signer(boto3.Session())
+    with pytest.raises(AppException) as raised:
+        sign()
+    assert raised.value.message == helper.MISSING_AWS_CREDENTIAL
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", _CREDENTIALS.access_key)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", _CREDENTIALS.secret_key)
+    assert "X-Amz-Signature=" in sign()
 
 
 def test_a_token_is_signed_once_and_renewed_a_minute_before_it_expires() -> None:
@@ -361,6 +395,112 @@ async def test_a_dropped_connection_or_a_timeout_is_left_to_redis_pys_own_retry(
     assert pauses == []
 
 
+_IAM_NOT_AVAILABLE = b"-ERR IAM Authentication service is not available.\r\n"
+
+
+class _Server:
+    """A server on the loopback interface that answers each sign-in from a script - an error
+    line, or None to accept it - and every other command with OK: what redis-py's handshake
+    meets, over a socket. It keeps the token of every sign-in."""
+
+    def __init__(self, answers: list[bytes | None]) -> None:
+        self.answers = answers
+        self.tokens: list[str] = []
+
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            while line := await reader.readline():
+                words: list[str] = []
+                for _ in range(int(line[1:])):
+                    size = int((await reader.readline())[1:])
+                    words.append((await reader.readexactly(size + 2))[:-2].decode())
+                command = words[0].upper()
+                answer: bytes | None = b"+OK\r\n"
+                if command == "AUTH" or (command == "HELLO" and "AUTH" in words):
+                    self.tokens.append(words[-1])
+                    answer = self.answers.pop(0)
+                if answer is None:  # signed in: HELLO answers with the protocol, AUTH with OK
+                    answer = b"%1\r\n$5\r\nproto\r\n:3\r\n" if command == "HELLO" else b"+OK\r\n"
+                writer.write(answer)
+                await writer.drain()
+        except (ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+
+
+@contextlib.asynccontextmanager
+async def _redis_py_connection(
+    answers: list[bytes | None], monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[Any, _Server, list[float]]]:
+    """redis-py's own connection class with the helper's sign-in retry, to a scripted server; the
+    server, and the pauses the retry took. The stand-in of the tests above has one method that
+    opens a connection; redis-py has two, and which one a caller uses differs by version."""
+    signed: list[int] = []
+
+    def sign() -> str:
+        signed.append(1)
+        return f"token-{len(signed)}"
+
+    token = helper.StoreToken(sign, 900)
+    pauses: list[float] = []
+    sleep = asyncio.sleep
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        await sleep(0)  # the socket's work goes on; no second is waited
+
+    set_attribute(monkeypatch, helper.asyncio, "sleep", pause)
+    server = _Server(answers)
+    async with await asyncio.start_server(server.serve, "127.0.0.1", 0) as listener:
+        connection = helper._redis_sign_in_retry(Connection, token)(
+            host="127.0.0.1",
+            port=listener.sockets[0].getsockname()[1],
+            socket_timeout=5,
+            socket_connect_timeout=5,
+            credential_provider=helper._redis_token_credentials("llm-helper", token),
+        )
+        try:
+            yield connection, server, pauses
+        finally:
+            await connection.disconnect()
+
+
+async def test_a_connection_that_a_command_reopens_signs_in_with_the_retry_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A command that finds its connection closed opens it again - the second try of a command
+    whose connection dropped. From redis-py 6 that is ``connect_check_health()`` and never
+    ``connect()``, so a retry on ``connect()`` alone handed this refusal to the turn."""
+    async with _redis_py_connection([None, _IAM_NOT_AVAILABLE, None], monkeypatch) as (
+        connection,
+        server,
+        pauses,
+    ):
+        await connection.connect()  # the pool's way in: signed in at once
+        await connection.disconnect()  # the connection dropped
+        await connection.send_command("PING")  # a command finds it closed and opens it again
+        assert await connection.read_response() in ("OK", b"OK")
+    assert server.tokens == ["token-1", "token-1", "token-2"]  # the retry signed a new token
+    assert pauses == [helper.SIGN_IN_RETRY_S]
+
+
+async def test_one_refusal_is_one_retry_whichever_method_opens_the_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``connect()`` opens through ``connect_check_health()`` from redis-py 6, and both carry
+    the retry: a refusal is still tried once more and never once for each of them."""
+    async with _redis_py_connection([_IAM_NOT_AVAILABLE, _IAM_NOT_AVAILABLE], monkeypatch) as (
+        connection,
+        server,
+        pauses,
+    ):
+        with pytest.raises(ResponseError, match="IAM Authentication service is not available"):
+            await connection.connect()
+    assert server.tokens == ["token-1", "token-2"]
+    assert pauses == [helper.SIGN_IN_RETRY_S]
+
+
 _REDIS_REFUSALS = [
     (
         {"llm.transcript.redis.auth": "azure"},
@@ -490,6 +630,28 @@ async def test_the_audit_store_gives_every_new_connection_a_fresh_token(
     )
     assert settings["sslmode"] == "require"
     assert made == [("audit.db.internal", 5432, "llm_helper", _REGION)]
+
+
+def test_a_store_signs_for_its_own_region_when_one_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """llm.aws.region is the region of the Bedrock calls. A token is signed for the region its
+    store runs in, so a store in another region names it under its own prefix."""
+    caches: list[tuple[Any, ...]] = []
+    databases: list[tuple[Any, ...]] = []
+    set_attribute(monkeypatch, helper, "elasticache_signer", _fixed_signer(caches))
+    set_attribute(monkeypatch, helper, "rds_signer", _fixed_signer(databases))
+    _settings(
+        monkeypatch,
+        {
+            **_REDIS_AWS,
+            **_POSTGRES_AWS,
+            "llm.transcript.redis.aws.region": "eu-west-1",
+            "llm.transcript.audit.postgres.aws.region": "eu-central-1",
+        },
+    )
+    helper.get_store()
+    helper.get_audit_store()
+    assert caches == [("transcripts", "llm-helper", "eu-west-1")]
+    assert databases == [("audit.db.internal", 5432, "llm_helper", "eu-central-1")]
 
 
 def test_the_audit_store_signs_in_with_its_password_by_default(

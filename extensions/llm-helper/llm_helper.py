@@ -1654,11 +1654,13 @@ def elasticache_signer(cache: str, user: str, region: str, session: Any) -> Call
 
 def rds_signer(host: str, port: int, user: str, region: str, session: Any) -> Callable[[], str]:
     """An RDS IAM authentication token for the user on the database host, from boto3's own
-    ``generate_db_auth_token``, which presigns locally and calls nothing."""
-    client = session.client("rds", region_name=region)
+    ``generate_db_auth_token``, which presigns locally and calls nothing. The client is made for
+    each token, about every 14 minutes: a boto3 client keeps the credentials it was made with, so
+    one made when the store is built, before the chain had any, would never sign."""
 
     def sign() -> str:
         _aws_credentials(session)  # a missing chain is named, not a botocore error
+        client = session.client("rds", region_name=region)
         return str(
             client.generate_db_auth_token(
                 DBHostname=host, Port=port, DBUsername=user, Region=region
@@ -1670,14 +1672,17 @@ def rds_signer(host: str, port: int, user: str, region: str, session: Any) -> Ca
 
 def _aws_token_source(endpoint: StoreEndpoint) -> StoreToken:
     """The token source ``aws``: ElastiCache's token for Redis, on the replication group
-    ``<prefix>aws.cache``; RDS's for PostgreSQL, on the store's host and port. The region is
-    llm.aws.region, else the AWS environment."""
+    ``<prefix>aws.cache``; RDS's for PostgreSQL, on the store's host and port. A token is signed
+    for the region the store runs in: ``<prefix>aws.region`` when the store is not in the region
+    of the Bedrock calls, else llm.aws.region, else the AWS environment."""
     if importlib.util.find_spec("boto3") is None:
         raise AppException(503, MISSING_AWS_AUTH_SDK)
     import boto3  # the [aws] extra; checked above
 
     session = boto3.Session()
-    region = _prop("llm.aws.region") or session.region_name
+    region = (
+        _prop(endpoint.prefix + "aws.region") or _prop("llm.aws.region") or session.region_name
+    )
     if not region:
         raise AppException(503, MISSING_AWS_REGION)
     if endpoint.kind == STORE_REDIS:
@@ -1835,27 +1840,49 @@ def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:
     """The pool's connection class, signing in once more when the server refuses the first
     sign-in of a new connection. The first token sign-in to a store after a quiet period can be
     refused while the cloud's identity service answers (ElastiCache: "IAM Authentication service is
-    not available"), and the next one is accepted. The refusal is the handshake's answer, an error
-    of ``connect()``, so no command has run and the retry repeats nothing. It waits
+    not available"), and the next one is accepted. The refusal is the handshake's answer, so no
+    command has run on the new connection and the retry repeats nothing. It waits
     SIGN_IN_RETRY_S, takes a new token, and tries once; a second refusal is the store's answer.
     redis-py retries a dropped connection or a timeout by its own policy; this adds the case it
-    does not, an answer refusing the sign-in."""
+    does not, an answer refusing the sign-in.
+
+    redis-py opens a connection through two methods, and both sign in. The pool calls
+    ``connect()``. From redis-py 6 a command that finds its connection closed - the second try of
+    a command whose connection dropped - calls ``connect_check_health()``, which ``connect()``
+    calls too. The retry is at whichever of the two is called from outside; the call inside it
+    passes through, so one refusal is one retry."""
     from redis.exceptions import AuthenticationError, ResponseError
 
     class _SignInRetry(connection_class):
-        async def connect(self) -> None:
+        _signing_in = False  # set while a sign-in of this connection is under the retry
+
+        async def _sign_in(self, attempt: Callable[[], Coroutine[Any, Any, None]]) -> None:
+            if self._signing_in:  # the inner of the two methods: the outer one retries
+                await attempt()
+                return
+            self._signing_in = True
             try:
-                await super().connect()
-            except (AuthenticationError, ResponseError) as exc:
-                log.warning(
-                    "transcript store refused the sign-in - %s: %s; signing in again in %ss with "
-                    "a new token",
-                    type(exc).__name__, exc, SIGN_IN_RETRY_S,
-                )  # fmt: skip
-                await self.disconnect()
-                token.renew()
-                await asyncio.sleep(SIGN_IN_RETRY_S)
-                await super().connect()
+                try:
+                    await attempt()
+                except (AuthenticationError, ResponseError) as exc:
+                    log.warning(
+                        "transcript store refused the sign-in - %s: %s; signing in again in %ss "
+                        "with a new token",
+                        type(exc).__name__, exc, SIGN_IN_RETRY_S,
+                    )  # fmt: skip
+                    await self.disconnect()
+                    token.renew()
+                    await asyncio.sleep(SIGN_IN_RETRY_S)
+                    await attempt()
+            finally:
+                self._signing_in = False
+
+        async def connect(self) -> None:
+            await self._sign_in(super().connect)
+
+        async def connect_check_health(self, *args: Any, **kwargs: Any) -> None:
+            reopen = super().connect_check_health  # redis-py 6 and later; 5.x never calls this
+            await self._sign_in(lambda: reopen(*args, **kwargs))
 
     _SignInRetry.__name__ = f"SignInRetry{connection_class.__name__}"
     return _SignInRetry

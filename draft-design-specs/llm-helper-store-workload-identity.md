@@ -2,6 +2,8 @@
 
 **Status:** DRAFT, proposed with [pull request #97](https://github.com/Accenture/mercury-python/pull/97) (Python, AWS
 first), which builds sections 4 to 7. Raised as [issue #96](https://github.com/Accenture/mercury-python/issues/96).
+Registered as **RFC-0020** in mercury-composable's proposal register (`docs/arch-decisions/RFC.md`), status Open:
+the register holds the proposal and its questions for the maintainer's rulings, and this paper the detail.
 **Repo scope:** the packs' LLM helper: mercury-python first; the Node.js helper (mercury-nodejs) follows the same
 contract in its own change. The engines' own Redis and PostgreSQL connections are out of scope (section 10, Q5).
 **Extends:** the transcript store (mercury-composable `draft-design-specs/llm-helper-agent-loop.md`, section 3.3) and
@@ -81,8 +83,10 @@ One setting per store names how it signs in:
 | `llm.transcript.audit.postgres.auth` | `password` (the default), or a token source |
 
 A source may need settings the connection does not already give. AWS's ElastiCache token names the replication group,
-so the `aws` source reads `llm.transcript.redis.aws.cache`. The region is `llm.aws.region`, as for Bedrock, else the
-environment's.
+so the `aws` source reads `llm.transcript.redis.aws.cache`. A token is signed for the region its store runs in: the
+store's own `aws.region` key (`llm.transcript.redis.aws.region`, `llm.transcript.audit.postgres.aws.region`), else
+`llm.aws.region`, which is the region of the Bedrock calls, else the environment's. A deployment that calls Bedrock
+in another region than the one its stores run in sets the store's key.
 
 ### 4.2 The seam: a token source
 
@@ -120,10 +124,13 @@ PostgreSQL on every cloud and for ElastiCache within its 12-hour limit (section 
 The first IAM sign-in after a quiet period can be refused while the cloud's identity service warms up. ElastiCache
 was seen to answer `IAM Authentication service is not available.` once and accept the next sign-in.
 
-- **Redis:** with a token source, the pool makes its connections from a class whose `connect()` catches a
-  `ResponseError` or `AuthenticationError` from the handshake, before any command has run. It logs the server's answer,
-  waits one second (`SIGN_IN_RETRY_S`), takes a new token and signs in once more. A second refusal is the store's
-  answer: `503 transcript store unreachable` on the turn.
+- **Redis:** with a token source, the pool makes its connections from a class that catches a `ResponseError` or
+  `AuthenticationError` from the handshake of a connection it opens, before any command has run on it. It logs the
+  server's answer, waits one second (`SIGN_IN_RETRY_S`), takes a new token and signs in once more. A second refusal
+  is the store's answer: `503 transcript store unreachable` on the turn. redis-py opens a connection through two
+  methods, and the class covers both: `connect()`, which the pool calls for a new connection, and
+  `connect_check_health()`, which a command calls from redis-py 6 when it finds its connection closed. The first
+  calls the second, so the retry is at whichever is called from outside, and one refusal is one retry.
 - **PostgreSQL:** needs no retry of its own. `psycopg-pool` retries a failed connection in the background (about one
   second, then doubling, for up to five minutes), and each attempt takes the current token.
 
@@ -147,7 +154,9 @@ come with their sources.
 - **ElastiCache:** the request `connect` for the user on the replication group, as
   `http://<cache>/?Action=connect&User=<user>`, presigned with SigV4 for the service `elasticache`, valid 900 seconds,
   sent without its scheme. This is AWS's documented form.
-- **RDS:** boto3's `generate_db_auth_token` for the host, port and user.
+- **RDS:** boto3's `generate_db_auth_token` for the host, port and user. The client is made for each token: a boto3
+  client keeps the credentials it was made with, so one made when the store is built, before the credential chain
+  had any, would never sign.
 
 Neither call reaches the network. In the account:
 - the user is IAM-enabled: an ElastiCache user whose authentication mode is IAM (its name and id must be equal), or a
@@ -176,7 +185,10 @@ allows only `transcript:*` keys).
   - the seam, with a made-up source, signing in to both stores;
   - renewal before expiry with a fixed clock;
   - each start-up refusal;
-  - the retry of a refused Redis sign-in;
+  - the retry of a refused Redis sign-in, over a stand-in and over redis-py's own connection class with a scripted
+    server on the loopback interface;
+  - a signer made before the credential chain has credentials, which signs once it has them;
+  - a store's own region;
   - the ElastiCache token compared with botocore's own presign, with fixed credentials and a fixed clock;
   - no token in the helper's logs.
 - **Against a real Redis in Docker:** a Redis whose user accepts only a token shows the sign-in, the retry after a
