@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Added
+
+1. **The LLM helper's stores sign in with a token instead of a password.** `llm.transcript.redis.auth` and
+   `llm.transcript.audit.postgres.auth` take `password` (the default, as before) or a token source: each new
+   connection then signs in as the store's user with a short-lived token made from the identity the deployment
+   already gives the process, so nothing is stored or rotated. The stores know only a user and a token, renewed a
+   minute before it expires; a source is a function in `TOKEN_SOURCES`, so another cloud's joins without a change to
+   them. The first source is `aws`: an IAM authentication token presigned locally from the AWS credential chain,
+   which Amazon ElastiCache and Amazon RDS for PostgreSQL accept for 15 minutes (`llm.transcript.redis.aws.cache`
+   names the replication group; the `aws` extra adds boto3). A token is signed for the region its store runs in: a
+   store in another region than the Bedrock calls names it with its own `aws.region` key, else `llm.aws.region`
+   applies. A missing user, a password beside the token, no TLS, or what the source needs stops the start by name.
+   A sign-in that Redis refuses is tried once more after a second with a new token - for a new connection and for
+   one that a command opens again - because the first IAM sign-in to ElastiCache after a quiet period was refused
+   once and the next accepted. `tests/test_llm_store_auth.py` pins the ElastiCache token against botocore's own
+   presigner with fixed credentials and a fixed clock, and the retry over redis-py's own connection class.
+
 ### Changed
 
 1. **Tests and one README example write out no database URL with a password; no behaviour change.** A
