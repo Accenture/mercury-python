@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import hashlib
+import json
 import logging
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -49,14 +52,17 @@ class _Session:
         return self._credentials
 
     def client(self, name: str, region_name: str) -> Any:
-        import boto3
+        import boto3.session
 
-        return boto3.client(
+        # a session of its own, with this session's credentials: never boto3's default session,
+        # which a test may have replaced
+        credentials = self._credentials or _CREDENTIALS
+        return boto3.session.Session().client(
             name,
             region_name=region_name,
-            aws_access_key_id=_CREDENTIALS.access_key,
-            aws_secret_access_key=_CREDENTIALS.secret_key,
-            aws_session_token=_CREDENTIALS.token,
+            aws_access_key_id=credentials.access_key,
+            aws_secret_access_key=credentials.secret_key,
+            aws_session_token=credentials.token,
         )
 
 
@@ -715,3 +721,114 @@ def test_the_helper_logs_no_token(caplog: pytest.LogCaptureFixture, fixed_clock:
     signature = parse_qs(urlsplit("http://" + token).query)["X-Amz-Signature"][0]
     own = [record for record in caplog.records if not record.name.startswith("botocore")]
     assert all(signature not in record.getMessage() for record in own)
+
+
+# --- the shared vectors: what both packs say -----------------------------------------------------
+
+_VECTORS = Path(__file__).resolve().parent / "vectors" / "llm-store-auth-vectors.json"
+# the contract both packs repeat: the same file, byte for byte, in mercury-nodejs
+_VECTORS_SHA256 = "89b4a06b5eb7df92890ce35e9668d812e9282af8a2707756e8b209831fc9bdda"
+_SHARED: dict[str, Any] = json.loads(_VECTORS.read_text(encoding="utf-8"))
+
+
+def _vector_credentials(given: dict[str, str]) -> Credentials:
+    return Credentials(given["access_key"], given["secret_key"], given.get("session_token"))
+
+
+def _digest(token: str) -> str:
+    """A token as the shared file holds it: its SHA-256. The file writes no token out, since a
+    presigned request has the form of a credential, whatever signed it."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def test_the_shared_vector_file_is_the_one_both_packs_ship() -> None:
+    digest = hashlib.sha256(_VECTORS.read_bytes()).hexdigest()
+    assert digest == _VECTORS_SHA256, "the shared vector file changed - update both packs"
+    # the file's time and credentials are this module's, so a token is one fixed text
+    assert _SHARED["now"] == _NOW.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert _SHARED["credentials"] == {
+        "access_key": _CREDENTIALS.access_key,
+        "secret_key": _CREDENTIALS.secret_key,
+        "session_token": _CREDENTIALS.token,
+    }
+
+
+class _ChainSession(_Session):
+    """The file's credentials in place of the chain's, and everything else boto3's own: the
+    region is what a boto3 session finds in the environment."""
+
+    def __init__(self, found: Any) -> None:
+        super().__init__(_vector_credentials(_SHARED["credentials"]))
+        self.region_name = found.region_name
+
+
+async def _sign_in_of(case: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """How the client of the store a case builds signs in: what the Node pack reports for the
+    same settings."""
+    import boto3
+    import boto3.session
+
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+    for name, value in case.get("environment", {}).items():
+        monkeypatch.setenv(name, value)
+    # the helper asks boto3 for a session: it gets the file's credentials and boto3's own region
+    monkeypatch.setattr(boto3, "Session", lambda: _ChainSession(boto3.session.Session()))
+    _settings(monkeypatch, case["config"])
+    if case["store"] == "redis":
+        store = helper.get_store()
+        if isinstance(store, helper.MemoryStore):
+            return {"sign_in": "none"}
+        kwargs = store._client.connection_pool.connection_kwargs
+        provider = kwargs.get("credential_provider")
+        if provider is None:
+            return {
+                "sign_in": "password",
+                "username": kwargs["username"],
+                "password": kwargs["password"],
+            }
+        assert kwargs.get("password") is None
+        user, token = await provider.get_credentials_async()
+        return {"sign_in": "token", "username": user, "token_sha256": _digest(token)}
+    pool = helper.get_audit_store()._pool
+    if callable(pool.kwargs):
+        settings = await pool._resolve_kwargs()
+        return {
+            "sign_in": "token",
+            "username": settings["user"],
+            "token_sha256": _digest(settings["password"]),
+        }
+    return {
+        "sign_in": "password",
+        "username": pool.kwargs["user"],
+        "password": pool.kwargs["password"],
+    }
+
+
+@pytest.mark.parametrize("case", _SHARED["start"], ids=[case["name"] for case in _SHARED["start"]])
+async def test_a_store_signs_in_as_the_shared_file_says(
+    case: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fixed_clock: None
+) -> None:
+    refusal = case["expect"].get("error")
+    if refusal is None:
+        assert await _sign_in_of(case, monkeypatch, tmp_path) == case["expect"]
+        return
+    with pytest.raises(AppException) as raised:
+        await _sign_in_of(case, monkeypatch, tmp_path)
+    assert {"status": raised.value.status, "message": raised.value.message} == refusal
+
+
+@pytest.mark.parametrize(
+    "case", _SHARED["tokens"], ids=[case["name"] for case in _SHARED["tokens"]]
+)
+def test_a_signer_makes_the_token_the_shared_file_holds(
+    case: dict[str, Any], fixed_clock: None
+) -> None:
+    session = _Session(_vector_credentials(case.get("credentials", _SHARED["credentials"])))
+    if case["service"] == "elasticache":
+        sign = helper.elasticache_signer(case["cache"], case["user"], case["region"], session)
+    else:
+        sign = helper.rds_signer(case["host"], case["port"], case["user"], case["region"], session)
+    token = sign()
+    assert _digest(token) == case["token_sha256"], token
