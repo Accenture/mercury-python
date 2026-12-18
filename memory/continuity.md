@@ -412,7 +412,7 @@
   one server is built at start and the question is asked at the first command; the token sign-in's retry class is
   set where the cluster client makes its connections (`connection_kwargs`, and the nodes it starts from), read
   again in the source when the extra's range grows - the extra asks for redis-py 8 since 2026-12-18, on the
-  maintainer's ruling ("Keep 8 and above", #120), after the older major versions had been read and not run; a change to the store's client is run on a
+  maintainer's ruling ("Keep 8 and above"; #120, merge `962d90f`, MERGED 2026-12-18), after the older major versions had been read and not run; a change to the store's client is run on a
   cluster and on a primary with a replica in containers, with the client for one server forced onto a cluster
   node as the control, and across a failover in four forms - connections dropped, a role swap with the connection
   left open, a manual failover of a cluster shard, a cluster master stopped. The engines' facts are
