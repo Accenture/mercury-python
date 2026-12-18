@@ -961,19 +961,25 @@ async def test_loop_contract_on_a_live_redis(
     case: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The same turns on a real server: the Lua the fake runs is the script Redis runs. Only the
-    keys of the vectors' own conversations are touched."""
+    keys of the vectors' own conversations are touched. The server may be a regular Redis or a
+    node of a Redis Cluster: it is asked which, as the store asks it."""
     import redis.asyncio as redis_async
+    from redis.asyncio.cluster import RedisCluster
 
-    client = redis_async.from_url(os.environ["LLM_TRANSCRIPT_REDIS_URL"], decode_responses=True)
+    url = os.environ["LLM_TRANSCRIPT_REDIS_URL"]
+    client: Any = redis_async.from_url(url, decode_responses=True)
+    if str((await client.info("cluster")).get("cluster_enabled", "0")) == "1":
+        await client.aclose()
+        client = RedisCluster.from_url(url, decode_responses=True)
     named = [s["body"].get("conversation") for s in case["steps"] if isinstance(s["body"], dict)]
     keys = {helper.TRANSCRIPT_PREFIX + c for c in [*case["conversation_ids"], *named] if c}
     try:
-        if keys:
-            await client.delete(*keys)
+        for key in keys:  # one key a command: on a cluster two keys may live on two nodes
+            await client.delete(key)
         await _run_loop_case(case, monkeypatch, "redis", client)
     finally:
-        if keys:
-            await client.delete(*keys)
+        for key in keys:
+            await client.delete(key)
         await client.aclose()
 
 

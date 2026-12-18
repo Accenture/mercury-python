@@ -1738,17 +1738,89 @@ return 1
 """
 
 
+# a connection that a read-only replica refused right after it was opened is kept: its endpoint
+# has not moved yet, and one reconnect in this time is enough until it has
+READ_ONLY_HOLD_S = 1.0
+
+
+def _refused_read_only(exc: Exception) -> bool:
+    """True when a read-only replica refused a write: the primary has moved in a failover and
+    this connection is still open on the server that was the primary. A plain write is refused
+    with READONLY, and so is a script from Redis 7 on; an older server refuses a script at its
+    first write and wraps the refusal in the script's error (ERR Error running script ...
+    -READONLY ...). Either way the server wrote nothing."""
+    from redis.exceptions import ReadOnlyError, ResponseError
+
+    if isinstance(exc, ReadOnlyError):
+        return True
+    return isinstance(exc, ResponseError) and "-READONLY " in str(exc)
+
+
 class RedisStore:
     """A hash per conversation under transcript:{conversation}: the turn count, the record and
-    the audited mark."""
+    the audited mark.
+
+    The client is redis-py's for a regular Redis or its cluster client, and every operation is
+    one command or one script on one key, so on a Redis Cluster each goes to the node of its
+    key. With ``topology`` the first command asks the server which of the two it is
+    (llm.transcript.redis.cluster.detect: auto) and the client is the one for it from then on."""
 
     name = STORE_REDIS
 
-    def __init__(self, client: Any) -> None:
-        self._client = client  # redis.asyncio.Redis with decode_responses=True
+    def __init__(
+        self, client: Any, topology: Callable[[Any], Coroutine[Any, Any, Any]] | None = None
+    ) -> None:
+        # redis.asyncio.Redis or redis.asyncio.cluster.RedisCluster, with decode_responses=True
+        self._client = client
+        self._topology = topology
+        self._asking = asyncio.Lock()
+        self._reset_at = 0.0  # when a READONLY refusal last made the client connect again
+
+    async def _redis(self) -> Any:
+        """The client for the server's topology. A server that cannot be asked is asked again
+        by the next command: the question's failure is the command's."""
+        if self._topology is not None:
+            async with self._asking:
+                topology = self._topology
+                if topology is not None:
+                    self._client = await topology(self._client)
+                    self._topology = None
+        return self._client
+
+    async def _write(self, command: Callable[[Any], Coroutine[Any, Any, Any]]) -> Any:
+        """One write, sent once more when a read-only replica refused it. A regular Redis with
+        replicas fails over by promoting a replica, and the address this store connects to then
+        leads to it. Where the old primary stays up and a connection to it stays open, every
+        write on it is refused and nothing drops, so the client would never connect again. The
+        refusal closes the client's connections, and the write is sent once more on a new one:
+        the server refused it before running it, so it is not applied twice. A cluster client
+        follows the failover of a shard by the cluster's own redirects."""
+        client = await self._redis()
+        try:
+            return await command(client)
+        except Exception as exc:  # judged by _refused_read_only, and raised again otherwise
+            if not _refused_read_only(exc) or not await self._follow_the_primary(client):
+                raise
+        return await command(client)
+
+    async def _follow_the_primary(self, client: Any) -> bool:
+        pool = getattr(client, "connection_pool", None)
+        if pool is None:  # the cluster client keeps its own nodes
+            return False
+        now = time.monotonic()
+        if now - self._reset_at < READ_ONLY_HOLD_S:
+            return False
+        self._reset_at = now
+        log.warning(
+            "transcript store refused a write as a read-only replica - its primary has moved; "
+            "connecting again"
+        )
+        await pool.disconnect()
+        return True
 
     async def load(self, conversation: str) -> Transcript | None:
-        text = await self._client.hget(TRANSCRIPT_PREFIX + conversation, "record")
+        client = await self._redis()
+        text = await client.hget(TRANSCRIPT_PREFIX + conversation, "record")
         return None if text is None else Transcript.from_json(text)
 
     async def save(
@@ -1756,49 +1828,61 @@ class RedisStore:
     ) -> bool:
         key = TRANSCRIPT_PREFIX + conversation
         args = (str(expected_turn), str(record.turn), record.to_json(), str(ttl_s))
-        return bool(await self._client.eval(REDIS_SAVE, 1, key, *args))
+        return bool(await self._write(lambda client: client.eval(REDIS_SAVE, 1, key, *args)))
 
     async def ping(self) -> None:
-        await self._client.ping()
+        client = await self._redis()
+        await client.ping()
 
     async def audited(self, conversation: str) -> int:
-        value = await self._client.hget(TRANSCRIPT_PREFIX + conversation, "audited")
+        client = await self._redis()
+        value = await client.hget(TRANSCRIPT_PREFIX + conversation, "audited")
         return int(value) if value else 0
 
     async def mark_audited(self, conversation: str, turn: int) -> None:
-        await self._client.eval(REDIS_MARK_AUDITED, 1, TRANSCRIPT_PREFIX + conversation, str(turn))
+        key = TRANSCRIPT_PREFIX + conversation
+        await self._write(lambda client: client.eval(REDIS_MARK_AUDITED, 1, key, str(turn)))
 
     async def release(self, conversation: str, retention_s: int) -> None:
         key = TRANSCRIPT_PREFIX + conversation
         if retention_s == 0:
-            await self._client.delete(key)
+            await self._write(lambda client: client.delete(key))
         else:
-            await self._client.expire(key, retention_s)
+            await self._write(lambda client: client.expire(key, retention_s))
 
     async def unaudited(self) -> list[str]:
         """Two hash fields per live record and no database query; the sweep's lock and anything
-        else under the prefix that is not a conversation key are skipped."""
+        else under the prefix that is not a conversation key are skipped. On a Redis Cluster the
+        scan goes through every primary."""
+        client = await self._redis()
         lagging: list[str] = []
-        async for key in self._client.scan_iter(match=TRANSCRIPT_PREFIX + "*", count=100):
+        async for key in client.scan_iter(match=TRANSCRIPT_PREFIX + "*", count=100):
             conversation = str(key)[len(TRANSCRIPT_PREFIX):]
             if not CONVERSATION_ID.fullmatch(conversation):
                 continue
-            turn, audited = await self._client.hmget(key, "turn", "audited")
+            turn, audited = await client.hmget(key, "turn", "audited")
             if turn is not None and int(audited or 0) < int(turn):
                 lagging.append(conversation)
         return lagging
 
     async def sweep_lock(self, interval_ms: int) -> bool:
         # SET NX PX: one sweep per interval across the replicas; the lock expires with the interval
-        claimed = await self._client.set(
-            AUDIT_SWEEP_LOCK, uuid.uuid4().hex, nx=True, px=max(1, interval_ms)
+        claimed = await self._write(
+            lambda client: client.set(
+                AUDIT_SWEEP_LOCK, uuid.uuid4().hex, nx=True, px=max(1, interval_ms)
+            )
         )
         return bool(claimed)
 
 
 def _redis_store() -> RedisStore:
     """The Redis client from the llm.transcript.redis.* keys - the engines' redis.* connection
-    set under this store's own prefix. It connects on the first command."""
+    set under this store's own prefix, its three cluster keys included. It connects on the
+    first command.
+
+    The store runs on a regular Redis - one primary, with or without replicas - and on a Redis
+    Cluster. With cluster.detect: auto, the default, the first command asks the server which one
+    it is; any other value leaves the choice to cluster.mode, as in the engines."""
     if importlib.util.find_spec("redis") is None:
         raise AppException(503, MISSING_REDIS_SDK)
     import redis.asyncio as redis_async  # the [redis] extra; checked above
@@ -1816,6 +1900,10 @@ def _redis_store() -> RedisStore:
     host = str(_prop(prefix + "host", "127.0.0.1"))
     port = _whole_number(prefix + "port", _prop(prefix + "port", "6379"), 1, MAX_PORT)
     ssl = _switch(prefix + "ssl", False)
+    database = _whole_number(prefix + "database", _prop(prefix + "database", "0"), 0)
+    detect = str(_prop(prefix + "cluster.detect", "auto") or "auto").strip().lower() == "auto"
+    cluster_mode = _switch(prefix + "cluster.mode", False)
+    seeds = _redis_cluster_seeds(prefix + "cluster.nodes", _prop(prefix + "cluster.nodes"), port)
     # how it signs in: the password setting, or a token at each connection (redis-py asks its
     # credential provider every time it connects)
     sign_in: dict[str, Any] = {
@@ -1825,21 +1913,86 @@ def _redis_store() -> RedisStore:
     token = store_token(STORE_REDIS, prefix, host, port, ssl)
     if token is not None:
         sign_in = {"credential_provider": _redis_token_credentials(*token)}
-    client = redis_async.Redis(
-        host=host,
-        port=port,
-        ssl=ssl,
-        db=_whole_number(prefix + "database", _prop(prefix + "database", "0"), 0),
-        socket_timeout=timeout_s,
-        socket_connect_timeout=timeout_s,
-        decode_responses=True,
+    shared: dict[str, Any] = {
+        "ssl": ssl,
+        "socket_timeout": timeout_s,
+        "socket_connect_timeout": timeout_s,
+        "decode_responses": True,
         **sign_in,
-    )
-    if token is not None:
-        # the pool makes its connections from this class, so each new one signs in with one retry
-        pool = client.connection_pool
-        pool.connection_class = _redis_sign_in_retry(pool.connection_class, token[1])
-    return RedisStore(client)
+    }
+
+    def regular() -> Any:
+        client = redis_async.Redis(host=host, port=port, db=database, **shared)
+        if token is not None:
+            # the pool makes its connections from this class, so each new one signs in with
+            # one retry
+            pool = client.connection_pool
+            pool.connection_class = _redis_sign_in_retry(pool.connection_class, token[1])
+        return client
+
+    def cluster() -> Any:
+        # a cluster is database 0: the database key is a regular Redis's
+        from redis.asyncio.cluster import ClusterNode, RedisCluster
+
+        if seeds:
+            nodes = [ClusterNode(seed_host, seed_port) for seed_host, seed_port in seeds]
+            client = RedisCluster(startup_nodes=nodes, **shared)
+        else:
+            client = RedisCluster(host=host, port=port, **shared)
+        if token is not None:
+            # every node makes its connections from this class: the nodes the client starts
+            # from, and through the shared settings the ones it finds
+            retry = _redis_sign_in_retry(client.connection_kwargs["connection_class"], token[1])
+            client.connection_kwargs["connection_class"] = retry
+            for node in client.nodes_manager.startup_nodes.values():
+                node.connection_class = retry
+        return client
+
+    if not detect:
+        return RedisStore(cluster() if cluster_mode else regular())
+
+    async def topology(client: Any) -> Any:
+        """Ask the server which one it is, through the regular client: INFO cluster. An answer
+        that does not say - INFO is not permitted to this user - leaves it to cluster.mode. A
+        server that cannot be reached is not an answer: the failure is the command's, and the
+        next command asks again."""
+        from redis.exceptions import ResponseError
+
+        try:
+            info = await client.info("cluster")
+            is_cluster = str(info.get("cluster_enabled", "0")) == "1"
+        except ResponseError as exc:
+            log.warning(
+                "transcript store did not say whether it is a Redis Cluster - %s; "
+                "%scluster.mode decides: %s",
+                type(exc).__name__, prefix, str(cluster_mode).lower(),
+            )  # fmt: skip
+            is_cluster = cluster_mode
+        if not is_cluster:
+            return client
+        close = getattr(client, "aclose", None) or client.close  # redis-py 5.0.0 has close() only
+        await close()
+        log.info("transcript store is a Redis Cluster")
+        return cluster()
+
+    return RedisStore(regular(), topology)
+
+
+def _redis_cluster_seeds(name: str, value: Any, port: int) -> list[tuple[str, int]]:
+    """The seeds of a Redis Cluster, host:port,host:port - a seed without a port takes the
+    store's, as in the engines. Unset or empty, the store's own host and port are the one seed."""
+    text = "" if value is None else str(value).strip()
+    seeds: list[tuple[str, int]] = []
+    for part in filter(None, (item.strip() for item in text.split(","))):
+        seed_host, colon, seed_port = part.rpartition(":")
+        if not colon:
+            seeds.append((part, port))
+            continue
+        digits = seed_port.isascii() and seed_port.isdigit() and len(seed_port) <= 5
+        if not seed_host or not digits or not 1 <= int(seed_port) <= MAX_PORT:
+            raise AppException(500, f"{name} must be host:port,host:port")
+        seeds.append((seed_host, int(seed_port)))
+    return seeds
 
 
 def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:

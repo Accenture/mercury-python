@@ -21,6 +21,39 @@
    `tests/vectors/llm-store-auth-vectors.json`, the same file in the Node.js pack, holds what both packs say: how
    each store signs in for 30 sets of settings, every refusal that stops the start, and six tokens of the source
    `aws`, which both packs sign to the same text.
+2. **The LLM helper's transcript store runs on a Redis Cluster, and follows a failover of a regular Redis that
+   swaps the roles.** The maintainer's rule for the family: every Redis client supports a regular Redis with
+   replicas for failover and a Redis Cluster for sharding. The store's client was redis-py's for one server:
+   pointed at a node of a Redis Cluster, 217 of 322 steps of the store failed with `MOVED` and the audit's sweep
+   saw 13 of 40 records. The store now takes the engines' three cluster keys under its own prefix.
+   `llm.transcript.redis.cluster.detect: auto`, the default, asks the server which one it is at the first
+   command (`INFO cluster`) and uses redis-py's cluster client for a cluster; any other value asks nothing and
+   leaves the choice to `llm.transcript.redis.cluster.mode`; `llm.transcript.redis.cluster.nodes` names the
+   seeds. Every operation of the store is one command or one script on one key, so the record, its key and the
+   scripts are unchanged and a mixed fleet is unaffected. The token sign-in and its one retry apply to every
+   node of a cluster. **A failover:** where the old primary of a regular Redis stays up as a replica and a
+   connection to it stays open, every write was refused with `READONLY` for as long as the application ran - 36
+   of 36 writes after the swap, and no conversation could continue. The store now closes its connections on
+   that reply and sends the refused write once more, which the address leads to the new primary; the server
+   refused it before running it, so it is not applied twice. The refusal is read in the two forms a server gives
+   a script: `READONLY` from Redis 7 on, and inside `ERR Error running script` on an older server. Until the
+   address has moved the write is a `503 transcript store unreachable - ReadOnlyError: …`, and the connections
+   are opened again at most once a second. Run on Redis 7.4.12 in containers, a cluster of three masters with a
+   replica each and a primary with a replica behind a relay that plays a managed primary endpoint: the store's
+   322 steps on the primary and on a cluster node, detected and with seeds; the loop contract's 64 cases on
+   both, where the released test fails all 64 on the cluster; a role swap with the connection left open (44 of
+   44 writes accepted, every conversation continued); connections dropped at a failover and a manual failover
+   of a cluster shard (no failed write, as before); a cluster master stopped (four writes to its shard failed
+   in the 4.6 seconds until its replica was promoted, and every conversation continued).
+   `tests/test_llm_store_topology.py` pins the choice of the client, its settings, the seeds, the sign-in on a
+   cluster and the rule, with stand-ins for the server; four of its tests fail with the refusal not read.
+   Run with redis-py 8.1.0; the attributes the cluster client is given were read in the source of 5.0.8, 6.4.0
+   and 7.1.0, and not run there.
+   **Upgrade note - READ:** with the default `cluster.detect: auto` the store sends one `INFO cluster` at its
+   first command. A Redis ACL user that may not run `INFO` gets one WARN line and the client for one server, as
+   before; set `llm.transcript.redis.cluster.detect: off` to ask nothing. An installation whose `host` names a
+   Redis Cluster now gets the cluster client, which is the purpose. A cluster is database 0:
+   `llm.transcript.redis.database` is not applied to it.
 
 ### Changed
 

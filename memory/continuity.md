@@ -71,7 +71,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 12 | tier: archive-candidate | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 13 | tier: archive-candidate | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -162,7 +162,7 @@
   in the helper's store (`llm.transcript.store`: `memory` or `redis`), the loop holds `conversation` and `turn`, a stale or
   ended turn is a 409, the model is pinned at the first turn and no server-side fallback is sent; a second shared vector
   file, `llm-loop-vectors.json`, pins it ([[llm-chat-loop-contract]]).
-  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-10 | uses: 12 | tier: active | origin: 2026-10-02-001146 -->
+  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-18 | uses: 15 | tier: active | origin: 2026-10-02-001146 -->
 
 - **A traced call into the pack leaves the records a Java or Rust callee leaves, so a span lineage is continuous from an
   engine into the pack (2026-11-14; Eric's criterion: for OpenTelemetry to be certified, the span lineage ought to be
@@ -226,7 +226,7 @@
   `docs/test-reports/transcript-audit-live-drive.md`): every turn recorded off the turn's path, a stopped database repaired by
   the sweep; #62 added a server-side `statement_timeout` from `.timeout.ms`, because a paused database stalls a pooled
   statement where a stopped one fails it.
-  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-10 | uses: 12 | tier: active | origin: 2026-11-17-080036 -->
+  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-18 | uses: 15 | tier: active | origin: 2026-11-17-080036 -->
 
 - **Ask a person, the main flow: the pack carries an agent loop's wait to a person and brings the decision back, knowing
   no channel and keeping no store (RFC-0014 in mercury-composable, build plan step 1; Eric's concept and rulings R1-R8 of
@@ -263,7 +263,7 @@
   **2026-12-07 (the maintainer's ruling):** an entry of `ask.graphs` takes `headers` for an access token, and a
   user id and a password in `ask.reply.url` or in an entry stop the start ([[log-lines-by-the-engines-rules]]);
   the vector file is version 6.
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-10 | uses: 10 | tier: active | origin: 2026-11-19-054804 -->
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-10 | uses: 10 | tier: archive-candidate | origin: 2026-11-19-054804 -->
 
 - **The agent-question app is the first channel of RFC-0014: the backend of the React UI for the person an agent
   asks, a standalone application on the package that the main flow knows nothing of (build plan step 3, built
@@ -398,6 +398,28 @@
   hide a scan.
   <!-- id: graph-ingest-label-and-constraint | created: 2026-11-27 | last_used: 2026-11-27 | uses: 1 | tier: archive-candidate | origin: 2026-11-27-205521 -->
 
+- **The LLM helper's transcript store runs on a regular Redis with replicas and on a Redis Cluster, and follows a
+  failover of either (the maintainer's rule for the family, 2026-12-18: "all redis client in the mercury repos
+  (Java, Rust, Python and Node) should support both regular Redis with replicas for failover and Redis cluster for
+  sharding").** The store is this pack's one Redis client. It takes the engines' three cluster keys under its
+  prefix: `cluster.detect: auto` asks the server at the first command (`INFO cluster`) and uses redis-py's cluster
+  client for a cluster; any other value leaves the choice to `cluster.mode`; `cluster.nodes` names the seeds. A
+  write that a read-only replica refuses - a role swap under an open connection - closes the client's connections
+  and is sent once more, at most once a second. **How to apply:** every operation of the store stays one command
+  or one script on one key, and never a command over two keys; a new write goes through `_write`, a read does
+  not; the refusal has two forms for a script, `READONLY` from Redis 7 on and `-READONLY` inside
+  `ERR Error running script` on an older server; a setting that is wrong still stops the start, so the client for
+  one server is built at start and the question is asked at the first command; the token sign-in's retry class is
+  set where the cluster client makes its connections (`connection_kwargs`, and the nodes it starts from), read
+  again in the source of every supported major version of redis-py; a change to the store's client is run on a
+  cluster and on a primary with a replica in containers, with the client for one server forced onto a cluster
+  node as the control, and across a failover in four forms - connections dropped, a role swap with the connection
+  left open, a manual failover of a cluster shard, a cluster master stopped. The engines' facts are
+  `redis-clients-regular-and-cluster` (mercury-composable) and `redis-clients-regular-and-cluster-rust`
+  (mercury); the rollout's thread is in mercury-composable's memory. Relates [[llm-helper-app]],
+  [[store-token-sign-in]].
+  <!-- id: redis-store-both-topologies-python | created: 2026-12-18 | last_used: 2026-12-18 | uses: 1 | tier: working | origin: 2026-12-18-203033 -->
+
 ## Conventions
 
 - **Quality gates (adopted 2026-08-23, Eric's IDE review round): ruff + basedpyright +
@@ -413,11 +435,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-11 | uses: 31 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-18 | uses: 36 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-11 | uses: 21 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-18 | uses: 27 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The `resources` folder is resolved next to the application file - the file `mercury-serve` is given, or the script Python
   ran (`python app.py`) - and the working directory is never searched (Eric's rule, 2026-10-14; PR #45 merge `a3c5a26`).** The engines' classpath
@@ -474,7 +496,7 @@
     whose result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function
     that assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last too.
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-10 | uses: 7 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-10 | uses: 8 | tier: archive-candidate | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -506,7 +528,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-10 | uses: 5 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-10 | uses: 6 | tier: archive-candidate | origin: 2026-11-30-083700 -->
 
 - **Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintainer's rulings of
   2026-11-29; PR #92, merge `00e9afb`; the engine's fact is mercury-composable's `conv-yaml-1-2-2`).** The
@@ -563,7 +585,7 @@
   of an extension gets the refusal, by a text that names the key and never the URL, and where the peer may
   need a credential it gets a `headers` map that no line and no health answer writes; a rule for such a
   setting is the same text in both packs, and a request it shapes is a case of the shared vector file.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-10 | uses: 5 | tier: active | origin: 2026-12-06-161356 -->
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-11 | uses: 6 | tier: active | origin: 2026-12-06-161356 -->
 
 - **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
   round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
@@ -579,7 +601,7 @@
   the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
   longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
   call. Merged as #102 (merge `65d48c5`, 2026-12-07).
-  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-07 | uses: 1 | tier: archive-candidate | origin: 2026-12-07-181553 -->
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-16 | uses: 3 | tier: active | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 
