@@ -71,7 +71,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 13 | tier: archive-candidate | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-18 | uses: 14 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
