@@ -374,8 +374,30 @@ Redis keeps one hash per conversation under `transcript:{conversation}`, holding
 Lua script makes the compare-and-set atomic on that one key. A deployment may share one Redis with the graph's
 suspend store (`minigraph-state-redis`, keys `graph:{graph_id}:{cid}`): give this app a Redis ACL user confined to
 `~transcript:*`, so the two share a server but neither a namespace nor a credential. The client is built at start
-and connects on the first turn, to a standalone server (a cluster's configuration endpoint needs the cluster
-client, not built yet); a store that cannot be reached is a `503 transcript store unreachable - …`.
+and connects on the first turn; a store that cannot be reached is a `503 transcript store unreachable - …`.
+
+**The store runs on a regular Redis - one primary, with or without replicas - and on a Redis Cluster.** It takes
+the engines' three cluster keys under its own prefix. With `llm.transcript.redis.cluster.detect: auto`, the
+default, the first command asks the server which one it is (`INFO cluster`) and the client is the one for it
+from then on; any other value asks nothing and leaves the choice to `llm.transcript.redis.cluster.mode`. A
+server that answers and does not say - a Redis ACL user that may not run `INFO` - is also left to `cluster.mode`,
+with one WARN line; a server that cannot be reached is asked again by the next command. Every operation of the
+store is one command or one script on one key, so on a cluster each goes to the node that owns the key's slot
+and the conversations are spread over the shards; the audit's sweep scans every primary. For a regular Redis
+with replicas, `host` is the address that follows the primary - a managed service's primary endpoint. For a Redis
+Cluster one seed is enough - a managed service's configuration endpoint as `host`, or the seeds in
+`cluster.nodes` - and the client finds the shards from it. A cluster is database 0, so `database` is a regular
+Redis's key.
+
+**A failover is followed.** Where a failover of a regular Redis drops the connections, the client connects again
+through `host` by itself. Where the roles swap and a connection stays open on the old primary, now a read-only
+replica, every write on it is refused with `READONLY` and nothing drops. The store then closes its connections
+and sends the refused write once more on a new one, which `host` leads to the new primary; the server refused
+it before running it, so it is not applied twice. Until the address has moved, the write fails as a
+`503 transcript store unreachable - ReadOnlyError: …` and the connections are opened again at most once a
+second. On a Redis Cluster the client follows the failover of a shard by the cluster's own redirects; while a
+stopped master's replica is not yet promoted, a write to that shard fails with the same 503. The engines' Redis
+clients follow the same rule.
 
 Every write sets the record's time to live to `ttl`, so a run that waits for a person keeps its transcript: make
 `ttl` at least as long as the longest approval wait. When the model ends the run (done, a refusal, the context
@@ -554,6 +576,7 @@ stops the application at start, by name: it is never read as off.
 | `llm.transcript.ttl` | `7d` | A loop turn's `ttl` when the request carries none. |
 | `llm.transcript.retention` | `0` | A loop turn's `retention` when the request carries none. |
 | `llm.transcript.redis.host`, `.port`, `.username`, `.password`, `.ssl`, `.database`, `.timeout.ms` | `127.0.0.1`, `6379`, none, none, `false`, `0`, `5000` | The Redis connection: the engines' `redis.*` set under this store's own prefix. The password comes from the environment (`${REDIS_PASSWORD}`). `port` is at most 65535 and `timeout.ms` at most 2147483647. |
+| `llm.transcript.redis.cluster.detect`, `.cluster.mode`, `.cluster.nodes` | `auto`, `false`, none | A regular Redis or a Redis Cluster: the engines' three `cluster.*` keys. `auto` asks the server at the first command; any other value leaves the choice to `cluster.mode`, a switch. `cluster.nodes` names the seeds of a cluster as `host:port,host:port`, a seed without a port taking `port`; unset, `host` and `port` are the one seed. |
 | `llm.transcript.redis.auth` | `password` | `password` or a token source (`aws`): how the transcript store signs in (see Signing in to the stores with a token). |
 | `llm.transcript.redis.aws.cache` | unset | With the token source `aws`: the ElastiCache replication group the token names. |
 | `llm.transcript.redis.aws.region` | unset | With the token source `aws`: the region the cache runs in, when it is not the region of the Bedrock calls. Unset, `llm.aws.region`, else `AWS_REGION` / `AWS_DEFAULT_REGION`. |
@@ -734,6 +757,7 @@ the log and the start with a folder that is not one.
 pip install -e '.[dev]'
 pytest tests/test_llm_helper.py tests/test_transcript_audit.py tests/test_llm_attachments.py
 LLM_TRANSCRIPT_REDIS_URL=redis://127.0.0.1:6379/15 pytest tests/test_llm_helper.py -k live_redis   # on a real Redis
+LLM_TRANSCRIPT_REDIS_URL=redis://127.0.0.1:7000/0 pytest tests/test_llm_helper.py -k live_redis    # on a node of a Redis Cluster
 LLM_TRANSCRIPT_AUDIT_TEST_URL="postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable" \
   pytest tests/test_transcript_audit.py -k live_postgres                                          # on a real PostgreSQL
 ```
@@ -741,6 +765,10 @@ LLM_TRANSCRIPT_AUDIT_TEST_URL="postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1
 The live runs touch only the keys and rows of the tests' own conversations; mercury-composable's
 `helpers/redis-standalone` is a local Redis without Docker, and `dev/postgres-up.sh` the PostgreSQL on Colima.
 
+`tests/test_llm_store_topology.py` pins the transcript store's choice between redis-py's client for one server
+and its cluster client - the question at the first command, the answer that does not say, the server that cannot
+be reached, the seeds, the sign-in on every node - and the write that a read-only replica refuses, sent once more
+on a new connection; it needs no server.
 `tests/test_llm_store_health.py` pins the stores' health checks with a shared file of their own,
 `tests/vectors/llm-health-vectors.json`, the same file in the Node.js pack (17 cases of one or more checks against
 a store that answers, fails, hangs or answers late: the info map, the reply, the log's lines and the round trips;

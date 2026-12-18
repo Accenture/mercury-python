@@ -90,6 +90,12 @@ llm.transcript.store: 'memory'
 # llm.transcript.redis.ssl: false
 # llm.transcript.redis.database: 0
 # llm.transcript.redis.timeout.ms: 5000
+# a regular Redis (one primary, with or without replicas) or a Redis Cluster - the engines' three
+# cluster keys: auto asks the server at the first command, any other value leaves the choice to
+# cluster.mode; cluster.nodes names a cluster's seeds, and unset the host and port above are the seed
+# llm.transcript.redis.cluster.detect: 'auto'
+# llm.transcript.redis.cluster.mode: false
+# llm.transcript.redis.cluster.nodes: 'shard-a.internal:6379,shard-b.internal:6379'
 # sign in with the AWS identity instead of a password (ElastiCache IAM authentication): a token at
 # each new connection, for the username above, on the replication group named here; needs ssl true
 # and the [aws] extra - leave the password unset
