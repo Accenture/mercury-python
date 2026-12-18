@@ -35,4 +35,4 @@
     both must answer. RFC-0020's entry gains both steps with mercury-composable #739, open when this was written.
   → proposal: RFC-0020 (mercury-composable)
   → serves: vision-mercury-python
-  <!-- id: store-token-sign-in | created: 2026-12-01 | last_used: 2026-12-01 | uses: 1 | tier: working | origin: 2026-12-01-225210 -->
+  <!-- id: store-token-sign-in | created: 2026-12-01 | last_used: 2026-12-18 | uses: 5 | tier: working | origin: 2026-12-01-225210 -->
