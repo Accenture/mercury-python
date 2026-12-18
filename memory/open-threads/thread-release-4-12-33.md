@@ -7,4 +7,4 @@
   that what no drive covers is the maintainer's to see before the publication ([[conv-release-interop-gate]]).
   - origin: 2026-12-11-042355
   → serves: vision-mercury-python
-  <!-- id: release-4-12-33 | created: 2026-12-11 | last_used: 2026-12-11 | uses: 1 | tier: active | origin: 2026-12-11-042355 -->
+  <!-- id: release-4-12-33 | created: 2026-12-11 | last_used: 2026-12-11 | uses: 1 | tier: archive-candidate | origin: 2026-12-11-042355 -->

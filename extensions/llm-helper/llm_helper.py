@@ -1970,8 +1970,7 @@ def _redis_store() -> RedisStore:
             is_cluster = cluster_mode
         if not is_cluster:
             return client
-        close = getattr(client, "aclose", None) or client.close  # redis-py 5.0.0 has close() only
-        await close()
+        await client.aclose()
         log.info("transcript store is a Redis Cluster")
         return cluster()
 
@@ -2040,7 +2039,7 @@ def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:
             await self._sign_in(super().connect)
 
         async def connect_check_health(self, *args: Any, **kwargs: Any) -> None:
-            reopen = super().connect_check_health  # redis-py 6 and later; 5.x never calls this
+            reopen = super().connect_check_health
             await self._sign_in(lambda: reopen(*args, **kwargs))
 
     _SignInRetry.__name__ = f"SignInRetry{connection_class.__name__}"
@@ -2049,8 +2048,8 @@ def _redis_sign_in_retry(connection_class: Any, token: StoreToken) -> Any:
 
 def _redis_token_credentials(user: str, token: StoreToken) -> Any:
     """redis-py's credential provider over a store token: the user and a current token at each
-    connection. redis-py 6 and later asks asynchronously, so the token is signed off the event
-    loop; earlier versions ask synchronously."""
+    connection. redis-py asks asynchronously, so the token is signed off the event loop; the
+    synchronous method is the provider's interface."""
     from redis.credentials import CredentialProvider
 
     class _TokenCredentials(CredentialProvider):

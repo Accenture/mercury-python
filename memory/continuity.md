@@ -56,10 +56,10 @@
   developer guide's schedule; CI tests the floor and the newest release, 3.14); build backend hatchling, the wheel
   from `src/mercury_composable`. Runtime deps: `aiohttp` >=3.10,<4 (Event API host), `msgpack` >=1,<2 (envelope codec),
   `PyYAML` >=6,<7 (config); dev: `pytest` >=8 + `pytest-asyncio` >=0.23 (`asyncio_mode=auto`), `ruff` >=0.9, and
-  the helper's backends for its tests (`anthropic[bedrock]`, `redis`, `fakeredis[lua]` >=2.26);
+  the helper's backends for its tests (`anthropic[bedrock]`, `redis`, `fakeredis[lua]` >=2.41, the first that works over redis-py 8.2.1);
   optional extras, all for the LLM helper (`extensions/llm-helper`; the package itself stays SDK-free): `llm` = `anthropic`
   >=1,<2 (`pip install 'mercury-composable[llm]'`; `google-genai` was removed 2026-10-01 with the Gemini provider, PR #38),
-  `bedrock` = `anthropic[bedrock]` >=1,<2 (the AWS Bedrock backend, PR #43), `redis` = `redis` >=5,<9 (the transcript
+  `bedrock` = `anthropic[bedrock]` >=1,<2 (the AWS Bedrock backend, PR #43), `redis` = `redis` >=8,<9 (since 2026-12-18; >=5,<9 before; the transcript
   store, PR #47), `postgres` = `psycopg[binary,pool]` >=3.2,<4 (the transcript audit store, 2026-11-17), and for the
   built-in agent tools (`extensions/agent-tools`): `graph` = `neo4j` >=6,<7 (the knowledge-graph tools over Bolt) and
   `documents` = `pypdf` >=6,<7 + `python-docx` >=1.1,<2 (`file.extract`), both 2026-11-17, and for the ask-a-person
@@ -71,7 +71,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-01 | uses: 13 | tier: archive-candidate | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-18 | uses: 14 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -162,7 +162,7 @@
   in the helper's store (`llm.transcript.store`: `memory` or `redis`), the loop holds `conversation` and `turn`, a stale or
   ended turn is a 409, the model is pinned at the first turn and no server-side fallback is sent; a second shared vector
   file, `llm-loop-vectors.json`, pins it ([[llm-chat-loop-contract]]).
-  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-18 | uses: 15 | tier: active | origin: 2026-10-02-001146 -->
+  <!-- id: llm-helper-app | created: 2026-10-01 | last_used: 2026-12-18 | uses: 16 | tier: active | origin: 2026-10-02-001146 -->
 
 - **A traced call into the pack leaves the records a Java or Rust callee leaves, so a span lineage is continuous from an
   engine into the pack (2026-11-14; Eric's criterion: for OpenTelemetry to be certified, the span lineage ought to be
@@ -411,7 +411,8 @@
   `ERR Error running script` on an older server; a setting that is wrong still stops the start, so the client for
   one server is built at start and the question is asked at the first command; the token sign-in's retry class is
   set where the cluster client makes its connections (`connection_kwargs`, and the nodes it starts from), read
-  again in the source of every supported major version of redis-py; a change to the store's client is run on a
+  again in the source when the extra's range grows - the extra asks for redis-py 8 since 2026-12-18, on the
+  maintainer's word, after the older major versions had been read and not run; a change to the store's client is run on a
   cluster and on a primary with a replica in containers, with the client for one server forced onto a cluster
   node as the control, and across a failover in four forms - connections dropped, a role swap with the connection
   left open, a manual failover of a cluster shard, a cluster master stopped. The engines' facts are
@@ -419,7 +420,7 @@
   (mercury), the Node.js pack's is `redis-store-both-topologies-nodejs`. Shipped as #119 (merge `4662bea`, MERGED
   2026-12-18), the Node.js twin as mercury-nodejs #173 (merge `5214dd4`, the same minute). Relates
   [[llm-helper-app]], [[store-token-sign-in]].
-  <!-- id: redis-store-both-topologies-python | created: 2026-12-18 | last_used: 2026-12-18 | uses: 1 | tier: working | origin: 2026-12-18-203033 -->
+  <!-- id: redis-store-both-topologies-python | created: 2026-12-18 | last_used: 2026-12-18 | uses: 2 | tier: active | origin: 2026-12-18-203033 -->
 
 ## Conventions
 
@@ -436,11 +437,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-18 | uses: 36 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-18 | uses: 37 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-18 | uses: 27 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-18 | uses: 28 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The `resources` folder is resolved next to the application file - the file `mercury-serve` is given, or the script Python
   ran (`python app.py`) - and the working directory is never searched (Eric's rule, 2026-10-14; PR #45 merge `a3c5a26`).** The engines' classpath
@@ -461,7 +462,7 @@
   the MCP binding driven live from the Java engine). **How to apply:** a release thread names the live drive and the report
   it left before the publication, and a release with no drive is not cut; the cadence and the supply-chain posture stay
   Eric's (design P5/D6).
-  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-11 | uses: 3 | tier: active | origin: 2026-11-25-002254 -->
+  <!-- id: conv-release-interop-gate | created: 2026-11-25 | last_used: 2026-12-11 | uses: 3 | tier: archive-candidate | origin: 2026-11-25-002254 -->
 
 - **A finding kept on purpose says why on its line, and a code-quality round is re-scanned with the IDE's own analyzer
   (the maintainer's ruling in the round of 2026-11-29: "keep the NOSONAR comments with reasons").** A by-design finding
