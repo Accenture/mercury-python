@@ -416,8 +416,9 @@
   node as the control, and across a failover in four forms - connections dropped, a role swap with the connection
   left open, a manual failover of a cluster shard, a cluster master stopped. The engines' facts are
   `redis-clients-regular-and-cluster` (mercury-composable) and `redis-clients-regular-and-cluster-rust`
-  (mercury); the rollout's thread is in mercury-composable's memory. Relates [[llm-helper-app]],
-  [[store-token-sign-in]].
+  (mercury), the Node.js pack's is `redis-store-both-topologies-nodejs`. Shipped as #119 (merge `4662bea`, MERGED
+  2026-12-18), the Node.js twin as mercury-nodejs #173 (merge `5214dd4`, the same minute). Relates
+  [[llm-helper-app]], [[store-token-sign-in]].
   <!-- id: redis-store-both-topologies-python | created: 2026-12-18 | last_used: 2026-12-18 | uses: 1 | tier: working | origin: 2026-12-18-203033 -->
 
 ## Conventions
