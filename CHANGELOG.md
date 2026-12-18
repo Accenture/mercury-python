@@ -47,8 +47,7 @@
    in the 4.6 seconds until its replica was promoted, and every conversation continued).
    `tests/test_llm_store_topology.py` pins the choice of the client, its settings, the seeds, the sign-in on a
    cluster and the rule, with stand-ins for the server; four of its tests fail with the refusal not read.
-   Run with redis-py 8.1.0; the attributes the cluster client is given were read in the source of 5.0.8, 6.4.0
-   and 7.1.0, and not run there.
+   Run with redis-py 8.1.0 and, after the client's update (Changed 2), with 8.2.1.
    **Upgrade note - READ:** with the default `cluster.detect: auto` the store sends one `INFO cluster` at its
    first command. A Redis ACL user that may not run `INFO` gets one WARN line and the client for one server, as
    before; set `llm.transcript.redis.cluster.detect: off` to ask nothing. An installation whose `host` names a
@@ -65,6 +64,23 @@
    `extensions/llm-helper/README.md` - takes its password from `POSTGRES_PASSWORD`, as
    `extensions/llm-helper/dev/postgres-up.sh` does. The tests assert what they asserted, and the shared
    vector file `tests/vectors/mask-url-vectors.json` is unchanged.
+
+2. **The `redis` extra asks for redis-py 8, and the transcript store was run again with its newest release (the
+   maintainer, 2026-12-18).** The extra and the `dev` group say `redis>=8,<9`, where they said `>=5,<9`: the
+   store's two clients, for one server and for a Redis Cluster, are developed and run with redis-py 8, and the
+   older major versions were never run on a cluster. The helper drops its one fallback for redis-py 5 and the
+   notes on the older versions. Run again with redis-py 8.2.1 on Redis 7.4.12 in containers, a cluster of three
+   masters with a replica each and a primary with a replica behind a relay: the store's operations on the
+   pair, on a cluster node and from two seeds (322 steps each, none failed, where the client for one server
+   forced onto a cluster master failed 177); the loop contract's 64 cases on the pair and on a cluster node; a
+   role swap with the connection left open (44 of 44 writes accepted, where the helper before the cluster
+   change had 36 of 36 refused with the same client); connections dropped at a failover and a manual failover
+   of a cluster shard (no failed write); a cluster master stopped (one write to its shard failed in the 4.9
+   seconds until its replica was promoted, and every conversation continued). The `dev` group asks for
+   `fakeredis[lua]>=2.41`: with fakeredis 2.40.0 and redis-py 8.2.1, 68 tests fail inside the stand-in, and
+   with 2.41.0 the suite passes.
+   **Upgrade note - ACTION:** an application that installs the `redis` extra beside a pin on redis-py 5, 6 or
+   7 moves the pin to 8. redis-py 8 needs Python 3.11, which is this package's floor.
 
 ## Version 4.12.33, 12/10/2026
 

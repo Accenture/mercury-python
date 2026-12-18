@@ -44,7 +44,7 @@ llm = ["anthropic>=1,<2"]
 bedrock = ["anthropic[bedrock]>=1,<2"]
 # Redis as the helper's transcript store (llm.transcript.store: redis) - an agent loop's turns
 # can then land on any replica; a single process keeps its transcripts in memory without it
-redis = ["redis>=5,<9"]
+redis = ["redis>=8,<9"]
 # PostgreSQL as the helper's transcript audit store (llm.transcript.audit: postgres) - psycopg 3
 # with its binary wheel and its asynchronous pool; the helper runs without it when no audit is set
 postgres = ["psycopg[binary,pool]>=3.2,<4"]
@@ -70,15 +70,16 @@ dev = [
     "anthropic[bedrock]>=1,<2",
     # the aws extra's own line: the token tests import botocore, which the line above also brings
     "boto3>=1.28,<2",
-    "redis>=5,<9",
+    "redis>=8,<9",
     "psycopg[binary,pool]>=3.2,<4",
     "mcp>=2,<3",
     "neo4j>=6,<7",
     "pypdf>=6,<7",
     "python-docx>=1.1,<2",
     "PyJWT[crypto]>=2.9,<3",
-    # the store's compare-and-set is a Lua script; the [lua] extra runs it in the fake
-    "fakeredis[lua]>=2.26",
+    # the store's compare-and-set is a Lua script; the [lua] extra runs it in the fake. 2.41 is the
+    # first that builds its client over redis-py 8.2.1
+    "fakeredis[lua]>=2.41",
 ]
 
 [project.scripts]
