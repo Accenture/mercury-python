@@ -13,7 +13,9 @@
   (2) Another cloud's source in `TOKEN_SOURCES`: Google Cloud's OAuth 2.0 access token (Memorystore, Cloud SQL) and
   Microsoft Entra ID's (Azure Cache for Redis, Azure Database for PostgreSQL); Azure's Redis also needs an open
   connection re-authenticated with `AUTH` before its token expires, which the seam does not do yet. (3) ElastiCache
-  Serverless. (4) A live drive against ElastiCache and RDS. (5) Whether the engines' own Redis and PostgreSQL
+  Serverless. (4) A live drive against ElastiCache and RDS - and, since the transcript store has a client for a
+  Redis Cluster (#119, 2026-12-18), a token sign-in on a managed cluster: there the sign-in and its one retry are
+  pinned on the client's settings and were not driven. (5) Whether the engines' own Redis and PostgreSQL
   connections follow. **How to apply:** a new cloud is a source function and its extra, never a change to the
   stores; the checks every source shares stay in `store_token()`.
   - **The review's three fixes (2026-12-16), each with a test that fails without it:** the retry is on both methods
@@ -32,7 +34,7 @@
     boto3 does not read `AWS_REGION`, which the helper's message and README name; the helper now reads it before the
     session's. Three cases of the shared file fail without the fix. **Lesson:** a statement of the README about the
     environment is checked by a run with only that variable set; and what two packs say is found by writing the case
-    both must answer. RFC-0020's entry gains both steps with mercury-composable #739, open when this was written.
+    both must answer. RFC-0020's entry gained both steps with mercury-composable #739, MERGED 2026-12-16 (`bc30cc877`).
   → proposal: RFC-0020 (mercury-composable)
   → serves: vision-mercury-python
-  <!-- id: store-token-sign-in | created: 2026-12-01 | last_used: 2026-12-18 | uses: 5 | tier: working | origin: 2026-12-01-225210 -->
+  <!-- id: store-token-sign-in | created: 2026-12-01 | last_used: 2026-12-18 | uses: 6 | tier: working | origin: 2026-12-01-225210 -->

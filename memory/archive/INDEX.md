@@ -35,3 +35,15 @@
 - bp-publish-interop-gate — (blueprint) Recurring interop gate on every release — CLOSED 2026-11-25 as a release conve… — completed thread past archive_window — 2026-Q4.md
 - bp-question-record-and-ui — (blueprint) The 2026-11-20 sprint: the question record joins the audit log, the agent-ques… — completed thread past archive_window — 2026-Q4.md
 - close-stalled-threads-20261125 — Close stalled threads (due) — CLOSED 2026-11-25: the one listed thread, bp-publish-interop… — completed thread past archive_window — 2026-Q4.md
+- otel-forwarder-python — The OpenTelemetry forwarder is a zero-dependency port of the Rust engine's hand-written OT… — faded — 2026-Q4.md
+- trace-records-engine-parity — A traced call into the pack leaves the records a Java or Rust callee leaves, so a span lin… — faded — 2026-Q4.md
+- static-content-resources-public — The host serves static web content from `resources/public` next to the application file -… — faded — 2026-Q4.md
+- rest-automation-python — REST automation in the pack: `rest.yaml` is the router in front of the functions, the engi… — faded — 2026-Q4.md
+- graph-ingest-label-and-constraint — `graph.ingest` reaches a node through the label `_Ingested` and its uniqueness constraint;… — faded — 2026-Q4.md
+- conv-resources-next-to-the-application-file — The `resources` folder is resolved next to the application file - the file `mercury-serve`… — faded — 2026-Q4.md
+- conv-yaml-1-2-2-python — Every YAML file is read by YAML 1.2.2 - the core schema - and written to it (the maintaine… — faded — 2026-Q4.md
+- release-4-12-31 — Release v4.12.31 - SHIPPED 2026-12-01 (UTC), in lockstep with the Node.js pack and with th… — completed thread past archive_window — 2026-Q4.md
+- reverify-invariants-20261125 — Re-verify invariants - the second, COMPLETE 2026-11-25 (Eric: "invariants confirmed"). — completed thread past archive_window — 2026-Q4.md
+- scan-round-defects-20261129 — Behaviours the code-quality round of 2026-11-29 found and did not change - FIXED (PR #91,… — completed thread past archive_window — 2026-Q4.md
+- agent-question-app — The agent-question app is the first channel of RFC-0014: the backend of the React UI for t… — faded — 2026-Q4.md
+- platform-on-shutdown-hook — `Platform.on_shutdown` runs the moment the application starts to stop - aiohttp's `on_shut… — faded — 2026-Q4.md
