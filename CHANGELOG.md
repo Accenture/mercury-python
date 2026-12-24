@@ -53,6 +53,43 @@
    before; set `llm.transcript.redis.cluster.detect: off` to ask nothing. An installation whose `host` names a
    Redis Cluster now gets the cluster client, which is the purpose. A cluster is database 0:
    `llm.transcript.redis.database` is not applied to it.
+3. **`extensions/minimalist-kafka`, Kafka for an application on the pack.** An application subscribes to topics
+   and publishes to them as an engine application does (RFC-0022 in the mercury-composable repository; the twin of
+   the engines' Minimalist Kafka). It is opt-in: `pip install 'mercury-composable[kafka]'`, copy
+   `minimalist_kafka.py` next to the application file and import it.
+   **Inbound:** `yaml.kafka.flow.adapter` names a `kafka-flow-adapter.yaml` in the engines' grammar. A pack runs no
+   flows, so a binding names its function through the routing rules (`flows: ['default -> task://inbox.intake']`,
+   or rules on a header or on a key of the decoded body, with an exact, a wildcard or a `regex:` matcher). The
+   function receives the dataset an engine's flow receives - `header`, `metadata`, `body` - and the offset is
+   committed after it returns, so delivery is at least once. Version 1 serves `topic`, `group`,
+   `serializer: 'json'`, `ttl`, the rules and `dlq-topic`, with the engines' retry keys
+   (`kafka.flow.max.retries`, `kafka.flow.retry.backoff.ms`, `kafka.dlq.timeout.ms`): a failure is retried, then
+   written to the dead-letter topic with `dlq.origin.topic` and `dlq.error`, and without one the record is dropped
+   with a `DATA LOSS` line. A record's `traceparent` continues its trace and its `cid` is the business
+   correlation id of the call.
+   **Outbound:** `simple.kafka.notification` publishes an event to the topic of its `topic` header - the other
+   headers as Kafka headers, the body as bytes or as JSON - and answers when the broker has acknowledged the
+   record. **Health:** `kafka.health`, one Metadata request.
+   **The client** is `confluent-kafka` over librdkafka, the client family of the Rust engine: the templates
+   `kafka-consumer.properties` and `kafka-producer.properties` hold librdkafka's keys, the keys that only a Java
+   client has are left out with a line each, and `group.protocol=auto` starts with the consumer protocol of
+   KIP-848 and falls back to `classic` once when the broker refuses it. The producer is the client's ordinary
+   one, since its asyncio producer sends no headers.
+   **Refused by name when the application starts:** a `flow` binding and a `flow://` target, a `topic-pattern`,
+   partition pinning, auto-commit, a poll batch size, the Schema Registry and the header-name keys.
+   `tests/vectors/minimalist-kafka-vectors.json`, the same file in the Node.js pack, holds the pure half - 67
+   adapter files with every refusal, the routing rules, the dataset, the publish, the client's settings and the
+   outcome of a delivery - and `scripts/generate-minimalist-kafka-vectors.py` writes it. The routing rules agree
+   with the Java engine's `RoutingRuleSet` on the 69 records of the file.
+   **Run against a local broker:** a publish through the function, the record back through a binding with its
+   trace and correlation id, a refused record on the dead-letter topic, a clean stop. Three runs without a
+   working broker changed the code: the asyncio consumer awaits its error callback, so one that is no coroutine
+   failed every poll; a client that cannot reach its broker reports every attempt, a consumer about twenty times
+   a second, so a line of one kind is written once in 30 seconds with a count (an application with two
+   bindings wrote 1,375 lines in 20 seconds without a broker, and now 22); and a broker without the consumer
+   protocol is reported as a fatal error whose code says only fatal, so the fallback reads the client's text.
+   **Not run:** SASL and TLS against a secured cluster.
+   The page is [Minimalist Kafka](docs/guides/minimalist-kafka.md).
 
 ### Changed
 

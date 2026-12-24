@@ -136,6 +136,10 @@ them stops the start by name instead of being read as off or as a default:
 
 List-valued keys accept a comma/space-separated string (engine syntax) or a YAML list.
 
+The keys of the Kafka extension - `yaml.kafka.flow.adapter`, `kafka.consumer.properties`,
+`kafka.flow.max.retries` and the others - are on its page:
+[Minimalist Kafka](minimalist-kafka.md#settings).
+
 ## Programmatic access
 
 ```python

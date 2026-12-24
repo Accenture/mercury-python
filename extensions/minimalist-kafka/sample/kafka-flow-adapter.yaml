@@ -1,0 +1,23 @@
+#
+# The Kafka flow adapter of an application on the pack: which topic goes to which function.
+# Copy it into the "resources" folder next to your application file and name it in application.yml:
+#
+#   yaml.kafka.flow.adapter: 'classpath:/kafka-flow-adapter.yaml'
+#
+# The grammar is the engines'. A pack runs no flows, so a binding names its function through the
+# routing rules: 'default -> task://<route>' sends every record to one function.
+#
+consumer:
+  - topic: 'ask-person'
+    # optional: the consumer group, 'kafka-flow-adapter.<topic>' without it
+    group: 'inbox-dashboard'
+    # optional: a JSON object reaches the function as a map, a JSON array as a list
+    serializer: 'json'
+    # optional: the deadline of one call of the function, 30s without it
+    ttl: '30s'
+    # optional: where a record goes whose function fails every attempt; without it the record is dropped
+    dlq-topic: 'ask-person-dlq'
+    # the first rule that matches decides, and 'default' takes what no rule matches
+    flows:
+      - 'input.header.type(question) -> task://inbox.intake'
+      - 'default -> task://inbox.other'
