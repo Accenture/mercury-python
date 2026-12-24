@@ -254,7 +254,10 @@
   engines' dataset `header`, `metadata`, `body`; the offset is committed after the function returns (at least
   once); a failure is retried and then written to the `dlq-topic`, and without one the record is dropped with a
   `DATA LOSS` line. Outbound: `simple.kafka.notification`, answered on the broker's acknowledgement. Health:
-  `kafka.health`. The pure half is held by `tests/vectors/minimalist-kafka-vectors.json`, which
+  `kafka.health`, whose probe takes the template's servers, client name, the keys that begin with `security.`,
+  `sasl.` and `ssl.`, and `enable.ssl.certificate.verification` (the last since 2026-12-24, #122: a setting of
+  how the cluster is reached may begin like one that is not, so a filter by prefix is checked against the
+  client's reference). The pure half is held by `tests/vectors/minimalist-kafka-vectors.json`, which
   `scripts/generate-minimalist-kafka-vectors.py` writes and the Node.js twin holds byte for byte; the routing
   rules agree with the Java engine's `RoutingRuleSet` on the file's 69 records.
   **Why these shapes:** the producer is the client's ordinary one on a thread of its own, since its asyncio
@@ -273,7 +276,7 @@
   of it with `group.coordinator.rebalance.protocols=classic` in its `server.properties` is a broker without the
   consumer protocol. Not run: SASL and TLS against a secured cluster; a record between an engine and the pack.
   Open: [[minimalist-kafka-python]].
-  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-032845 -->
+  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 2 | tier: active | origin: 2026-12-24-032845 -->
 
 ## Conventions
 
