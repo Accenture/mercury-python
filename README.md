@@ -349,6 +349,10 @@ advised and decided, and by whom - as part of the transcript audit log. The agen
 serves: it reads that record and writes nothing, a separate application on the same package.
 The elective log filter in `extensions/log-masking/` applies the rules of a `log-masking.yaml` file to a
 line before it is written; an application copies it next to its file and calls its `install()`.
+The opt-in Kafka extension in `extensions/minimalist-kafka/` lets an application subscribe to topics and
+publish to them as an engine application does: a `kafka-flow-adapter.yaml` in the engines' grammar hands the
+records of a topic to a function, `simple.kafka.notification` publishes, and `kafka.health` is the health
+check. An application copies it next to its file and imports it; the `kafka` extra brings the client.
 
 ## Development
 

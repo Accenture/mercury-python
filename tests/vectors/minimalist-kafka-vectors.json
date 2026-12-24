@@ -1,0 +1,4912 @@
+{
+  "contract": "minimalist-kafka",
+  "version": 1,
+  "description": "The shared vectors of the packs' Minimalist Kafka extension (RFC-0022 in mercury-composable, section 11 of draft-design-specs/ask-a-person-protocol.md): the pure half of the extension, run by mercury-python and mercury-nodejs against the same file. Bytes are written as {text} when they are UTF-8 and as {base64} when they are not; null is no value. load_cases: an adapter file (yaml), the routes the application has registered and whether the producer is enabled give the bindings, or the exact error that stops the start (error_starts where the text ends in the runtime's own words). rule_cases: a binding's 'flows' and, for each record (headers, body), the route its function is found under; a body is {json} for a decoded map or list and bytes otherwise. dataset_cases: what a function receives for a record, with and without serializer 'json'. trace_cases: a traceparent read and written. publish_cases: the record simple.kafka.notification hands to the client for an event's headers, its body and its trace, or the status and the exact error. template_cases: a client template (properties or yaml) under application settings gives the client's settings and the keys left out as a Java client's own. plan_cases: a binding's consumer settings over a template. producer_cases and probe_cases: the producer's settings and the health probe's. protocol_cases: which client error resolves group.protocol=auto to classic. pause_cases: the pause after the nth failure in a row. delivery_cases: one record handed to its function - the answers of the attempts in order (a status, or 'error' for a call that fails outside the function), the dead-letter write and whether the application stops during a pause - give the attempts, the pauses, the dead letter and whether the offset is committed. A JSON body in these cases holds no fraction and no key that reads as a whole number, which the two runtimes write differently.",
+  "load_cases": [
+    {
+      "name": "one binding with its defaults",
+      "yaml": "consumer:\n  - topic: 'ask-person'\n    flows:\n      - 'default -> task://inbox.intake'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "ask-person",
+            "group": "kafka-flow-adapter.ask-person",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "every key that version 1 serves",
+      "yaml": "consumer:\n  - topic: 'ask-person'\n    group: 'inbox-dashboard'\n    serializer: 'json'\n    ttl: '5m'\n    dlq-topic: 'ask-person-dlq'\n    flows:\n      - 'input.header.type(question) -> task://inbox.intake'\n      - 'input.body.order.region(eu-*) -> task://orders.eu'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "ask-person",
+            "group": "inbox-dashboard",
+            "json": true,
+            "ttl_ms": 300000,
+            "dlq_topic": "ask-person-dlq",
+            "rules": 2,
+            "targets": [
+              "inbox.intake",
+              "orders.eu",
+              "inbox.other"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "two bindings, validated in their order",
+      "yaml": "consumer:\n  - topic: 'ask-person'\n    flows: ['default -> task://inbox.intake']\n  - topic: 'notify-person'\n    group: 'notices'\n    flows: ['default -> task://inbox.other']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "ask-person",
+            "group": "kafka-flow-adapter.ask-person",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          },
+          {
+            "topic": "notify-person",
+            "group": "notices",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.other"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the serializer in any letter case",
+      "yaml": "consumer:\n  - topic: 't'\n    serializer: 'JSON'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": true,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a ttl as a number is seconds",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: 45\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 45000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a ttl in milliseconds",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '250ms'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 250,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a ttl in hours",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '2h'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 7200000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a topic that reads as a number is its text",
+      "yaml": "consumer:\n  - topic: 2026\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "2026",
+            "group": "kafka-flow-adapter.2026",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "white space around a value is not part of it",
+      "yaml": "consumer:\n  - topic: '  ask-person  '\n    group: ' g '\n    flows: ['  default   ->   task://inbox.intake  ']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "ask-person",
+            "group": "g",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a key the grammar does not know is ignored",
+      "yaml": "consumer:\n  - topic: 't'\n    concurrency: 4\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "the switches version 1 does not serve may be written as off",
+      "yaml": "consumer:\n  - topic: 't'\n    auto-commit: false\n    schema:\n      enabled: 'False'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a dead-letter topic with the producer enabled",
+      "yaml": "consumer:\n  - topic: 't'\n    dlq-topic: 't-dlq'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": "t-dlq",
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "an empty file",
+      "yaml": "",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "kafka-flow-adapter config must contain a non-empty 'consumer' list"
+      }
+    },
+    {
+      "name": "no consumer list",
+      "yaml": "producer: {}\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "kafka-flow-adapter config must contain a non-empty 'consumer' list"
+      }
+    },
+    {
+      "name": "an empty consumer list",
+      "yaml": "consumer: []\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "kafka-flow-adapter config must contain a non-empty 'consumer' list"
+      }
+    },
+    {
+      "name": "a consumer that is a map",
+      "yaml": "consumer:\n  topic: 't'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "kafka-flow-adapter config must contain a non-empty 'consumer' list"
+      }
+    },
+    {
+      "name": "an entry that is no map",
+      "yaml": "consumer:\n  - 'ask-person'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] must be a map with 'topic' and 'flows'"
+      }
+    },
+    {
+      "name": "a topic pattern is refused by name",
+      "yaml": "consumer:\n  - topic-pattern: 'orders-.*'\n    group: 'g'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] 'topic-pattern' is not served by version 1 of this extension - name a literal 'topic'"
+      }
+    },
+    {
+      "name": "no topic",
+      "yaml": "consumer:\n  - flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] is missing a 'topic'"
+      }
+    },
+    {
+      "name": "a blank topic",
+      "yaml": "consumer:\n  - topic: '  '\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] is missing a 'topic'"
+      }
+    },
+    {
+      "name": "a topic that is a list",
+      "yaml": "consumer:\n  - topic: ['a', 'b']\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] 'topic' must be a text value"
+      }
+    },
+    {
+      "name": "a flow binding is refused by name",
+      "yaml": "consumer:\n  - topic: 't'\n    flow: 'order-flow'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') flow binding is not available in a language pack - flows run in the engines (flow 'order-flow'); name a function with 'flows' and 'task://<route>'"
+      }
+    },
+    {
+      "name": "a flow binding is refused before its rules are read",
+      "yaml": "consumer:\n  - topic: 't'\n    flow: 'order-flow'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') flow binding is not available in a language pack - flows run in the engines (flow 'order-flow'); name a function with 'flows' and 'task://<route>'"
+      }
+    },
+    {
+      "name": "no rules",
+      "yaml": "consumer:\n  - topic: 't'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') is missing 'flows'"
+      }
+    },
+    {
+      "name": "rules that are no list",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: 'default -> task://inbox.intake'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'flows' must be a non-empty list of routing rules"
+      }
+    },
+    {
+      "name": "an empty list of rules",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: []\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'flows' must be a non-empty list of routing rules"
+      }
+    },
+    {
+      "name": "a blank rule",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> task://inbox.intake', ' ']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'flows' contains an empty routing rule"
+      }
+    },
+    {
+      "name": "a rule that is a map",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - default: 'task://inbox.intake'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'flows' must be a non-empty list of routing rules"
+      }
+    },
+    {
+      "name": "a rule without an arrow",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'default task://inbox.intake' must use the syntax '<selector>(<matcher>) -> <target>' or 'default -> <target>'"
+      }
+    },
+    {
+      "name": "a flow target is refused by name",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> flow://order-flow']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'default -> flow://order-flow' names a flow, which is not available in a language pack - flows run in the engines; name a function with 'task://<route>'"
+      }
+    },
+    {
+      "name": "a target of another scheme",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> http://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'default -> http://inbox.intake' target must be 'task://<route>'"
+      }
+    },
+    {
+      "name": "a task target without a route",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> task://']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'default -> task://' target must be 'task://<route>'"
+      }
+    },
+    {
+      "name": "two defaults",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'default -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') only one 'default' routing rule is allowed"
+      }
+    },
+    {
+      "name": "no default",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['input.header.type(a) -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'flows' must contain a 'default -> <target>' routing rule"
+      }
+    },
+    {
+      "name": "a selector of another kind",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.query.type(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.query.type(a) -> task://inbox.intake' selector must be 'input.header.<name>', 'input.body.<key>' or 'input.body[<index>]...'"
+      }
+    },
+    {
+      "name": "a selector without a matcher",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.type -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.header.type -> task://inbox.intake' must use the syntax '<selector>(<matcher>) -> <target>'"
+      }
+    },
+    {
+      "name": "a header selector without a name",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.header.(a) -> task://inbox.intake' is missing a header name"
+      }
+    },
+    {
+      "name": "a body selector without a key",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.body.(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.body.(a) -> task://inbox.intake' is missing a body key"
+      }
+    },
+    {
+      "name": "a body selector with an empty step",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.body.order..type(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.body.order..type(a) -> task://inbox.intake' body key must use the dot-bracket form, such as 'input.body.order.type' or 'input.body[0].type'"
+      }
+    },
+    {
+      "name": "a body selector with a position that is no number",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.body.items[first].type(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.body.items[first].type(a) -> task://inbox.intake' body key must use the dot-bracket form, such as 'input.body.order.type' or 'input.body[0].type'"
+      }
+    },
+    {
+      "name": "a body selector with text after a position",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.body[0]type(a) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.body[0]type(a) -> task://inbox.intake' body key must use the dot-bracket form, such as 'input.body.order.type' or 'input.body[0].type'"
+      }
+    },
+    {
+      "name": "an empty matcher",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.type( ) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.header.type( ) -> task://inbox.intake' is missing a matcher value"
+      }
+    },
+    {
+      "name": "an empty regex",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.type(regex: ) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') routing rule 'input.header.type(regex: ) -> task://inbox.intake' has an empty regex expression"
+      }
+    },
+    {
+      "name": "a regex that does not compile",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.type(regex: a(b) -> task://inbox.intake'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error_starts": "consumer[0] (topic 't') routing rule 'input.header.type(regex: a(b) -> task://inbox.intake' regex is invalid: "
+      }
+    },
+    {
+      "name": "the Schema Registry is refused by name, nested",
+      "yaml": "consumer:\n  - topic: 't'\n    schema:\n      enabled: true\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'schema.enabled' is not served by version 1 of this extension - a value is bytes, or JSON by serializer 'json'"
+      }
+    },
+    {
+      "name": "the Schema Registry is refused by name, as one key",
+      "yaml": "consumer:\n  - topic: 't'\n    schema.enabled: 'TRUE'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'schema.enabled' is not served by version 1 of this extension - a value is bytes, or JSON by serializer 'json'"
+      }
+    },
+    {
+      "name": "a switch that is neither true nor false",
+      "yaml": "consumer:\n  - topic: 't'\n    schema.enabled: 'yes'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'schema.enabled' must be true or false"
+      }
+    },
+    {
+      "name": "a serializer other than json",
+      "yaml": "consumer:\n  - topic: 't'\n    serializer: 'avro'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') unsupported 'serializer' 'avro' - only 'json' is supported"
+      }
+    },
+    {
+      "name": "a ttl of zero",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '0s'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be a positive duration (e.g. '30s'), got '0s'"
+      }
+    },
+    {
+      "name": "a ttl that is no duration",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: 'soon'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be a positive duration (e.g. '30s'), got 'soon'"
+      }
+    },
+    {
+      "name": "a ttl with a sign",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '-5s'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be a positive duration (e.g. '30s'), got '-5s'"
+      }
+    },
+    {
+      "name": "a ttl with its unit in upper case",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '30S'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be a positive duration (e.g. '30s'), got '30S'"
+      }
+    },
+    {
+      "name": "a ttl that is a switch",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: true\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be a positive duration (e.g. '30s'), got 'true'"
+      }
+    },
+    {
+      "name": "a ttl longer than a timer holds",
+      "yaml": "consumer:\n  - topic: 't'\n    ttl: '25d'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer 'ttl' must be 24 days at most, got '25d'"
+      }
+    },
+    {
+      "name": "partition pinning is refused by name, also for partition 0",
+      "yaml": "consumer:\n  - topic: 't'\n    partition: 0\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'partition' is not served by version 1 of this extension - a binding reads the partitions its group assigns"
+      }
+    },
+    {
+      "name": "a dead-letter topic that is the source topic",
+      "yaml": "consumer:\n  - topic: 't'\n    dlq-topic: 't'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'dlq-topic' must not equal the source 'topic'"
+      }
+    },
+    {
+      "name": "auto-commit is refused by name",
+      "yaml": "consumer:\n  - topic: 't'\n    auto-commit: true\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'auto-commit' is not served by version 1 of this extension - an offset is committed after the function returns"
+      }
+    },
+    {
+      "name": "a poll batch size is refused by name",
+      "yaml": "consumer:\n  - topic: 't'\n    max-poll-records: 500\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'max-poll-records' is not served by version 1 of this extension - a binding takes one record at a time"
+      }
+    },
+    {
+      "name": "a header name of the binding's own is refused by name, nested",
+      "yaml": "consumer:\n  - topic: 't'\n    trace:\n      id:\n        header: 'x-trace-id'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'trace.id.header' is not served by version 1 of this extension - the headers are 'cid' and 'traceparent'"
+      }
+    },
+    {
+      "name": "a header name of the binding's own is refused by name, as one key",
+      "yaml": "consumer:\n  - topic: 't'\n    correlation.id.header: 'x-cid'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') 'correlation.id.header' is not served by version 1 of this extension - the headers are 'cid' and 'traceparent'"
+      }
+    },
+    {
+      "name": "a route that is not registered",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> task://no.such.route']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') references unknown task route 'no.such.route'"
+      }
+    },
+    {
+      "name": "a rule's route that is not registered",
+      "yaml": "consumer:\n  - topic: 't'\n    flows:\n      - 'input.header.type(a) -> task://no.such.route'\n      - 'default -> task://inbox.other'\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') references unknown task route 'no.such.route'"
+      }
+    },
+    {
+      "name": "an entry with two faults is refused for the one read first",
+      "yaml": "consumer:\n  - topic: 't'\n    serializer: 'avro'\n    flows: ['default -> task://no.such.route']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[0] (topic 't') unsupported 'serializer' 'avro' - only 'json' is supported"
+      }
+    },
+    {
+      "name": "the first entry that cannot be used stops the start",
+      "yaml": "consumer:\n  - topic: 'a'\n    flows: ['default -> task://inbox.intake']\n  - topic: 'b'\n    partition: 1\n    flows: ['default -> task://inbox.intake']\n  - topic: 'c'\n    flows: ['default -> task://no.such.route']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": true,
+      "expect": {
+        "error": "consumer[1] (topic 'b') 'partition' is not served by version 1 of this extension - a binding reads the partitions its group assigns"
+      }
+    },
+    {
+      "name": "a dead-letter topic with the producer disabled",
+      "yaml": "consumer:\n  - topic: 't'\n    dlq-topic: 't-dlq'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": false,
+      "expect": {
+        "error": "consumer[0] declares 'dlq-topic' but the Kafka producer is disabled (kafka.producer.enabled=false) - dead letters are published through that producer; enable it or remove 'dlq-topic'"
+      }
+    },
+    {
+      "name": "the producer disabled is asked before any entry is read",
+      "yaml": "consumer:\n  - topic: 'a'\n    flows: ['default -> task://no.such.route']\n  - topic: 'b'\n    dlq-topic: 'b-dlq'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": false,
+      "expect": {
+        "error": "consumer[1] declares 'dlq-topic' but the Kafka producer is disabled (kafka.producer.enabled=false) - dead letters are published through that producer; enable it or remove 'dlq-topic'"
+      }
+    },
+    {
+      "name": "no dead-letter topic with the producer disabled",
+      "yaml": "consumer:\n  - topic: 't'\n    flows: ['default -> task://inbox.intake']\n",
+      "routes": [
+        "inbox.intake",
+        "inbox.other",
+        "orders.eu",
+        "orders.us",
+        "refund.processor"
+      ],
+      "producer_enabled": false,
+      "expect": {
+        "bindings": [
+          {
+            "topic": "t",
+            "group": "kafka-flow-adapter.t",
+            "json": false,
+            "ttl_ms": 30000,
+            "dlq_topic": null,
+            "rules": 0,
+            "targets": [
+              "inbox.intake"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "rule_cases": [
+    {
+      "name": "an exact header value, the first rule that matches, and the default",
+      "flows": [
+        "input.header.type(question) -> task://inbox.intake",
+        "input.header.type(question) -> task://inbox.other",
+        "input.header.type(order) -> task://orders.eu",
+        "default -> task://refund.processor"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "question"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "order"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "Question"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "type": " question"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "kind": "question"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {},
+          "body": null,
+          "route": "refund.processor"
+        }
+      ]
+    },
+    {
+      "name": "a header's name in any letter case, its value in the case that was written",
+      "flows": [
+        "input.header.Event-Type(Order) -> task://orders.eu",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "event-type": "Order"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "EVENT-TYPE": "Order"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "Event-Type": "order"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a header's name with periods",
+      "flows": [
+        "input.header.x.event.kind(refund) -> task://refund.processor",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "x.event.kind": "refund"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "x": "refund"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a wildcard matches the whole value",
+      "flows": [
+        "input.header.type(order-*) -> task://orders.eu",
+        "input.header.type(*-refund) -> task://refund.processor",
+        "input.header.type(a*b*c) -> task://orders.us",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "order-"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "order-created"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "my-order-created"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "late-refund"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "type": "late-refund-2"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "abc"
+          },
+          "body": null,
+          "route": "orders.us"
+        },
+        {
+          "headers": {
+            "type": "a-b-b-c"
+          },
+          "body": null,
+          "route": "orders.us"
+        },
+        {
+          "headers": {
+            "type": "ac"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "abcd"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a wildcard's other characters are themselves",
+      "flows": [
+        "input.header.type(a.b*) -> task://orders.eu",
+        "input.header.type(v[1]+*) -> task://orders.us",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "a.b1"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "aXb1"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "v[1]+x"
+          },
+          "body": null,
+          "route": "orders.us"
+        },
+        {
+          "headers": {
+            "type": "v1x"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a star alone matches every value, the empty one too, and no missing header",
+      "flows": [
+        "input.header.type(*) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": ""
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "anything"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {},
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "two stars in a row are one",
+      "flows": [
+        "input.header.type(a**b) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "ab"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "a--b"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "ba"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a wildcard's star crosses a line break",
+      "flows": [
+        "input.body.note(urgent*) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "note": "urgent\nsecond line"
+            }
+          },
+          "route": "inbox.intake"
+        }
+      ]
+    },
+    {
+      "name": "a wildcard's prefix and suffix do not share characters",
+      "flows": [
+        "input.header.type(ab*ba) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "aba"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "abba"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "ab-ba"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        }
+      ]
+    },
+    {
+      "name": "a regex matches the whole value",
+      "flows": [
+        "input.header.type(regex: ^shipment-(eu|us)$) -> task://orders.eu",
+        "input.header.type(regex:a|b) -> task://orders.us",
+        "input.header.type(regex: [a-z]+-[0-9]{3}) -> task://refund.processor",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "shipment-eu"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "shipment-us"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "shipment-asia"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "a"
+          },
+          "body": null,
+          "route": "orders.us"
+        },
+        {
+          "headers": {
+            "type": "ab"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "item-123"
+          },
+          "body": null,
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "type": "item-1234"
+          },
+          "body": null,
+          "route": "inbox.other"
+        },
+        {
+          "headers": {
+            "type": "an item-123"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a matcher may hold parentheses",
+      "flows": [
+        "input.header.type(a(b)) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "a(b)"
+          },
+          "body": null,
+          "route": "inbox.intake"
+        },
+        {
+          "headers": {
+            "type": "a(b"
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "white space around a rule's parts is not part of them",
+      "flows": [
+        "  input.header.type ( order )   ->   task://orders.eu  ",
+        "default->task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "order"
+          },
+          "body": null,
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": " order "
+          },
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a key of a decoded map body",
+      "flows": [
+        "input.body.type(refund) -> task://refund.processor",
+        "input.body.event.kind(refund) -> task://refund.processor",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "type": "refund"
+            }
+          },
+          "route": "refund.processor"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "event": {
+                "kind": "refund"
+              }
+            }
+          },
+          "route": "refund.processor"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "event": {
+                "kind": "order"
+              }
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "event": "refund"
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {}
+          },
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a position of a list, in a map and at the top",
+      "flows": [
+        "input.body.items[1].type(refund) -> task://refund.processor",
+        "input.body[0].type(order) -> task://orders.eu",
+        "input.body.grid[1][0](x) -> task://orders.us",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "items": [
+                {
+                  "type": "order"
+                },
+                {
+                  "type": "refund"
+                }
+              ]
+            }
+          },
+          "route": "refund.processor"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "items": [
+                {
+                  "type": "refund"
+                }
+              ]
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": [
+              {
+                "type": "order"
+              }
+            ]
+          },
+          "route": "orders.eu"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": []
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "grid": [
+                [
+                  "a"
+                ],
+                [
+                  "x",
+                  "y"
+                ]
+              ]
+            }
+          },
+          "route": "orders.us"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "items": {
+                "1": {
+                  "type": "refund"
+                }
+              }
+            }
+          },
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a value that is no text, and a body that was not decoded, match nothing",
+      "flows": [
+        "input.body.count(5) -> task://orders.eu",
+        "input.body.ok(true) -> task://orders.us",
+        "input.body.type(*) -> task://refund.processor",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "count": 5
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "count": "5"
+            }
+          },
+          "route": "orders.eu"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "ok": true
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "type": null
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "type": {
+                "name": "x"
+              }
+            }
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": {
+            "text": "{\"type\":\"refund\"}"
+          },
+          "route": "inbox.other"
+        },
+        {
+          "headers": {},
+          "body": null,
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a header rule reads the header, whatever the body holds",
+      "flows": [
+        "input.header.type(refund) -> task://refund.processor",
+        "input.body.type(refund) -> task://orders.eu",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {
+            "type": "refund"
+          },
+          "body": {
+            "json": {
+              "type": "order"
+            }
+          },
+          "route": "refund.processor"
+        },
+        {
+          "headers": {
+            "type": "order"
+          },
+          "body": {
+            "json": {
+              "type": "refund"
+            }
+          },
+          "route": "orders.eu"
+        },
+        {
+          "headers": {
+            "type": "order"
+          },
+          "body": {
+            "text": "refund"
+          },
+          "route": "inbox.other"
+        }
+      ]
+    },
+    {
+      "name": "a key may hold a space and a closing bracket",
+      "flows": [
+        "input.body.order type(a) -> task://orders.eu",
+        "input.body.x](b) -> task://orders.us",
+        "default -> task://inbox.other"
+      ],
+      "records": [
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "order type": "a"
+            }
+          },
+          "route": "orders.eu"
+        },
+        {
+          "headers": {},
+          "body": {
+            "json": {
+              "x]": "b"
+            }
+          },
+          "route": "orders.us"
+        }
+      ]
+    }
+  ],
+  "dataset_cases": [
+    {
+      "name": "a JSON object under serializer json is a map",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "spec",
+            {
+              "text": "ask-person/1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7,\"tags\":[\"a\",\"b\"],\"none\":null}"
+        }
+      },
+      "expect": {
+        "header": {
+          "type": "question",
+          "spec": "ask-person/1"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000,
+          "key": "k-1"
+        },
+        "body": {
+          "json": {
+            "type": "question",
+            "id": 7,
+            "tags": [
+              "a",
+              "b"
+            ],
+            "none": null
+          }
+        }
+      }
+    },
+    {
+      "name": "the same record without the serializer is bytes",
+      "json": false,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "expect": {
+        "header": {
+          "type": "question"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      }
+    },
+    {
+      "name": "a JSON array is a list",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "[{\"a\":1},{\"a\":2}]"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "json": [
+            {
+              "a": 1
+            },
+            {
+              "a": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "white space around the JSON text is not part of it",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": " \n\t{\"a\": \"b\"}\r\n "
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "json": {
+            "a": "b"
+          }
+        }
+      }
+    },
+    {
+      "name": "a JSON number stays bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "42"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "42"
+        }
+      }
+    },
+    {
+      "name": "a JSON text stays bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "\"hello\""
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "\"hello\""
+        }
+      }
+    },
+    {
+      "name": "text that is no JSON stays bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "{not json}"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "{not json}"
+        }
+      }
+    },
+    {
+      "name": "a JSON text cut short stays bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "{\"a\":1"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "{\"a\":1"
+        }
+      }
+    },
+    {
+      "name": "NaN is no JSON",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "{\"a\":NaN}"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "{\"a\":NaN}"
+        }
+      }
+    },
+    {
+      "name": "an object with text after it stays bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "{\"a\":1} {\"b\":2}"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "{\"a\":1} {\"b\":2}"
+        }
+      }
+    },
+    {
+      "name": "an empty value is empty bytes",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": ""
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": ""
+        }
+      }
+    },
+    {
+      "name": "no value is no body",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-2"
+        },
+        "headers": [],
+        "value": null
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000,
+          "key": "k-2"
+        },
+        "body": null
+      }
+    },
+    {
+      "name": "a value that is no UTF-8 stays as it came",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "base64": "//57fQ=="
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "base64": "//57fQ=="
+        }
+      }
+    },
+    {
+      "name": "text beyond ASCII",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "who",
+            {
+              "text": "Zoë"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"name\":\"Zoë 日本 😀\"}"
+        }
+      },
+      "expect": {
+        "header": {
+          "who": "Zoë"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "json": {
+            "name": "Zoë 日本 😀"
+          }
+        }
+      }
+    },
+    {
+      "name": "a key of a JSON object written twice holds its last value",
+      "json": true,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [],
+        "value": {
+          "text": "{\"a\":1,\"a\":2}"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "json": {
+            "a": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "a header written twice holds its last value",
+      "json": false,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "type",
+            {
+              "text": "first"
+            }
+          ],
+          [
+            "type",
+            {
+              "text": "second"
+            }
+          ]
+        ],
+        "value": {
+          "text": "x"
+        }
+      },
+      "expect": {
+        "header": {
+          "type": "second"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "x"
+        }
+      }
+    },
+    {
+      "name": "a header without a value is empty text",
+      "json": false,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "flag",
+            null
+          ],
+          [
+            "empty",
+            {
+              "text": ""
+            }
+          ]
+        ],
+        "value": {
+          "text": "x"
+        }
+      },
+      "expect": {
+        "header": {
+          "flag": "",
+          "empty": ""
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "x"
+        }
+      }
+    },
+    {
+      "name": "a header that is no UTF-8 is read with the replacement character",
+      "json": false,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "raw",
+            {
+              "base64": "Yf9i"
+            }
+          ]
+        ],
+        "value": {
+          "text": "x"
+        }
+      },
+      "expect": {
+        "header": {
+          "raw": "a�b"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "x"
+        }
+      }
+    },
+    {
+      "name": "an observer's tag for an engine is left out",
+      "json": false,
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "x-mercury-tag-dt",
+            {
+              "text": "tag"
+            }
+          ],
+          [
+            "X-Mercury-Tag-dt",
+            {
+              "text": "kept"
+            }
+          ],
+          [
+            "type",
+            {
+              "text": "t"
+            }
+          ]
+        ],
+        "value": {
+          "text": "x"
+        }
+      },
+      "expect": {
+        "header": {
+          "X-Mercury-Tag-dt": "kept",
+          "type": "t"
+        },
+        "metadata": {
+          "topic": "ask-person",
+          "partition": 0,
+          "offset": 42,
+          "timestamp": 1766534400000
+        },
+        "body": {
+          "text": "x"
+        }
+      }
+    },
+    {
+      "name": "the record's own facts are the metadata",
+      "json": false,
+      "record": {
+        "topic": "notify-person",
+        "partition": 3,
+        "offset": 9007199254740991,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "clé"
+        },
+        "headers": [],
+        "value": {
+          "text": "x"
+        }
+      },
+      "expect": {
+        "header": {},
+        "metadata": {
+          "topic": "notify-person",
+          "partition": 3,
+          "offset": 9007199254740991,
+          "timestamp": 1766534400000,
+          "key": "clé"
+        },
+        "body": {
+          "text": "x"
+        }
+      }
+    }
+  ],
+  "trace_cases": [
+    {
+      "name": "a traceparent",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+      "expect": {
+        "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "span_id": "b7ad6b7169203331"
+      }
+    },
+    {
+      "name": "white space around it",
+      "traceparent": "  00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01 ",
+      "expect": {
+        "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "span_id": "b7ad6b7169203331"
+      }
+    },
+    {
+      "name": "a flag that is not sampled",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-00",
+      "expect": {
+        "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "span_id": "b7ad6b7169203331"
+      }
+    },
+    {
+      "name": "a field after the flags",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01-extra",
+      "expect": null
+    },
+    {
+      "name": "no header",
+      "traceparent": null,
+      "expect": null
+    },
+    {
+      "name": "an empty header",
+      "traceparent": "",
+      "expect": null
+    },
+    {
+      "name": "three fields",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331",
+      "expect": null
+    },
+    {
+      "name": "a trace id in upper case",
+      "traceparent": "00-0AF7651916CD43DD8448EB211C80319C-b7ad6b7169203331-01",
+      "expect": {
+        "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "span_id": "b7ad6b7169203331"
+      }
+    },
+    {
+      "name": "a trace id that is too short",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319-b7ad6b7169203331-01",
+      "expect": null
+    },
+    {
+      "name": "a span that is too long",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b71692033310-01",
+      "expect": null
+    },
+    {
+      "name": "a span that is no hexadecimal",
+      "traceparent": "00-0af7651916cd43dd8448eb211c80319c-gggggggggggggggg-01",
+      "expect": null
+    }
+  ],
+  "format_cases": [
+    {
+      "name": "a trace id and a span in W3C form",
+      "trace_id": "0af7651916cd43dd8448eb211c80319c",
+      "span_id": "b7ad6b7169203331",
+      "expect": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+    },
+    {
+      "name": "a trace id with hyphens",
+      "trace_id": "0af76519-16cd-43dd-8448-eb211c80319c",
+      "span_id": "b7ad6b7169203331",
+      "expect": null
+    },
+    {
+      "name": "a span of another length",
+      "trace_id": "0af7651916cd43dd8448eb211c80319c",
+      "span_id": "b7ad6b71",
+      "expect": null
+    },
+    {
+      "name": "no span",
+      "trace_id": "0af7651916cd43dd8448eb211c80319c",
+      "span_id": null,
+      "expect": null
+    },
+    {
+      "name": "no trace id",
+      "trace_id": null,
+      "span_id": "b7ad6b7169203331",
+      "expect": null
+    }
+  ],
+  "publish_cases": [
+    {
+      "name": "a map body is JSON, and the other headers travel",
+      "headers": {
+        "topic": "ask-person",
+        "type": "question",
+        "spec": "ask-person/1",
+        "graph_id": "contract-review"
+      },
+      "body": {
+        "json": {
+          "type": "question",
+          "question": "Approve?",
+          "choices": [
+            "yes",
+            "no"
+          ],
+          "seq": 3,
+          "ok": true,
+          "none": null
+        }
+      },
+      "trace": null,
+      "expect": {
+        "topic": "ask-person",
+        "partition": null,
+        "value": {
+          "text": "{\"type\":\"question\",\"question\":\"Approve?\",\"choices\":[\"yes\",\"no\"],\"seq\":3,\"ok\":true,\"none\":null}"
+        },
+        "headers": {
+          "type": {
+            "text": "question"
+          },
+          "spec": {
+            "text": "ask-person/1"
+          },
+          "graph_id": {
+            "text": "contract-review"
+          }
+        }
+      }
+    },
+    {
+      "name": "a list body is JSON",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "json": [
+          {
+            "a": 1
+          },
+          "b",
+          2
+        ]
+      },
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": {
+          "text": "[{\"a\":1},\"b\",2]"
+        },
+        "headers": {}
+      }
+    },
+    {
+      "name": "bytes are the value as they are",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "text": "plain text"
+      },
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": {
+          "text": "plain text"
+        },
+        "headers": {}
+      }
+    },
+    {
+      "name": "bytes that are no UTF-8",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "base64": "//4AAQ=="
+      },
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": {
+          "base64": "//4AAQ=="
+        },
+        "headers": {}
+      }
+    },
+    {
+      "name": "no body is a record without a value",
+      "headers": {
+        "topic": "t"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "JSON keeps the characters beyond ASCII and writes no space",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "json": {
+          "name": "Zoë 日本 😀",
+          "quote": "a \"b\" \\ c",
+          "line": "1\n2\t3"
+        }
+      },
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": {
+          "text": "{\"name\":\"Zoë 日本 😀\",\"quote\":\"a \\\"b\\\" \\\\ c\",\"line\":\"1\\n2\\t3\"}"
+        },
+        "headers": {}
+      }
+    },
+    {
+      "name": "white space around the topic is not part of it",
+      "headers": {
+        "topic": "  ask-person "
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "ask-person",
+        "partition": null,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "a partition",
+      "headers": {
+        "topic": "t",
+        "partition": "3"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": 3,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "partition 0",
+      "headers": {
+        "topic": "t",
+        "partition": "0"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": 0,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "the correlation id of the caller's own header",
+      "headers": {
+        "topic": "t",
+        "cid": "order-1",
+        "my_correlation_id": "txn-9"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {
+          "cid": {
+            "text": "order-1"
+          }
+        }
+      }
+    },
+    {
+      "name": "the correlation id of the caller's transaction",
+      "headers": {
+        "topic": "t",
+        "my_correlation_id": "txn-9"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {
+          "cid": {
+            "text": "txn-9"
+          }
+        }
+      }
+    },
+    {
+      "name": "no correlation id",
+      "headers": {
+        "topic": "t"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "a traceparent of this function's own span, never the caller's",
+      "headers": {
+        "topic": "t",
+        "traceparent": "00-11111111111111111111111111111111-2222222222222222-01"
+      },
+      "body": null,
+      "trace": {
+        "trace_id": "0af7651916cd43dd8448eb211c80319c",
+        "span_id": "b7ad6b7169203331"
+      },
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {
+          "traceparent": {
+            "text": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
+          }
+        }
+      }
+    },
+    {
+      "name": "no traceparent without a trace",
+      "headers": {
+        "topic": "t",
+        "traceparent": "stale"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "no traceparent for a trace id that is not in W3C form",
+      "headers": {
+        "topic": "t"
+      },
+      "body": null,
+      "trace": {
+        "trace_id": "not-a-w3c-id",
+        "span_id": "b7ad6b7169203331"
+      },
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {}
+      }
+    },
+    {
+      "name": "the framework's own headers and an observer's tag stay behind",
+      "headers": {
+        "topic": "t",
+        "version": "2",
+        "my_route": "caller",
+        "my_trace_id": "x",
+        "my_trace_path": "GET /a",
+        "x-mercury-tag-dt": "tag",
+        "X-Custom": "kept",
+        "empty": ""
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "topic": "t",
+        "partition": null,
+        "value": null,
+        "headers": {
+          "X-Custom": {
+            "text": "kept"
+          },
+          "empty": {
+            "text": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "no topic",
+      "headers": {
+        "type": "question"
+      },
+      "body": {
+        "json": {}
+      },
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "Missing 'topic' header"
+      }
+    },
+    {
+      "name": "a blank topic",
+      "headers": {
+        "topic": "  "
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "Missing 'topic' header"
+      }
+    },
+    {
+      "name": "a partition that is no whole number",
+      "headers": {
+        "topic": "t",
+        "partition": "one"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "'partition' header must be a whole number"
+      }
+    },
+    {
+      "name": "a partition with a sign",
+      "headers": {
+        "topic": "t",
+        "partition": "-1"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "'partition' header must be a whole number"
+      }
+    },
+    {
+      "name": "a partition beyond a client's range",
+      "headers": {
+        "topic": "t",
+        "partition": "2147483648"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "'partition' header must be a whole number"
+      }
+    },
+    {
+      "name": "a subject asks for the Schema Registry",
+      "headers": {
+        "topic": "t",
+        "subject": "orders-value"
+      },
+      "body": null,
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "'subject' header set but the Schema Registry is not served by version 1 of this extension"
+      }
+    },
+    {
+      "name": "a body that is text",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "json": "text"
+      },
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "body must be bytes, a map or a list"
+      }
+    },
+    {
+      "name": "a body that is a number",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "json": 5
+      },
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "body must be bytes, a map or a list"
+      }
+    },
+    {
+      "name": "a body that is a switch",
+      "headers": {
+        "topic": "t"
+      },
+      "body": {
+        "json": false
+      },
+      "trace": null,
+      "expect": {
+        "status": 400,
+        "error": "body must be bytes, a map or a list"
+      }
+    }
+  ],
+  "template_cases": [
+    {
+      "name": "key=value lines, comments and blank lines",
+      "yaml": false,
+      "settings": {},
+      "text": "# the consumer\n! another comment\n\nbootstrap.servers = 127.0.0.1:9092\n  auto.offset.reset=earliest  \nno separator here\nclient.id=a=b\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "127.0.0.1:9092",
+          "auto.offset.reset": "earliest",
+          "client.id": "a=b"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "lines that end as Windows writes them",
+      "yaml": false,
+      "settings": {},
+      "text": "bootstrap.servers=broker:9092\r\nacks=all\r\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "broker:9092",
+          "acks": "all"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a reference to a setting, with and without a default",
+      "yaml": false,
+      "settings": {
+        "kafka.test.servers": "broker-1:9092,broker-2:9092"
+      },
+      "text": "bootstrap.servers=${kafka.test.servers:127.0.0.1:9092}\nauto.offset.reset=${kafka.test.reset:earliest}\ngroup.protocol=${kafka.test.protocol:auto}\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "broker-1:9092,broker-2:9092",
+          "auto.offset.reset": "earliest",
+          "group.protocol": "auto"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a value that resolves to nothing leaves its key out",
+      "yaml": false,
+      "settings": {},
+      "text": "bootstrap.servers=127.0.0.1:9092\nsecurity.protocol=${kafka.test.security}\nsasl.mechanism=${kafka.test.mechanism:}\nclient.id=\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "127.0.0.1:9092"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a reference inside a longer value",
+      "yaml": false,
+      "settings": {
+        "kafka.test.host": "broker"
+      },
+      "text": "bootstrap.servers=${kafka.test.host:localhost}:${kafka.test.port:9092}\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "broker:9092"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a Java client's own keys are left out, by name",
+      "yaml": false,
+      "settings": {},
+      "text": "bootstrap.servers=127.0.0.1:9092\nkey.deserializer=org.apache.kafka.common.serialization.StringDeserializer\nvalue.deserializer=org.apache.kafka.common.serialization.ByteArrayDeserializer\npartitioner.class=org.example.Partitioner\nsasl.login.callback.handler.class=org.example.LoginHandler\nacks=all\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "127.0.0.1:9092",
+          "acks": "all"
+        },
+        "ignored": [
+          "key.deserializer",
+          "value.deserializer",
+          "partitioner.class",
+          "sasl.login.callback.handler.class"
+        ]
+      }
+    },
+    {
+      "name": "a yaml template, nested and as one key",
+      "yaml": true,
+      "settings": {
+        "kafka.test.servers": "broker:9092"
+      },
+      "text": "bootstrap:\n  servers: '${kafka.test.servers:127.0.0.1:9092}'\nauto.offset.reset: 'earliest'\ngroup:\n  protocol: 'classic'\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "broker:9092",
+          "auto.offset.reset": "earliest",
+          "group.protocol": "classic"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a yaml template's numbers and switches are their text",
+      "yaml": true,
+      "settings": {},
+      "text": "bootstrap.servers: 'b:9092'\nlinger.ms: 5\nenable.idempotence: true\nfetch.min.bytes: ~\n",
+      "expect": {
+        "config": {
+          "bootstrap.servers": "b:9092",
+          "linger.ms": "5",
+          "enable.idempotence": "true"
+        },
+        "ignored": []
+      }
+    },
+    {
+      "name": "a yaml template's list is refused",
+      "yaml": true,
+      "settings": {},
+      "text": "bootstrap.servers:\n  - 'a:9092'\n  - 'b:9092'\n",
+      "expect": {
+        "error": "Kafka client template key 'bootstrap.servers' must be a text value"
+      }
+    },
+    {
+      "name": "an empty properties template",
+      "yaml": false,
+      "settings": {},
+      "text": "",
+      "expect": {
+        "config": {},
+        "ignored": []
+      }
+    },
+    {
+      "name": "an empty yaml template",
+      "yaml": true,
+      "settings": {},
+      "text": "",
+      "expect": {
+        "config": {},
+        "ignored": []
+      }
+    }
+  ],
+  "plan_cases": [
+    {
+      "name": "the group, a manual commit and the client's five minutes",
+      "template": {
+        "bootstrap.servers": "b:9092",
+        "auto.offset.reset": "earliest"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "bootstrap.servers": "b:9092",
+          "auto.offset.reset": "earliest",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "auto starts with the consumer protocol",
+      "template": {
+        "bootstrap.servers": "b:9092",
+        "group.protocol": "auto"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "bootstrap.servers": "b:9092",
+          "group.protocol": "consumer",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": true,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "auto in any letter case",
+      "template": {
+        "group.protocol": " AUTO "
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.protocol": "consumer",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": true,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "classic stays",
+      "template": {
+        "group.protocol": "classic"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.protocol": "classic",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "consumer stays, and is no first try",
+      "template": {
+        "group.protocol": "consumer"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.protocol": "consumer",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "auto beside client-side tuning is classic",
+      "template": {
+        "group.protocol": "auto",
+        "session.timeout.ms": "45000",
+        "partition.assignment.strategy": "cooperative-sticky"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.protocol": "classic",
+          "session.timeout.ms": "45000",
+          "partition.assignment.strategy": "cooperative-sticky",
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": false,
+        "conflicts": [
+          "session.timeout.ms",
+          "partition.assignment.strategy"
+        ],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "a template's auto-commit and group do not stand",
+      "template": {
+        "enable.auto.commit": "true",
+        "group.id": "from-template"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "enable.auto.commit": "false",
+          "group.id": "inbox",
+          "max.poll.interval.ms": "300000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "a long deadline raises the poll interval",
+      "template": {},
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 300000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "1211500"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "more retries raise the poll interval",
+      "template": {},
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 60000
+      },
+      "policy": {
+        "max_retries": 9,
+        "backoff_ms": 2000,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "628000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "no retries",
+      "template": {},
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 400000
+      },
+      "policy": {
+        "max_retries": 0,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "410000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "the poll interval stops at the client's 24 hours",
+      "template": {},
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 2147483647
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "group.id": "inbox",
+          "enable.auto.commit": "false",
+          "max.poll.interval.ms": "86400000"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "a poll interval the template sets stays",
+      "template": {
+        "max.poll.interval.ms": "600000"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "max.poll.interval.ms": "600000",
+          "group.id": "inbox",
+          "enable.auto.commit": "false"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    },
+    {
+      "name": "a poll interval the template sets below the binding's retries stays, with a warning",
+      "template": {
+        "max.poll.interval.ms": "60000"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "max.poll.interval.ms": "60000",
+          "group.id": "inbox",
+          "enable.auto.commit": "false"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": 131500
+      }
+    },
+    {
+      "name": "a poll interval that is no number is left to the client",
+      "template": {
+        "max.poll.interval.ms": "five minutes"
+      },
+      "binding": {
+        "topic": "ask-person",
+        "group": "inbox",
+        "ttl_ms": 30000
+      },
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "expect": {
+        "config": {
+          "max.poll.interval.ms": "five minutes",
+          "group.id": "inbox",
+          "enable.auto.commit": "false"
+        },
+        "optimistic": false,
+        "conflicts": [],
+        "short_interval_ms": null
+      }
+    }
+  ],
+  "producer_cases": [
+    {
+      "name": "the partitioner that hashes a key as a Java client does",
+      "template": {
+        "bootstrap.servers": "b:9092",
+        "acks": "all"
+      },
+      "expect": {
+        "bootstrap.servers": "b:9092",
+        "acks": "all",
+        "partitioner": "murmur2_random"
+      }
+    },
+    {
+      "name": "a partitioner the template sets stays",
+      "template": {
+        "bootstrap.servers": "b:9092",
+        "partitioner": "consistent_random"
+      },
+      "expect": {
+        "bootstrap.servers": "b:9092",
+        "partitioner": "consistent_random"
+      }
+    }
+  ],
+  "probe_cases": [
+    {
+      "name": "how the cluster is reached, and nothing else",
+      "template": {
+        "bootstrap.servers": "b:9093",
+        "client.id": "inbox",
+        "security.protocol": "SASL_SSL",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.username": "inbox",
+        "ssl.ca.location": "/etc/ca.pem",
+        "group.protocol": "consumer",
+        "auto.offset.reset": "earliest",
+        "acks": "all",
+        "enable.idempotence": "true",
+        "linger.ms": "0",
+        "max.poll.interval.ms": "300000"
+      },
+      "expect": {
+        "bootstrap.servers": "b:9093",
+        "client.id": "inbox",
+        "security.protocol": "SASL_SSL",
+        "sasl.mechanism": "SCRAM-SHA-512",
+        "sasl.username": "inbox",
+        "ssl.ca.location": "/etc/ca.pem"
+      }
+    },
+    {
+      "name": "an empty template",
+      "template": {},
+      "expect": {}
+    }
+  ],
+  "protocol_cases": [
+    {
+      "name": "what the librdkafka client reports for a broker without the consumer protocol",
+      "code": -150,
+      "reason": "Fatal error: Broker: API version not supported: ConsumerGroupHeartbeat fatal error: Broker: API version not supported",
+      "expect": true
+    },
+    {
+      "name": "a fatal error of the heartbeat for another reason",
+      "code": -150,
+      "reason": "Fatal error: Broker: Static consumer fenced by other consumer with same group.instance.id: ConsumerGroupHeartbeat fatal error",
+      "expect": false
+    },
+    {
+      "name": "a fatal error of another request",
+      "code": -150,
+      "reason": "Fatal error: Broker: API version not supported: InitProducerId fatal error",
+      "expect": false
+    },
+    {
+      "name": "the heartbeat refused as a feature",
+      "code": -165,
+      "reason": "Unsupported feature: ConsumerGroupHeartbeat not supported by the broker",
+      "expect": true
+    },
+    {
+      "name": "the heartbeat refused as a version",
+      "code": 35,
+      "reason": "ConsumerGroupHeartbeat failed: Broker: Unsupported version",
+      "expect": true
+    },
+    {
+      "name": "another request refused as a version",
+      "code": 35,
+      "reason": "ApiVersion failed: Unsupported version",
+      "expect": false
+    },
+    {
+      "name": "the heartbeat refused for another reason",
+      "code": 30,
+      "reason": "ConsumerGroupHeartbeat failed: Broker: Group authorization failed",
+      "expect": false
+    },
+    {
+      "name": "an error without a code",
+      "code": null,
+      "reason": "ConsumerGroupHeartbeat",
+      "expect": false
+    }
+  ],
+  "pause_cases": [
+    {
+      "failures": 1,
+      "expect": 1000
+    },
+    {
+      "failures": 2,
+      "expect": 2000
+    },
+    {
+      "failures": 3,
+      "expect": 4000
+    },
+    {
+      "failures": 4,
+      "expect": 8000
+    },
+    {
+      "failures": 5,
+      "expect": 16000
+    },
+    {
+      "failures": 6,
+      "expect": 30000
+    },
+    {
+      "failures": 7,
+      "expect": 30000
+    },
+    {
+      "failures": 50,
+      "expect": 30000
+    }
+  ],
+  "delivery_cases": [
+    {
+      "name": "the function answers: committed",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a status below 400 is success",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        399
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a failure, then success: one retry after its pause",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500,
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a time-out is a failure like any other",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        408,
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a call that fails outside the function is retried too",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        "error",
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "every attempt fails: the dead letter, then committed",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500
+      ],
+      "dead_letter": "delivered",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500,
+          500
+        ],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 10000,
+          "key": {
+            "text": "k-1"
+          },
+          "value": {
+            "text": "{\"type\":\"question\",\"id\":7}"
+          },
+          "headers": {
+            "type": {
+              "text": "question"
+            },
+            "cid": {
+              "text": "c-1"
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' returned status 500"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the dead letter names the last failure",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500,
+        400,
+        "error",
+        503
+      ],
+      "dead_letter": "delivered",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500,
+          500
+        ],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 10000,
+          "key": {
+            "text": "k-1"
+          },
+          "value": {
+            "text": "{\"type\":\"question\",\"id\":7}"
+          },
+          "headers": {
+            "type": {
+              "text": "question"
+            },
+            "cid": {
+              "text": "c-1"
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' returned status 503"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the last failure was a call that failed outside the function",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500,
+        500,
+        500,
+        "error"
+      ],
+      "dead_letter": "delivered",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500,
+          500
+        ],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 10000,
+          "key": {
+            "text": "k-1"
+          },
+          "value": {
+            "text": "{\"type\":\"question\",\"id\":7}"
+          },
+          "headers": {
+            "type": {
+              "text": "question"
+            },
+            "cid": {
+              "text": "c-1"
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' failed before it answered"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "no dead-letter topic: dropped and committed",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500,
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "the dead-letter write fails: dropped and committed",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500
+      ],
+      "dead_letter": "failed",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500,
+          500
+        ],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 10000,
+          "key": {
+            "text": "k-1"
+          },
+          "value": {
+            "text": "{\"type\":\"question\",\"id\":7}"
+          },
+          "headers": {
+            "type": {
+              "text": "question"
+            },
+            "cid": {
+              "text": "c-1"
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' returned status 500"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "no retries: the first failure is the last",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 0,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 2000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500
+      ],
+      "dead_letter": "delivered",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 2000,
+          "key": {
+            "text": "k-1"
+          },
+          "value": {
+            "text": "{\"type\":\"question\",\"id\":7}"
+          },
+          "headers": {
+            "type": {
+              "text": "question"
+            },
+            "cid": {
+              "text": "c-1"
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' returned status 500"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "the application stops during a pause: not committed",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": 2,
+      "expect": {
+        "commit": false,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "the rule that matches names the function, on every attempt",
+      "flows": [
+        "input.header.type(question) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        500,
+        500,
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          500,
+          500
+        ],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a rule on the decoded body",
+      "flows": [
+        "input.body.type(question) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "json": true,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "the same rule without the serializer falls to the default",
+      "flows": [
+        "input.body.type(question) -> task://inbox.intake",
+        "default -> task://inbox.other"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": null,
+      "policy": {
+        "max_retries": 3,
+        "backoff_ms": 500,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "key": {
+          "text": "k-1"
+        },
+        "headers": [
+          [
+            "type",
+            {
+              "text": "question"
+            }
+          ],
+          [
+            "cid",
+            {
+              "text": "c-1"
+            }
+          ]
+        ],
+        "value": {
+          "text": "{\"type\":\"question\",\"id\":7}"
+        }
+      },
+      "answers": [
+        200
+      ],
+      "dead_letter": null,
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.other",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [],
+        "dead_letter": null
+      }
+    },
+    {
+      "name": "a record without a key or a value is dead-lettered as it came",
+      "flows": [
+        "default -> task://inbox.intake"
+      ],
+      "json": false,
+      "ttl_ms": 30000,
+      "dlq_topic": "ask-person-dlq",
+      "policy": {
+        "max_retries": 1,
+        "backoff_ms": 50,
+        "dlq_timeout_ms": 10000
+      },
+      "record": {
+        "topic": "ask-person",
+        "partition": 0,
+        "offset": 42,
+        "timestamp": 1766534400000,
+        "headers": [
+          [
+            "type",
+            {
+              "text": "tombstone"
+            }
+          ],
+          [
+            "flag",
+            null
+          ]
+        ],
+        "value": null
+      },
+      "answers": [
+        422
+      ],
+      "dead_letter": "delivered",
+      "stopping_at_pause": null,
+      "expect": {
+        "commit": true,
+        "attempts": [
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          },
+          {
+            "route": "inbox.intake",
+            "ttl_ms": 30000
+          }
+        ],
+        "pauses": [
+          50
+        ],
+        "dead_letter": {
+          "topic": "ask-person-dlq",
+          "timeout_ms": 10000,
+          "key": null,
+          "value": null,
+          "headers": {
+            "type": {
+              "text": "tombstone"
+            },
+            "flag": {
+              "text": ""
+            },
+            "dlq.origin.topic": {
+              "text": "ask-person"
+            },
+            "dlq.error": {
+              "text": "task 'inbox.intake' returned status 422"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
