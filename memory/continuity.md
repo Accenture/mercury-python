@@ -247,9 +247,8 @@
 
 - **Minimalist Kafka: an application on the pack subscribes and publishes as an engine application does, by an
   opt-in extension on the librdkafka client (2026-12-24; RFC-0022 in mercury-composable, section 11 of its design
-  spec; built on the maintainer's word "Start the Python pack"; raised as a pull request, #121, on his word
-  "Open the PR", not merged).** `extensions/minimalist-kafka/minimalist_kafka.py` is a library an application
-  copies and imports.
+  spec; built on the maintainer's word "Start the Python pack"; #121, merge `548d01f`, MERGED 2026-12-24).**
+  `extensions/minimalist-kafka/minimalist_kafka.py` is a library an application copies and imports.
   Inbound: `yaml.kafka.flow.adapter` names a `kafka-flow-adapter.yaml` in the engines' grammar; a pack runs no
   flows, so a binding names its function through a rule's `task://<route>` target; the function's body is the
   engines' dataset `header`, `metadata`, `body`; the offset is committed after the function returns (at least
