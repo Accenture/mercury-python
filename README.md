@@ -353,6 +353,10 @@ The opt-in Kafka extension in `extensions/minimalist-kafka/` lets an application
 publish to them as an engine application does: a `kafka-flow-adapter.yaml` in the engines' grammar hands the
 records of a topic to a function, `simple.kafka.notification` publishes, and `kafka.health` is the health
 check. An application copies it next to its file and imports it; the `kafka` extra brings the client.
+The Inbox dashboard's backend in `extensions/inbox-dashboard/` is a gateway of the ask-a-person protocol: it
+reads the question topic and the notify topic through that extension, keeps every question, answer and
+notification as a record, sends a signed-in person's answer to the question's resume link, and keeps the
+comments people leave - a separate application on the same package, whose page is a later step.
 
 ## Development
 

@@ -1,0 +1,27 @@
+#
+# The Kafka flow adapter of the Inbox dashboard (the pack's minimalist-kafka extension): the
+# question topic and the notify topic of the ask-a-person protocol go to inbox.intake, under this
+# application's consumer group, so the dashboard reads every message whichever other gateway
+# reads it too. Several instances of the dashboard share the group.
+#
+# The topics are the engine's ask.topic.question and ask.topic.notify; an installation with
+# several pairs repeats the two bindings. A message that the intake refuses - another version of
+# the format, a message it cannot keep - and one that the store could not write after the
+# retries go to the dead-letter topic.
+#
+consumer:
+  - topic: 'ask-person'
+    group: 'inbox-dashboard'
+    serializer: 'json'
+    ttl: '30s'
+    dlq-topic: 'inbox-dashboard-dlq'
+    flows:
+      - 'default -> task://inbox.intake'
+
+  - topic: 'notify-person'
+    group: 'inbox-dashboard'
+    serializer: 'json'
+    ttl: '30s'
+    dlq-topic: 'inbox-dashboard-dlq'
+    flows:
+      - 'default -> task://inbox.intake'

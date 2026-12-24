@@ -95,6 +95,58 @@
    protocol is reported as a fatal error whose code says only fatal, so the fallback reads the client's text.
    **Not run:** SASL and TLS against a secured cluster.
    The page is [Minimalist Kafka](docs/guides/minimalist-kafka.md).
+4. **`extensions/inbox-dashboard`, the Inbox dashboard's backend.** A gateway of the ask-a-person protocol
+   (RFC-0022 in the mercury-composable repository, sections 10 and 12): a standalone application that keeps the
+   record of every question, answer and notification an engine publishes, sends a signed-in person's answer to
+   the question's resume link, and keeps the comments people leave on a question. It is built beside
+   `extensions/agent-question`, which stays until the protocol's retirement step, and it is the backend alone:
+   the page that calls it is a later step.
+   **Intake:** the Kafka flow adapter binds the question topic and the notify topic to `inbox.intake` under the
+   consumer group `inbox-dashboard`. A message is read by the protocol's rule for a consumer, with the engines'
+   reasons word for word: the 14 `consume` cases of the engines' contract file, copied byte for byte as
+   `tests/vectors/ask-person-protocol-vectors.json`, pass. Every message is a row: a message whose id the inbox
+   holds changes nothing, an answer may arrive before its question, and of two answers the earlier one stands
+   whichever arrives first.
+   **States:** a question is `open`, then `pending` once a person submits an answer here, and `answered` only
+   when its answer message arrives from the notify topic; `expired` once its expiry has passed while it was open.
+   A reply that the engine does not accept returns the question to `open` with the engine's reason, and a
+   question that stays pending past `inbox.pending.timeout` is open again.
+   **The token:** a question's `resume` object stays in the row while the question is open or pending and leaves
+   it when the wait is over. No call of the API returns it, and no log line holds the token, the link, a
+   person's name or a comment's text. A reply follows no redirect.
+   **The API** is `resources/rest.yaml` under `/api/inbox/`: the page's configuration, a page of messages with
+   filters and a text search, the replay of every change after a cursor, one message with its answer, comments
+   and notifications, the stream of changes, the answer, a comment that may ask another person to follow up,
+   and the transcripts of a case. The stream's first event is `ready` with its cursor, and without a cursor it
+   starts at the present: the inbox is a record that keeps growing, so the list reads what it holds.
+   **Who is at the page** is decided by one function, `inbox.identity`, as the authentication function of the
+   entries and when each function asks it for itself - an engine that relays a call does not pass this
+   application's `rest.yaml`, so no function reads the request's session map. A field installation registers its
+   own function under that route. The sample is `inbox.auth`: `none` for development, or `oauth2`, an access
+   token validated against the issuer's published keys.
+   **The store** is PostgreSQL (`schema/postgres.sql`, in the database of the transcript audit tables) or memory.
+   Every write takes one advisory lock for its transaction, so the change sequence is in the order of the
+   commits. The dashboard deletes nothing; `schema/purge.sql` is the purge an installation schedules.
+   `inbox.health` reads the store, so `/health` answers DOWN when the database cannot be read.
+   `tests/vectors/inbox-dashboard-vectors.json`, the file that the Node.js twin is built from, holds the pure half
+   in 498 cases, and `scripts/generate-inbox-dashboard-vectors.py` writes it with the expected values computed by the
+   extension.
+   **Run as a process** against a local broker and a PostgreSQL container, the engine's messages produced to the
+   two topics and a stand-in for the resume link: a question answered and commented through the API; a refused
+   reply; a link that does not answer; an expiry by the sweep; a redelivery; an answer before its question; three
+   refused messages on the dead-letter topic; two instances on one database, where a change written through one
+   reached the other's stream within the one-second poll; a store paused for a few seconds, and for longer than
+   the adapter's retries, after which the message was a dead letter and was published to its topic again
+   without harm. None of 19 tokens, names and texts of the run is in the 793 lines the application logged. On
+   the live database 24 questions and their answers, written at the same moment, left every question answered
+   in each of 5 runs, and in none of 5 runs with the lock taken out.
+   **To know:** a message that the intake refuses, and a message that arrives while the store does not answer
+   for longer than the adapter's retries, is written to `inbox-dashboard-dlq`; publishing a dead letter to its
+   topic again is safe.
+   **Not run:** the `oauth2` mode against an identity provider (a stand-in issuer in the tests), a call relayed
+   by an engine over Event-over-HTTP (the request map in the tests), and the application beside a running
+   engine, which is the protocol's live drive.
+   The page is [`extensions/inbox-dashboard/README.md`](extensions/inbox-dashboard/README.md).
 
 ### Changed
 

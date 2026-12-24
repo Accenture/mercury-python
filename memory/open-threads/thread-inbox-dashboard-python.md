@@ -1,0 +1,18 @@
+- [ ] **(blueprint) The Inbox dashboard's backend (RFC-0022 in mercury-composable, step 5 of its build): the
+  Python half is built and run as a process, and raised as a pull request (#123, open); what is left.**
+  The record of the maintainer's direction: "Please proceed with the build of RFC-0022" and "Start step 5", both
+  in the Java repository's session. The contract is [[inbox-dashboard-backend]].
+  (1) Done: the pull request for the Python half, mercury-python #123, opened on the maintainer's word "Open
+  the PR". It waits for his review and merge.
+  (2) The Node.js twin, from the same vector file, byte for byte.
+  (3) In the Java repository: the published pages of the store contract and of the API, and the build notes of
+  the design spec.
+  (4) The maintainer's ruling: a message that arrives while the store does not answer for longer than the
+  adapter's retries is a dead letter. Declared in the README, with the safe replay; the alternative is an intake
+  that waits for its store.
+  (5) Not run: the `oauth2` mode against an identity provider; a call relayed by an engine; the application
+  beside a running engine, which is the live drive of RFC-0022's build.
+  (6) The page that calls this backend (RFC-0024) and the retirement of `extensions/agent-question` are later
+  steps of the build.
+  → serves: vision-mercury-python
+  <!-- id: inbox-dashboard-python | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-230918 -->

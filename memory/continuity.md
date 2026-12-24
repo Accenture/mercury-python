@@ -182,7 +182,7 @@
   `docs/test-reports/transcript-audit-live-drive.md`): every turn recorded off the turn's path, a stopped database repaired by
   the sweep; #62 added a server-side `statement_timeout` from `.timeout.ms`, because a paused database stalls a pooled
   statement where a stopped one fails it.
-  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-18 | uses: 15 | tier: active | origin: 2026-11-17-080036 -->
+  <!-- id: transcript-audit-store-python | created: 2026-11-17 | last_used: 2026-12-24 | uses: 16 | tier: active | origin: 2026-11-17-080036 -->
 
 - **Ask a person, the main flow: the pack carries an agent loop's wait to a person and brings the decision back, knowing
   no channel and keeping no store (RFC-0014 in mercury-composable, build plan step 1; Eric's concept and rulings R1-R8 of
@@ -219,7 +219,7 @@
   **2026-12-07 (the maintainer's ruling):** an entry of `ask.graphs` takes `headers` for an access token, and a
   user id and a password in `ask.reply.url` or in an entry stop the start ([[log-lines-by-the-engines-rules]]);
   the vector file is version 6.
-  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-10 | uses: 10 | tier: archive-candidate | origin: 2026-11-19-054804 -->
+  <!-- id: ask-person-main-flow | created: 2026-11-19 | last_used: 2026-12-24 | uses: 11 | tier: active | origin: 2026-11-19-054804 -->
 
 - **The LLM helper's transcript store runs on a regular Redis with replicas and on a Redis Cluster, and follows a
   failover of either (the maintainer's rule for the family, 2026-12-18: "all redis client in the mercury repos
@@ -276,7 +276,36 @@
   of it with `group.coordinator.rebalance.protocols=classic` in its `server.properties` is a broker without the
   consumer protocol. Not run: SASL and TLS against a secured cluster; a record between an engine and the pack.
   Open: [[minimalist-kafka-python]].
-  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 2 | tier: active | origin: 2026-12-24-032845 -->
+  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 3 | tier: active | origin: 2026-12-24-032845 -->
+
+- **The Inbox dashboard's backend: a gateway of the ask-a-person protocol that keeps the record and answers
+  through the question's own link (2026-12-24; RFC-0022 in mercury-composable, section 12 of its design spec;
+  built on the maintainer's word "Start step 5"; raised as #123, open).**
+  `extensions/inbox-dashboard/inbox_dashboard.py` is a standalone application. The Kafka extension binds the
+  question topic and the notify topic to `inbox.intake`; every message is a row, a message whose id the inbox
+  holds changes nothing, and an answer may arrive before its question. A question is `open`, `pending` once a
+  person submitted an answer here, `answered` only by an answer message from the topic, or `expired`. The
+  `resume` object stays in the row while the question waits, and no call of the API returns it. The API is
+  `/api/inbox/` in `resources/rest.yaml`; `inbox.identity` decides who is at the page, as the entries'
+  authentication function and when each function asks it for itself, so no function reads the session map. The
+  reference store is PostgreSQL, where every write takes one advisory lock for its transaction. The pure half is
+  held by `tests/vectors/inbox-dashboard-vectors.json`, which `scripts/generate-inbox-dashboard-vectors.py`
+  writes; the Node.js twin, not built yet, is to hold it byte for byte.
+  **Why these shapes:** the lock keeps the change sequence in the order of the commits, which is what lets a
+  feed read every change after its cursor - without it 24 questions and their answers written at once left
+  questions open in every run; a stream without a cursor starts at the present and its first event is `ready`
+  with the cursor, since the inbox keeps growing and the host writes no `id:` line; the health check reads the
+  store, since a check that cannot fail says nothing.
+  **How to apply:** a change to what the pure half does is first a case in the generator, then the file, then
+  the digest pin in both packs; a reason of the consumer rule is the engines', word for word, from the copied
+  contract file; no line writes a token, a link, a person's name or a text that a person wrote, and a text that
+  a message supplied is written as a JSON string; a test of two writers runs many pairs at once, since one pair
+  failed 1 run of 3 without the lock; what a function carried over from `agent-question` does is read before
+  it is kept - its health check and its stream's replay from the beginning were both wrong for a record that
+  grows. Declared, not engineered: a refused message, and a message that arrives while the store does not
+  answer for longer than the adapter's retries, is a dead letter, and publishing it again is safe.
+  Open: [[inbox-dashboard-python]].
+  <!-- id: inbox-dashboard-backend | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-230918 -->
 
 ## Conventions
 
@@ -293,11 +322,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-24 | uses: 38 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-24 | uses: 39 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-24 | uses: 29 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-24 | uses: 30 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The live interop gate is a release convention (Eric, 2026-11-25; closes the Blueprint gap [[bp-publish-interop-gate]]).**
   Every pack release is driven live against both engines before it is published - the Vision's success criterion met by
@@ -342,7 +371,7 @@
     whose result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function
     that assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last too.
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-10 | uses: 8 | tier: archive-candidate | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-24 | uses: 9 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -374,7 +403,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-24 | uses: 7 | tier: active | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-24 | uses: 8 | tier: active | origin: 2026-11-30-083700 -->
 
 - **The pack writes its own log lines by the engines' rules for credentials and personal data, and the masks are
   a best effort (RFC-0019 in mercury-composable, work package 8; the maintainer: "please proceed with WP8 for the
@@ -408,7 +437,7 @@
   of an extension gets the refusal, by a text that names the key and never the URL, and where the peer may
   need a credential it gets a `headers` map that no line and no health answer writes; a rule for such a
   setting is the same text in both packs, and a request it shapes is a case of the shared vector file.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-24 | uses: 7 | tier: active | origin: 2026-12-06-161356 -->
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-24 | uses: 8 | tier: active | origin: 2026-12-06-161356 -->
 
 - **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
   round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
@@ -424,7 +453,7 @@
   the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
   longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
   call. Merged as #102 (merge `65d48c5`, 2026-12-07).
-  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-24 | uses: 4 | tier: active | origin: 2026-12-07-181553 -->
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-24 | uses: 5 | tier: active | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 
