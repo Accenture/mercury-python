@@ -280,7 +280,7 @@
 
 - **The Inbox dashboard's backend: a gateway of the ask-a-person protocol that keeps the record and answers
   through the question's own link (2026-12-24; RFC-0022 in mercury-composable, section 12 of its design spec;
-  built on the maintainer's word "Start step 5"; raised as #123, open).**
+  built on the maintainer's word "Start step 5"; #123, merge `9879145`, MERGED 2026-12-24).**
   `extensions/inbox-dashboard/inbox_dashboard.py` is a standalone application. The Kafka extension binds the
   question topic and the notify topic to `inbox.intake`; every message is a row, a message whose id the inbox
   holds changes nothing, and an answer may arrive before its question. A question is `open`, `pending` once a
@@ -290,7 +290,7 @@
   authentication function and when each function asks it for itself, so no function reads the session map. The
   reference store is PostgreSQL, where every write takes one advisory lock for its transaction. The pure half is
   held by `tests/vectors/inbox-dashboard-vectors.json`, which `scripts/generate-inbox-dashboard-vectors.py`
-  writes; the Node.js twin, not built yet, is to hold it byte for byte.
+  writes; the Node.js twin, started on 2026-12-24, is to hold it byte for byte.
   **Why these shapes:** the lock keeps the change sequence in the order of the commits, which is what lets a
   feed read every change after its cursor - without it 24 questions and their answers written at once left
   questions open in every run; a stream without a cursor starts at the present and its first event is `ready`

@@ -1,10 +1,12 @@
 - [ ] **(blueprint) The Inbox dashboard's backend (RFC-0022 in mercury-composable, step 5 of its build): the
-  Python half is built and run as a process, and raised as a pull request (#123, open); what is left.**
+  Python half is on `main` (#123, merge `9879145`, MERGED 2026-12-24), built and run as a process; what is
+  left.**
   The record of the maintainer's direction: "Please proceed with the build of RFC-0022" and "Start step 5", both
   in the Java repository's session. The contract is [[inbox-dashboard-backend]].
   (1) Done: the pull request for the Python half, mercury-python #123, opened on the maintainer's word "Open
-  the PR". It waits for his review and merge.
-  (2) The Node.js twin, from the same vector file, byte for byte.
+  the PR" and merged the same day; its tests passed on Linux in CI.
+  (2) The Node.js twin, from the same vector file, byte for byte: started on the maintainer's word, "Please
+  start the twin".
   (3) In the Java repository: the published pages of the store contract and of the API, and the build notes of
   the design spec.
   (4) The maintainer's ruling: a message that arrives while the store does not answer for longer than the
