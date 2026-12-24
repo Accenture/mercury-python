@@ -59,7 +59,7 @@ _EXTENSION = _ROOT / "extensions" / "minimalist-kafka" / "minimalist_kafka.py"
 _GENERATOR = _ROOT / "scripts" / "generate-minimalist-kafka-vectors.py"
 _VECTORS = _TESTS / "vectors" / "minimalist-kafka-vectors.json"
 # the Node.js twin pins the same digest: change the file in both packs or in neither
-_VECTORS_SHA256 = "b547d8016dbef6519842a144495c3db8a7794e2afa78c79f74e2c3dac917c777"
+_VECTORS_SHA256 = "ce6eb3747d2f68c355e7b1de5bf7a09ecb51d1be8250c2ebb01e4f072d0412a4"
 
 _spec = importlib.util.spec_from_file_location("minimalist_kafka_under_test", _EXTENSION)
 assert _spec is not None
@@ -1251,7 +1251,8 @@ async def test_the_health_function_speaks_the_engines_contract(
         client: Client, runtime: Any, settings: Callable[[dict[str, Any]], None], tmp_path: Path) -> None:
     template = tmp_path / "consumer.properties"
     template.write_text("bootstrap.servers=b1:9092,b2:9092\ngroup.protocol=auto\nsecurity.protocol=SSL\n"
-                        "auto.offset.reset=earliest\n", encoding="utf-8")
+                        "enable.ssl.certificate.verification=false\nauto.offset.reset=earliest\n",
+                        encoding="utf-8")
     settings({"kafka.consumer.properties": f"file:{template}", "kafka.health.startup.grace": "0s",
               "kafka.health.timeout": "2s"})
     reply = await _health("info")
@@ -1259,8 +1260,10 @@ async def test_the_health_function_speaks_the_engines_contract(
     reply = await _health("health")
     assert (reply.get_status(), reply.body) == (
         200, {"status": "Kafka cluster is reachable", "topics": 3, "href": "b1:9092,b2:9092"})
-    # the probe is told how the cluster is reached and nothing else, so it joins no group
-    assert client.admins[0].config == {"bootstrap.servers": "b1:9092,b2:9092", "security.protocol": "SSL"}
+    # the probe is told how the cluster is reached and nothing else, so it joins no group; a template that
+    # switches the verification of the server's certificate off gets a probe that does not verify either
+    assert client.admins[0].config == {"bootstrap.servers": "b1:9092,b2:9092", "security.protocol": "SSL",
+                                       "enable.ssl.certificate.verification": "false"}
     assert client.admins[0].timeouts == [2.0]
     reply = await _health("status")
     assert (reply.get_status(), reply.body) == (400, "type must be info or health")

@@ -184,6 +184,8 @@ _TRIMMED = "".join(map(chr, range(0x21)))
 GROUP_PROTOCOL = "group.protocol"
 BOOTSTRAP_SERVERS = "bootstrap.servers"
 MAX_POLL_INTERVAL_MS = "max.poll.interval.ms"
+# the one security setting whose name begins with none of the security prefixes
+CERTIFICATE_VERIFICATION = "enable.ssl.certificate.verification"
 KAFKA_DEFAULT_MAX_POLL_INTERVAL_MS = 300000
 # the property's upper bound in this client (24 h): an absurd envelope stops here
 CLIENT_MAX_POLL_INTERVAL_MS = 86400000
@@ -880,9 +882,12 @@ def producer_config(template: Mapping[str, str]) -> dict[str, str]:
 
 def probe_config(template: Mapping[str, str]) -> dict[str, str]:
     """The settings of the health probe: how the cluster is reached and nothing else, so the
-    probe joins no group and is the same whichever template it is taken from."""
+    probe joins no group and is the same whichever template it is taken from. The switch for the
+    verification of the server's certificate is one of them, though its name begins like no
+    other security setting: without it the probe of a template that switches the verification
+    off would verify, and report a cluster as down that the consumers reach."""
     return {key: value for key, value in template.items()
-            if key in (BOOTSTRAP_SERVERS, "client.id")
+            if key in (BOOTSTRAP_SERVERS, "client.id", CERTIFICATE_VERIFICATION)
             or key.startswith(("security.", "sasl.", "ssl."))}
 
 

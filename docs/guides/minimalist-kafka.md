@@ -284,9 +284,11 @@ mandatory.health.dependencies: 'kafka.health'
   most, the function answers at once with `Kafka client is starting up` and asks the cluster
   aside, so the first health check does not wait for a connection.
 
-The probe joins no group and needs no grant on a topic. It reads how the cluster is reached - the
-address and the security settings - from the consumer's template, or from the producer's in an
-application that only produces.
+The probe joins no group and needs no grant on a topic. It reads how the cluster is reached from
+the consumer's template, or from the producer's in an application that only produces:
+`bootstrap.servers`, `client.id`, the keys that begin with `security.`, `sasl.` and `ssl.`, and
+`enable.ssl.certificate.verification`. A template that switches the verification of the server's
+certificate off therefore gets a probe that does not verify either.
 
 ## Settings {#settings}
 

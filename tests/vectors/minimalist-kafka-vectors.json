@@ -3662,6 +3662,24 @@
       "name": "an empty template",
       "template": {},
       "expect": {}
+    },
+    {
+      "name": "a template that switches the verification of the server's certificate off",
+      "template": {
+        "bootstrap.servers": "b:9093",
+        "security.protocol": "SSL",
+        "enable.ssl.certificate.verification": "false",
+        "ssl.endpoint.identification.algorithm": "none",
+        "enable.auto.commit": "false",
+        "enable.idempotence": "true",
+        "group.protocol": "classic"
+      },
+      "expect": {
+        "bootstrap.servers": "b:9093",
+        "security.protocol": "SSL",
+        "enable.ssl.certificate.verification": "false",
+        "ssl.endpoint.identification.algorithm": "none"
+      }
     }
   ],
   "protocol_cases": [

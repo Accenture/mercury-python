@@ -69,7 +69,12 @@
    correlation id of the call.
    **Outbound:** `simple.kafka.notification` publishes an event to the topic of its `topic` header - the other
    headers as Kafka headers, the body as bytes or as JSON - and answers when the broker has acknowledged the
-   record. **Health:** `kafka.health`, one Metadata request.
+   record. **Health:** `kafka.health`, one Metadata request. Its probe reads how the cluster is reached from
+   the template - the servers, the client's name, the keys that begin with `security.`, `sasl.` and `ssl.`, and
+   `enable.ssl.certificate.verification`. The last was left out at first, since its name begins like no other
+   security setting: a template that switched the verification of the server's certificate off had consumers
+   that reached the cluster and a health check that reported it as down. A case of the shared vector file now
+   holds it in both packs.
    **The client** is `confluent-kafka` over librdkafka, the client family of the Rust engine: the templates
    `kafka-consumer.properties` and `kafka-producer.properties` hold librdkafka's keys, the keys that only a Java
    client has are left out with a line each, and `group.protocol=auto` starts with the consumer protocol of

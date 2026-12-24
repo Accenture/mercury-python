@@ -720,6 +720,11 @@ PROBE_CASES: list[dict[str, Any]] = [
                   "group.protocol": "consumer", "auto.offset.reset": "earliest", "acks": "all",
                   "enable.idempotence": "true", "linger.ms": "0", "max.poll.interval.ms": "300000"}},
     {"name": "an empty template", "template": {}},
+    # the switch's name begins with "enable.", as the names of settings that are no part of the probe do
+    {"name": "a template that switches the verification of the server's certificate off",
+     "template": {"bootstrap.servers": "b:9093", "security.protocol": "SSL",
+                  "enable.ssl.certificate.verification": "false", "ssl.endpoint.identification.algorithm": "none",
+                  "enable.auto.commit": "false", "enable.idempotence": "true", "group.protocol": "classic"}},
 ]
 
 PROTOCOL_CASES: list[dict[str, Any]] = [
