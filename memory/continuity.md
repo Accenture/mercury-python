@@ -65,7 +65,10 @@
   store, PR #47), `postgres` = `psycopg[binary,pool]` >=3.2,<4 (the transcript audit store, 2026-11-17), and for the
   built-in agent tools (`extensions/agent-tools`): `graph` = `neo4j` >=6,<7 (the knowledge-graph tools over Bolt) and
   `documents` = `pypdf` >=6,<7 + `python-docx` >=1.1,<2 (`file.extract`), both 2026-11-17, and for the ask-a-person
-  main flow (`extensions/ask-person`): `ask` = `PyJWT[crypto]` >=2.9,<3 (the reply page's `oauth2` mode), 2026-11-19
+  main flow (`extensions/ask-person`): `ask` = `PyJWT[crypto]` >=2.9,<3 (the reply page's `oauth2` mode), 2026-11-19,
+  and for the Kafka extension (`extensions/minimalist-kafka`): `kafka` = `confluent-kafka` >=2.16,<3 (2026-12-24; the
+  Confluent client over librdkafka, run with 2.16.2; the one dependency whose wheel carries a native library; also
+  in `dev`, since its tests run the client against a port that refuses)
   **The license file is `LICENSE` at the project root (renamed from `LICENSE.txt` by the maintainer on 2026-12-01, the
   name the family's other repositories use; #94, merge `d1d01ff`).** `pyproject.toml` names it in `license-files` and
   in the sdist's `only-include`. Hatchling does not fail when either names a file that does not exist: with the file
@@ -73,7 +76,7 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
-  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-18 | uses: 14 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-24 | uses: 15 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
 
@@ -242,6 +245,37 @@
   [[llm-helper-app]], [[store-token-sign-in]].
   <!-- id: redis-store-both-topologies-python | created: 2026-12-18 | last_used: 2026-12-18 | uses: 2 | tier: active | origin: 2026-12-18-203033 -->
 
+- **Minimalist Kafka: an application on the pack subscribes and publishes as an engine application does, by an
+  opt-in extension on the librdkafka client (2026-12-24; RFC-0022 in mercury-composable, section 11 of its design
+  spec; built on the maintainer's word "Start the Python pack"; raised as a pull request, #121, on his word
+  "Open the PR", not merged).** `extensions/minimalist-kafka/minimalist_kafka.py` is a library an application
+  copies and imports.
+  Inbound: `yaml.kafka.flow.adapter` names a `kafka-flow-adapter.yaml` in the engines' grammar; a pack runs no
+  flows, so a binding names its function through a rule's `task://<route>` target; the function's body is the
+  engines' dataset `header`, `metadata`, `body`; the offset is committed after the function returns (at least
+  once); a failure is retried and then written to the `dlq-topic`, and without one the record is dropped with a
+  `DATA LOSS` line. Outbound: `simple.kafka.notification`, answered on the broker's acknowledgement. Health:
+  `kafka.health`. The pure half is held by `tests/vectors/minimalist-kafka-vectors.json`, which
+  `scripts/generate-minimalist-kafka-vectors.py` writes and the Node.js twin holds byte for byte; the routing
+  rules agree with the Java engine's `RoutingRuleSet` on the file's 69 records.
+  **Why these shapes:** the producer is the client's ordinary one on a thread of its own, since its asyncio
+  producer refuses a record with headers; `group.protocol=auto` tries the consumer protocol and falls back once,
+  since this client cannot ask the cluster first; the client's own lines go through the application's logger and
+  a limiter, since a consumer that cannot reach its broker reports about twenty times a second.
+  **How to apply:** a change to what the pure half does is first a case in the generator, then the file, then
+  the digest pin in both packs; an engine key that version 1 does not serve is refused by name, never ignored,
+  and a key the grammar does not know is ignored as the engines ignore it; no line writes a value of a record,
+  a header of a record or a value of a template; **a change to how the extension uses the client is run against
+  the client with no broker, with a broker, and with a broker that lacks what the change relies on** - the
+  stand-in for the client passed every test while the asyncio consumer failed every poll (it awaits its error
+  callback), while the log took 1,375 lines in 20 seconds, and while the fallback rule matched nothing the
+  client reports (the refusal arrives as a consumer error with the code for a fatal error, -150, its flag not
+  set, the reason in its text). The helper jar of mercury-composable's `kafka-standalone` is the broker; a copy
+  of it with `group.coordinator.rebalance.protocols=classic` in its `server.properties` is a broker without the
+  consumer protocol. Not run: SASL and TLS against a secured cluster; a record between an engine and the pack.
+  Open: [[minimalist-kafka-python]].
+  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-032845 -->
+
 ## Conventions
 
 - **Quality gates (adopted 2026-08-23, Eric's IDE review round): ruff + basedpyright +
@@ -257,11 +291,11 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-18 | uses: 37 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-24 | uses: 38 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
-  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-18 | uses: 28 | tier: active | origin: 2026-08-22-171555 -->
+  <!-- id: conv-github-flow-changelog | created: 2026-08-22 | last_used: 2026-12-24 | uses: 29 | tier: active | origin: 2026-08-22-171555 -->
 
 - **The live interop gate is a release convention (Eric, 2026-11-25; closes the Blueprint gap [[bp-publish-interop-gate]]).**
   Every pack release is driven live against both engines before it is published - the Vision's success criterion met by
@@ -338,7 +372,7 @@
   the subject's is the shape to look for (a `robots.txt` reader written in this round took 32 seconds a question
   before it was replaced). A test of a refusal picks a case that a count decides, never a depth of nesting or a
   clock: the twin's CI failed on an expression that one platform's stack refused and another's compiled.
-  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-10 | uses: 6 | tier: archive-candidate | origin: 2026-11-30-083700 -->
+  <!-- id: conv-one-rule-and-a-bound | created: 2026-11-30 | last_used: 2026-12-24 | uses: 7 | tier: active | origin: 2026-11-30-083700 -->
 
 - **The pack writes its own log lines by the engines' rules for credentials and personal data, and the masks are
   a best effort (RFC-0019 in mercury-composable, work package 8; the maintainer: "please proceed with WP8 for the
@@ -372,7 +406,7 @@
   of an extension gets the refusal, by a text that names the key and never the URL, and where the peer may
   need a credential it gets a `headers` map that no line and no health answer writes; a rule for such a
   setting is the same text in both packs, and a request it shapes is a case of the shared vector file.
-  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-11 | uses: 6 | tier: active | origin: 2026-12-06-161356 -->
+  <!-- id: log-lines-by-the-engines-rules | created: 2026-12-06 | last_used: 2026-12-24 | uses: 7 | tier: active | origin: 2026-12-06-161356 -->
 
 - **A test replaces an attribute of an extension's module through `set_attribute()` of `tests/patching.py` (the
   round of 2026-12-06, on the maintainer's scan note).** The tests of an extension load its module from a file
@@ -388,7 +422,7 @@
   the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
   longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
   call. Merged as #102 (merge `65d48c5`, 2026-12-07).
-  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-16 | uses: 3 | tier: active | origin: 2026-12-07-181553 -->
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-24 | uses: 4 | tier: active | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 
