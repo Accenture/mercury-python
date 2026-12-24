@@ -255,7 +255,7 @@
   once); a failure is retried and then written to the `dlq-topic`, and without one the record is dropped with a
   `DATA LOSS` line. Outbound: `simple.kafka.notification`, answered on the broker's acknowledgement. Health:
   `kafka.health`, whose probe takes the template's servers, client name, the keys that begin with `security.`,
-  `sasl.` and `ssl.`, and `enable.ssl.certificate.verification` (the last since 2026-12-24, #122: a setting of
+  `sasl.` and `ssl.`, and `enable.ssl.certificate.verification` (the last since 2026-12-24, #122, merge `e79381e`: a setting of
   how the cluster is reached may begin like one that is not, so a filter by prefix is checked against the
   client's reference). The pure half is held by `tests/vectors/minimalist-kafka-vectors.json`, which
   `scripts/generate-minimalist-kafka-vectors.py` writes and the Node.js twin holds byte for byte; the routing
