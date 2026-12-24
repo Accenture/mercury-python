@@ -1,0 +1,2555 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Mercury Composable polyglot functions for Python — a lightweight Event-over-HTTP function host and client: write functions here, let the Java/Rust engines orchestrate them from Event Script flows and MiniGraph knowledge graphs.">
+      
+      
+      
+        <link rel="canonical" href="https://accenture.github.io/mercury-python/guides/minimalist-kafka/">
+      
+      
+        <link rel="prev" href="../rest-automation/">
+      
+      
+        <link rel="next" href="../config-logging-actuators/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Minimalist Kafka - Composable for Python</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../css/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#minimalist-kafka" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Composable for Python" class="md-header__button md-logo" aria-label="Composable for Python" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19.14 7.5A2.86 2.86 0 0 1 22 10.36v3.78A2.86 2.86 0 0 1 19.14 17H12c0 .39.32.96.71.96H17v1.68a2.86 2.86 0 0 1-2.86 2.86H9.86A2.86 2.86 0 0 1 7 19.64v-3.75a2.85 2.85 0 0 1 2.86-2.85h5.25a2.85 2.85 0 0 0 2.85-2.86V7.5zm-4.28 11.79c-.4 0-.72.3-.72.89s.32.71.72.71a.71.71 0 0 0 .71-.71c0-.59-.32-.89-.71-.89m-10-1.79A2.86 2.86 0 0 1 2 14.64v-3.78A2.86 2.86 0 0 1 4.86 8H12c0-.39-.32-.96-.71-.96H7V5.36A2.86 2.86 0 0 1 9.86 2.5h4.28A2.86 2.86 0 0 1 17 5.36v3.75a2.85 2.85 0 0 1-2.86 2.85H8.89a2.85 2.85 0 0 0-2.85 2.86v2.68zM9.14 5.71c.4 0 .72-.3.72-.89s-.32-.71-.72-.71c-.39 0-.71.12-.71.71s.32.89.71.89"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Composable for Python
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Minimalist Kafka
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m14.3 16-.7-2h-3.2l-.7 2H7.8L11 7h2l3.2 9zM20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12zm-9.15 3.96h2.3L12 9z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="cyan"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/Accenture/mercury-python" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Accenture/mercury-python
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../.." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Orientation
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../rationale/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Foundations
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../function-patterns/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Write functions
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../join-event-script/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Join the engines
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../ai-agent-guide/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  AI
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../configuration-reference/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Composable for Python" class="md-nav__button md-logo" aria-label="Composable for Python" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19.14 7.5A2.86 2.86 0 0 1 22 10.36v3.78A2.86 2.86 0 0 1 19.14 17H12c0 .39.32.96.71.96H17v1.68a2.86 2.86 0 0 1-2.86 2.86H9.86A2.86 2.86 0 0 1 7 19.64v-3.75a2.85 2.85 0 0 1 2.86-2.85h5.25a2.85 2.85 0 0 0 2.85-2.86V7.5zm-4.28 11.79c-.4 0-.72.3-.72.89s.32.71.72.71a.71.71 0 0 0 .71-.71c0-.59-.32-.89-.71-.89m-10-1.79A2.86 2.86 0 0 1 2 14.64v-3.78A2.86 2.86 0 0 1 4.86 8H12c0-.39-.32-.96-.71-.96H7V5.36A2.86 2.86 0 0 1 9.86 2.5h4.28A2.86 2.86 0 0 1 17 5.36v3.75a2.85 2.85 0 0 1-2.86 2.85H8.89a2.85 2.85 0 0 0-2.85 2.86v2.68zM9.14 5.71c.4 0 .72-.3.72-.89s-.32-.71-.72-.71c-.39 0-.71.12-.71.71s.32.89.71.89"/></svg>
+
+    </a>
+    Composable for Python
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/Accenture/mercury-python" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    Accenture/mercury-python
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Orientation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Orientation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../mercury-family/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The Mercury Family
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Foundations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Foundations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rationale/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Rationale — Externalized Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Design — The Wrapper Anatomy
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Write functions
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Write functions
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../function-patterns/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Function Writing Patterns
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Event Streaming
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../rest-automation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    REST Automation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Minimalist Kafka
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Minimalist Kafka
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adopt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adopt it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inbound" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inbound: the Kafka flow adapter
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Inbound: the Kafka flow adapter">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Routing rules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dataset" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the function receives
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delivery, retries and the dead-letter topic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#trace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trace and correlation id
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outbound" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outbound: simple.kafka.notification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#templates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The client templates
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The client templates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#group-protocol" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The consumer group protocol
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stopping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the log holds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#differences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Differences from the engines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits of version 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run its tests against a broker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config-logging-actuators/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration, Logging & Actuators
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../log-masking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Log Masking
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Testing Your Functions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Join the engines
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Join the engines
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../join-event-script/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Join an Event Script Flow
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../join-knowledge-graph/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Join a Knowledge Graph
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    AI
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ai-agent-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    AI Agent Guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../http-surface-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HTTP Surface Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../test-reports/progressive-rendering-interop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interop Test Report — Progressive Rendering
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../test-reports/otel-dynatrace-certification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Test Report — OpenTelemetry Certification
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../test-reports/llm-helper-certification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Test Report — The LLM helper
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/Accenture/mercury-python/blob/main/CHANGELOG.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release Notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/Accenture/mercury-python/blob/main/CONTRIBUTING.md" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#adopt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adopt it
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inbound" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Inbound: the Kafka flow adapter
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Inbound: the Kafka flow adapter">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Routing rules
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#dataset" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the function receives
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#delivery" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Delivery, retries and the dead-letter topic
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#trace" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Trace and correlation id
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#outbound" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Outbound: simple.kafka.notification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#templates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The client templates
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The client templates">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#group-protocol" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The consumer group protocol
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#health" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Health
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stopping" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stopping
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#log" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the log holds
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#differences" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Differences from the engines
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Limits of version 1
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#live" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run its tests against a broker
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#related" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Related
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="minimalist-kafka">Minimalist Kafka<a class="headerlink" href="#minimalist-kafka" title="Permanent link">&para;</a></h1>
+<p>An application on this pack subscribes to Kafka topics and publishes to them as an engine
+application does. The extension has three building blocks, each a function of the application:</p>
+<ul>
+<li><strong>Inbound - the Kafka flow adapter.</strong> A <code>kafka-flow-adapter.yaml</code> in the engines' grammar binds a
+  topic to a function. The offset of a record is committed after the function returns, so delivery
+  is <strong>at least once</strong>.</li>
+<li><strong>Outbound - <code>simple.kafka.notification</code>.</strong> An event with a <code>topic</code> header is published to that
+  topic, and the caller is answered when the broker has acknowledged the record.</li>
+<li><strong>Health - <code>kafka.health</code>.</strong> One Metadata request, for <code>mandatory.health.dependencies</code>.</li>
+</ul>
+<p>It is <strong>opt-in</strong>: nothing connects to Kafka until an application imports the extension. It is the
+Python twin of the engines' Minimalist Kafka
+(<a href="https://accenture.github.io/mercury-composable/guides/minimalist-kafka/">Minimalist Kafka</a> in the
+engines' guides), built for RFC-0022 in the mercury-composable repository; the Node.js pack carries
+the same, and a vector file that the two packs share, <code>minimalist-kafka-vectors.json</code>, holds both to
+the same result.</p>
+<p>The client is <a href="https://pypi.org/project/confluent-kafka/"><code>confluent-kafka</code></a>, the Confluent client
+over librdkafka. The Rust engine uses the same client family, so the client's settings read alike in
+three of the four runtimes. Its wheel carries a native library, where every other dependency of the
+pack is pure Python.</p>
+<h2 id="adopt">Adopt it<a class="headerlink" href="#adopt" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Install the client: <code>pip install 'mercury-composable[kafka]'</code>.</li>
+<li>
+<p>Copy <code>extensions/minimalist-kafka/minimalist_kafka.py</code> next to your application file and import
+   it there. The import registers the two functions and starts the clients when the application
+   starts:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">minimalist_kafka</span>  <span class="c1"># noqa: F401</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mercury_composable</span><span class="w"> </span><span class="kn">import</span> <span class="n">platform</span><span class="p">,</span> <span class="n">preload</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nd">@preload</span><span class="p">(</span><span class="n">route</span><span class="o">=</span><span class="s2">"inbox.intake"</span><span class="p">,</span> <span class="n">instances</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">intake</span><span class="p">(</span><span class="n">headers</span><span class="p">,</span> <span class="n">body</span><span class="p">):</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="o">...</span>   <span class="c1"># body is the record: its header, its metadata and its body</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">platform</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+</code></pre></div>
+</li>
+<li>
+<p>To consume, name the adapter file in <code>application.yml</code> and put the file into the <code>resources</code>
+   folder (<code>extensions/minimalist-kafka/sample/</code> holds one to start from):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">yaml.kafka.flow.adapter</span><span class="p">:</span><span class="w"> </span><span class="s">'classpath:/kafka-flow-adapter.yaml'</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nt">mandatory.health.dependencies</span><span class="p">:</span><span class="w"> </span><span class="s">'kafka.health'</span>
+</code></pre></div>
+</li>
+<li>
+<p>Name the cluster: the environment variable <code>KAFKA_BOOTSTRAP_SERVERS</code> (default <code>127.0.0.1:9092</code>),
+   or a <a href="#templates">client template</a> of your own.</p>
+</li>
+</ol>
+<p>The log then says, for each binding:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Kafka flow adapter binding: topic 'ask-person' -&gt; second-level routing (1 rules + default) (consumer group 'inbox-dashboard', serializer 'json', task ttl 30s, dlq-topic 'ask-person-dlq')
+</code></pre></div>
+<p>An adapter file, a setting or a template that cannot be used stops the start, and the line names
+what is wrong (<code>Minimalist Kafka cannot start - consumer[1] (topic 'b') references unknown task
+route 'inbox.other'</code>). The whole file is validated before a client is opened.</p>
+<h2 id="inbound">Inbound: the Kafka flow adapter<a class="headerlink" href="#inbound" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">consumer</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">topic</span><span class="p">:</span><span class="w"> </span><span class="s">'ask-person'</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">group</span><span class="p">:</span><span class="w"> </span><span class="s">'inbox-dashboard'</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">serializer</span><span class="p">:</span><span class="w"> </span><span class="s">'json'</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">    </span><span class="nt">ttl</span><span class="p">:</span><span class="w"> </span><span class="s">'30s'</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">    </span><span class="nt">dlq-topic</span><span class="p">:</span><span class="w"> </span><span class="s">'ask-person-dlq'</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">flows</span><span class="p">:</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">'input.header.type(question)</span><span class="nv"> </span><span class="s">-&gt;</span><span class="nv"> </span><span class="s">task://inbox.intake'</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">'input.body.order.region(eu-*)</span><span class="nv"> </span><span class="s">-&gt;</span><span class="nv"> </span><span class="s">task://orders.eu'</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">'default</span><span class="nv"> </span><span class="s">-&gt;</span><span class="nv"> </span><span class="s">task://inbox.other'</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>topic</code></td>
+<td>yes</td>
+<td>The topic to read.</td>
+</tr>
+<tr>
+<td><code>flows</code></td>
+<td>yes</td>
+<td>The routing rules: which function gets a record. One rule, <code>default -&gt; task://&lt;route&gt;</code>, sends every record to one function.</td>
+</tr>
+<tr>
+<td><code>group</code></td>
+<td>no</td>
+<td>The consumer group. Default <code>kafka-flow-adapter.&lt;topic&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>serializer</code></td>
+<td>no</td>
+<td><code>json</code>: a value that is a JSON object reaches the function as a map, a JSON array as a list. Without it, and for any other value, the function gets the bytes.</td>
+</tr>
+<tr>
+<td><code>ttl</code></td>
+<td>no</td>
+<td>The deadline of one call of the function, a <a href="../configuration-reference/#a-number-a-duration-and-a-switch">duration</a> up to 24 days. Default <code>30s</code>.</td>
+</tr>
+<tr>
+<td><code>dlq-topic</code></td>
+<td>no</td>
+<td>The dead-letter topic for a record whose function fails every attempt. It needs the producer, and it is not the source topic.</td>
+</tr>
+</tbody>
+</table>
+<p>A value may hold a <code>${ENV_VAR:default}</code> reference, as every setting may. A key that the grammar
+does not know is ignored, as the engines ignore it.</p>
+<p><strong>A pack runs no flows.</strong> In an engine a binding names a flow, with <code>flow</code> or with a <code>flow://</code>
+target. Here it names a function through a rule's <code>task://&lt;route&gt;</code> target, and the route must be
+registered when the application starts. A <code>flow</code> binding and a <code>flow://</code> target are refused by
+name, as <a href="../rest-automation/">REST automation</a> refuses a flow binding.</p>
+<h3 id="rules">Routing rules<a class="headerlink" href="#rules" title="Permanent link">&para;</a></h3>
+<p>A rule is <code>&lt;selector&gt;(&lt;matcher&gt;) -&gt; task://&lt;route&gt;</code>. The rules are tried in the order they are
+written, the first that matches decides, and the one <code>default</code> rule, which is required, takes what
+no rule matches.</p>
+<table>
+<thead>
+<tr>
+<th>Selector</th>
+<th>Reads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>input.header.&lt;name&gt;</code></td>
+<td>A header of the record. The name is found in any letter case; the value is compared as written.</td>
+</tr>
+<tr>
+<td><code>input.body.&lt;path&gt;</code></td>
+<td>A value of the decoded body (<code>serializer: 'json'</code>): <code>.name</code> for a key of a map, <code>[n]</code> for a position of a list, in any nesting - <code>input.body.order.type</code>, <code>input.body[0].type</code>, <code>input.body.items[1].kind</code>.</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Matcher</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type(order)</code></td>
+<td>The exact value.</td>
+</tr>
+<tr>
+<td><code>type(order-*)</code></td>
+<td>A wildcard, when the matcher holds a <code>*</code>: each star stands for any run of characters, a line break included, and the whole value is matched.</td>
+</tr>
+<tr>
+<td><code>type(regex: ^shipment-[a-z]{2}$)</code></td>
+<td>A regular expression, with the <code>regex:</code> prefix only. The whole value is matched.</td>
+</tr>
+</tbody>
+</table>
+<p>A header or a key that is not there, a body that was not decoded, and a value that is no text match
+nothing. That is never an error: the next rule is tried.</p>
+<h3 id="dataset">What the function receives<a class="headerlink" href="#dataset" title="Permanent link">&para;</a></h3>
+<p>The function's body is the dataset that an engine's flow receives for a record:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="s2">"header"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"question"</span><span class="p">,</span> <span class="s2">"spec"</span><span class="p">:</span> <span class="s2">"ask-person/1"</span><span class="p">,</span> <span class="s2">"cid"</span><span class="p">:</span> <span class="s2">"c-1"</span><span class="p">,</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>               <span class="s2">"traceparent"</span><span class="p">:</span> <span class="s2">"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"</span><span class="p">},</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="s2">"metadata"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"topic"</span><span class="p">:</span> <span class="s2">"ask-person"</span><span class="p">,</span> <span class="s2">"partition"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"offset"</span><span class="p">:</span> <span class="mi">42</span><span class="p">,</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>                 <span class="s2">"timestamp"</span><span class="p">:</span> <span class="mi">1766534400000</span><span class="p">,</span> <span class="s2">"key"</span><span class="p">:</span> <span class="s2">"k-1"</span><span class="p">},</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="s2">"body"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"question"</span><span class="p">,</span> <span class="s2">"id"</span><span class="p">:</span> <span class="mi">7</span><span class="p">},</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>header</code> holds the record's headers as text. A header written twice holds its last value.</li>
+<li><code>metadata</code> holds the record's own topic, partition, offset and timestamp, and its key when it has
+  one.</li>
+<li><code>body</code> is the value: bytes, or the map or the list that <code>serializer: 'json'</code> decoded, or <code>None</code>
+  for a record without a value. A value that is no JSON object and no JSON array stays bytes - a
+  number, a text, a JSON text that is cut short - and the function decides what to do with it.</li>
+</ul>
+<h3 id="delivery">Delivery, retries and the dead-letter topic<a class="headerlink" href="#delivery" title="Permanent link">&para;</a></h3>
+<p>A binding has a consumer of its own and takes <strong>one record at a time</strong>: it hands the record to its
+function, waits for the answer, commits the offset and polls again. An application that stops
+before the commit gets the record again, so a function is written to see a record twice.</p>
+<ul>
+<li>The call <strong>succeeds</strong> when the function answers with a status below 400. A status of 400 or
+  more, an exception and no answer within <code>ttl</code> are a failure.</li>
+<li>A failure is <strong>retried</strong>: <code>kafka.flow.max.retries</code> more attempts (default 3), with
+  <code>kafka.flow.retry.backoff.ms</code> between two (default 500). Every attempt gets a dataset of its own.</li>
+<li>When the attempts are used up, a copy of the record is written to the binding's <strong><code>dlq-topic</code></strong>
+  with its key, its value and its headers as they came, plus <code>dlq.origin.topic</code> and <code>dlq.error</code>
+  (<code>task 'inbox.intake' returned status 500</code>). The copy is confirmed by the broker, within
+  <code>kafka.dlq.timeout.ms</code>, before the offset is committed.</li>
+<li><strong>Without a <code>dlq-topic</code>, or when the write to it fails, the record is dropped</strong> and the offset is
+  committed. The line is an ERROR that starts with <code>DATA LOSS</code>. To hold the partition for the
+  record would run the same failure again without an end.</li>
+</ul>
+<p>The time a binding may take for one record - every attempt at its deadline and the pauses between
+them - is the client's <code>max.poll.interval.ms</code>: the extension raises it to cover that time, never
+below the client's five minutes and never above its 24 hours. A value that your template sets
+stays, with a warning when the retries can take longer.</p>
+<h3 id="trace">Trace and correlation id<a class="headerlink" href="#trace" title="Permanent link">&para;</a></h3>
+<p>A record's <code>traceparent</code> header continues its trace: the function runs as a child of the
+publisher's span, under the trace path <code>KAFKA /&lt;topic&gt;</code>. A record without one starts a trace. The
+record's <code>cid</code> header is the business correlation id of the call (<code>my_correlation_id</code> in the
+function's headers), a new one when the record has none.</p>
+<h2 id="outbound">Outbound: <code>simple.kafka.notification</code><a class="headerlink" href="#outbound" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mercury_composable</span><span class="w"> </span><span class="kn">import</span> <span class="n">PostOffice</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">reply</span> <span class="o">=</span> <span class="k">await</span> <span class="n">PostOffice</span><span class="p">()</span><span class="o">.</span><span class="n">request</span><span class="p">(</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="s2">"simple.kafka.notification"</span><span class="p">,</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"question"</span><span class="p">,</span> <span class="s2">"id"</span><span class="p">:</span> <span class="mi">7</span><span class="p">},</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">headers</span><span class="o">=</span><span class="p">{</span><span class="s2">"topic"</span><span class="p">:</span> <span class="s2">"ask-person"</span><span class="p">,</span> <span class="s2">"type"</span><span class="p">:</span> <span class="s2">"question"</span><span class="p">})</span>
+</code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Header</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>topic</code></td>
+<td>Required. The topic to publish to.</td>
+</tr>
+<tr>
+<td><code>partition</code></td>
+<td>Optional. A partition of the topic; without it the client's partitioner chooses.</td>
+</tr>
+<tr>
+<td>any other</td>
+<td>Travels as a Kafka header of the record.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The body</strong> is the record's value: bytes as they are, a map or a list as JSON - the other side
+  of <code>serializer: 'json'</code> - and no body as a record without a value. Any other body is refused
+  with status 400.</li>
+<li><strong>The answer</strong> comes when the broker has acknowledged the record: an empty body, or status 500
+  with <code>Kafka delivery failed - &lt;the client's reason&gt;</code>. A caller that gives no reply address is not
+  answered; a delivery that fails is in the log either way.</li>
+<li><strong><code>cid</code></strong> is stamped on the record: the caller's own <code>cid</code> header first, else the business
+  correlation id of its transaction.</li>
+<li><strong><code>traceparent</code></strong> is stamped from this function's own span, so the consuming side continues the
+  trace. A <code>traceparent</code> that the caller sends is not passed on.</li>
+<li>The function is public, so an engine reaches it over Event-over-HTTP like any other function of
+  the application.</li>
+</ul>
+<h2 id="templates">The client templates<a class="headerlink" href="#templates" title="Permanent link">&para;</a></h2>
+<p>The consumers and the producer are configured by two templates of the client's own keys. Without a
+file of your own, the extension uses these:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="c1"># kafka-consumer.properties</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="na">bootstrap.servers</span><span class="o">=</span><span class="s">${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="na">auto.offset.reset</span><span class="o">=</span><span class="s">${KAFKA_AUTO_OFFSET_RESET:earliest}</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="na">group.protocol</span><span class="o">=</span><span class="s">${KAFKA_GROUP_PROTOCOL:auto}</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="c1"># kafka-producer.properties</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="na">bootstrap.servers</span><span class="o">=</span><span class="s">${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="na">acks</span><span class="o">=</span><span class="s">all</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="na">enable.idempotence</span><span class="o">=</span><span class="s">${KAFKA_ENABLE_IDEMPOTENCE:true}</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="na">linger.ms</span><span class="o">=</span><span class="s">${KAFKA_LINGER_MS:0}</span>
+</code></pre></div>
+<p>A file named <code>kafka-consumer.properties</code> or <code>kafka-producer.properties</code> in the <code>resources</code> folder
+takes the place of its template (<code>.yml</code> and <code>.yaml</code> are read too, nested keys joined by periods).
+<code>kafka.consumer.properties</code> and <code>kafka.producer.properties</code> name another location, or several
+separated by commas, of which the first that leads to a file is read; a location that is named and
+leads to no file stops the start.</p>
+<p><strong>The keys are librdkafka's</strong>, listed in its
+<a href="https://github.com/confluentinc/librdkafka/blob/master/CONFIGURATION.md">configuration reference</a>.
+A template written for a Java client needs a look before it is used here:</p>
+<table>
+<thead>
+<tr>
+<th>A Java client's template</th>
+<th>This client</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key.serializer</code>, <code>value.serializer</code>, <code>key.deserializer</code>, <code>value.deserializer</code>, <code>partitioner.class</code>, <code>sasl.jaas.config</code>, <code>sasl.login.callback.handler.class</code>, <code>sasl.client.callback.handler.class</code></td>
+<td>Left out, with a line for each: <code>Ignoring JVM-only Kafka template key 'sasl.jaas.config' (librdkafka client)</code>.</td>
+</tr>
+<tr>
+<td>The user id and the password inside <code>sasl.jaas.config</code></td>
+<td><code>sasl.username</code> and <code>sasl.password</code>.</td>
+</tr>
+<tr>
+<td>A trust store (<code>ssl.truststore.location</code>)</td>
+<td><code>ssl.ca.location</code>, a PEM file. The client refuses the Java key and says so, and the application does not start.</td>
+</tr>
+<tr>
+<td>Any other key that this client does not know</td>
+<td>The client refuses it by name (<code>No such configuration property: "..."</code>), and the application does not start.</td>
+</tr>
+</tbody>
+</table>
+<p>A credential belongs in an environment variable that the template names
+(<code>sasl.password=${KAFKA_PASSWORD}</code>); the extension writes no value of a template to the log.</p>
+<p>On top of the template, a binding's consumer gets its <code>group.id</code>, a manual commit
+(<code>enable.auto.commit=false</code>) and its <code>max.poll.interval.ms</code>. The producer gets the partitioner
+<code>murmur2_random</code>, which hashes a key as a Java client does, unless the template names one.</p>
+<h3 id="group-protocol">The consumer group protocol<a class="headerlink" href="#group-protocol" title="Permanent link">&para;</a></h3>
+<p><code>group.protocol</code> is <code>classic</code>, <code>consumer</code> (the rebalance protocol of KIP-848) or <code>auto</code>, the
+default. This client has no question it could ask the cluster first, so <code>auto</code> starts with
+<code>consumer</code>, and a binding whose broker refuses it rejoins once with <code>classic</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>group.protocol=auto resolved to classic for topic 'ask-person' - the broker does not support the consumer rebalance protocol (...); rejoining with the classic protocol
+</code></pre></div>
+<p>A template that also sets <code>session.timeout.ms</code>, <code>heartbeat.interval.ms</code> or
+<code>partition.assignment.strategy</code>, which the consumer protocol does not allow, resolves <code>auto</code> to
+<code>classic</code> with a warning that names the keys.</p>
+<h2 id="health">Health<a class="headerlink" href="#health" title="Permanent link">&para;</a></h2>
+<p><code>kafka.health</code> speaks the health contract of the engines
+(<a href="../config-logging-actuators/">guide</a>): <code>type=info</code> answers the service and the cluster's address,
+<code>type=health</code> asks the cluster for its metadata.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nt">mandatory.health.dependencies</span><span class="p">:</span><span class="w"> </span><span class="s">'kafka.health'</span>
+</code></pre></div>
+<ul>
+<li>A cluster that answers is up: <code>{"status": "Kafka cluster is reachable", "topics": 3, ...}</code>.</li>
+<li>A cluster that does not answer within <code>kafka.health.timeout</code> is down, status 503:
+  <code>Kafka cluster is not reachable - &lt;the client's reason&gt;</code>. So is a configuration that no client
+  can be built from: <code>Kafka client configuration is unusable - ...</code>.</li>
+<li>Until the cluster has answered once, and for <code>kafka.health.startup.grace</code> after the start at
+  most, the function answers at once with <code>Kafka client is starting up</code> and asks the cluster
+  aside, so the first health check does not wait for a connection.</li>
+</ul>
+<p>The probe joins no group and needs no grant on a topic. It reads how the cluster is reached - the
+address and the security settings - from the consumer's template, or from the producer's in an
+application that only produces.</p>
+<h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>yaml.kafka.flow.adapter</code></td>
+<td>The location of the adapter file: <code>classpath:</code> the resources folder, <code>file:</code> an absolute path. Without it no consumer starts.</td>
+<td>(none)</td>
+</tr>
+<tr>
+<td><code>kafka.consumer.enabled</code></td>
+<td>A switch: <code>false</code> starts no consumer.</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>kafka.producer.enabled</code></td>
+<td>A switch: <code>false</code> starts no producer; <code>simple.kafka.notification</code> then answers that it is disabled, and a binding with a <code>dlq-topic</code> stops the start.</td>
+<td><code>true</code></td>
+</tr>
+<tr>
+<td><code>kafka.consumer.properties</code></td>
+<td>The location of the consumer's template.</td>
+<td><code>classpath:/kafka-consumer.properties</code></td>
+</tr>
+<tr>
+<td><code>kafka.producer.properties</code></td>
+<td>The location of the producer's template.</td>
+<td><code>classpath:/kafka-producer.properties</code></td>
+</tr>
+<tr>
+<td><code>kafka.flow.max.retries</code></td>
+<td>The attempts after the first for a record whose function fails.</td>
+<td><code>3</code></td>
+</tr>
+<tr>
+<td><code>kafka.flow.retry.backoff.ms</code></td>
+<td>The pause between two attempts, in milliseconds.</td>
+<td><code>500</code></td>
+</tr>
+<tr>
+<td><code>kafka.dlq.timeout.ms</code></td>
+<td>How long a dead-letter write may wait for the broker, in milliseconds.</td>
+<td><code>10000</code></td>
+</tr>
+<tr>
+<td><code>kafka.health.timeout</code></td>
+<td>How long the health probe waits for the cluster, a duration.</td>
+<td><code>5s</code></td>
+</tr>
+<tr>
+<td><code>kafka.health.startup.grace</code></td>
+<td>How long after the start the health function answers without waiting, a duration.</td>
+<td><code>30s</code></td>
+</tr>
+</tbody>
+</table>
+<p>A value that cannot be read stops the start by its key's name.</p>
+<h2 id="stopping">Stopping<a class="headerlink" href="#stopping" title="Permanent link">&para;</a></h2>
+<p>When the application stops, each binding stops polling - the record in work gets ten seconds to
+finish - and its consumer leaves its group at once, so its partitions move to the members that
+stay. The producer then waits ten seconds at most for the records in its queue.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>Kafka flow consumer for ask-person closed - left group inbox-dashboard
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>Kafka producer closed - buffered records delivered
+</code></pre></div>
+<p>A record that was in work and not committed comes again, to this application or to another member
+of its group.</p>
+<h2 id="log">What the log holds<a class="headerlink" href="#log" title="Permanent link">&para;</a></h2>
+<p>The extension writes a topic, a group, a route, an offset, a status and the client's reason for a
+failure. It writes <strong>no value of a record, no header of a record and no value of a template</strong>; a
+function's own error text is in its trace record, as for any function, and in no line of the
+adapter.</p>
+<p>The client's own lines are written through the application's logger, in the application's format,
+where the <a href="../log-masking/">log filter</a> reaches them. A client that cannot reach its broker reports
+every attempt - a consumer about twenty times a second. A line of one kind is therefore written
+once in 30 seconds, and the next one says how many it stands for:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>FAIL [rdkafka#consumer-2] [thrd:b:9092/bootstrap]: b:9092/bootstrap: Connect to ipv4#10.0.0.5:9092 failed: Connection refused (after 0ms in state CONNECT) (412 more of this kind in the last 30 s)
+</code></pre></div>
+<p>The client keeps trying by itself. A binding that started while its broker was down reads its
+topic when the broker is there, without a restart.</p>
+<h2 id="differences">Differences from the engines<a class="headerlink" href="#differences" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>The engines</th>
+<th>This pack</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A binding names a flow (<code>flow</code>, <code>flow://</code>) or a function (<code>task://</code>).</td>
+<td>A function only. A <code>flow</code> binding and a <code>flow://</code> target are refused by name.</td>
+</tr>
+<tr>
+<td>A <code>task://</code> function receives the record's value as its body and the record's headers as its headers.</td>
+<td>The function's body is the dataset - <code>header</code>, <code>metadata</code>, <code>body</code> - that an engine's flow receives.</td>
+</tr>
+<tr>
+<td><code>topic-pattern</code>, <code>partition</code>, <code>auto-commit</code>, <code>max-poll-records</code>, <code>schema.enabled</code> and the Schema Registry, field-level encryption, the header-name keys (<code>trace.id.header</code>, <code>correlation.id.header</code>, <code>traceparent.header</code>, per binding and as <code>kafka.*</code> settings), and a <code>subject</code> header on a publish.</td>
+<td>Not served by version 1, and each is refused by name when the application starts, or when the event is published.</td>
+</tr>
+<tr>
+<td>A body selector that is not in dot-bracket form loads and never matches.</td>
+<td>It is refused when the application starts.</td>
+</tr>
+<tr>
+<td><code>ttl</code> takes <code>s</code>, <code>m</code>, <code>h</code>, <code>d</code> in either letter case.</td>
+<td>The pack's one rule for a duration: <code>ms</code>, <code>s</code>, <code>m</code>, <code>h</code>, <code>d</code> in lower case.</td>
+</tr>
+<tr>
+<td>A regular expression is Java's.</td>
+<td>It is Python's; in the Node.js pack it is JavaScript's. The classes for a digit, a word character and a space are those of ASCII, as in Java.</td>
+</tr>
+<tr>
+<td>The Java engine asks the cluster whether it offers the consumer protocol.</td>
+<td><code>auto</code> tries it and falls back once, as the Rust engine does.</td>
+</tr>
+<tr>
+<td>A Java client's template.</td>
+<td>librdkafka's keys (<a href="#templates">above</a>).</td>
+</tr>
+</tbody>
+</table>
+<h2 id="limits">Limits of version 1<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>One record at a time for a binding.</strong> A function that takes long holds its topic's
+  partitions for that time. More throughput is more instances of the application in the same
+  group, which Kafka shares the partitions between.</li>
+<li><strong>At least once.</strong> A function sees a record again after a stop before the commit, and after a
+  rebalance that takes the partition while the record is in work.</li>
+<li><strong>A topic that is created after the application started</strong> is found when the client next asks
+  the cluster for its metadata, some seconds later.</li>
+<li><strong>The security settings were not run against a secured cluster.</strong> The extension was run against
+  a local broker without authentication: the round trip, the retries and the dead letter, a broker
+  that is down and comes back, and a broker without the consumer protocol. A template with SASL or
+  TLS settings is passed to the client as written.</li>
+</ul>
+<h2 id="live">Run its tests against a broker<a class="headerlink" href="#live" title="Permanent link">&para;</a></h2>
+<p><code>tests/test_minimalist_kafka.py</code> runs without a broker: the shared vectors, the runtime against a
+stand-in for the client, and the client itself against a port that refuses. One test needs a
+broker and is skipped without one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">KAFKA_TEST_SERVERS</span><span class="o">=</span><span class="m">127</span>.0.0.1:9092<span class="w"> </span>.venv/bin/pytest<span class="w"> </span>-q<span class="w"> </span>tests/test_minimalist_kafka.py
+</code></pre></div>
+<p>The <code>kafka-standalone</code> helper of the mercury-composable repository is such a broker. The test
+uses topics and groups of its own run.</p>
+<h2 id="related">Related<a class="headerlink" href="#related" title="Permanent link">&para;</a></h2>
+<ul>
+<li><a href="https://accenture.github.io/mercury-composable/guides/minimalist-kafka/">Minimalist Kafka</a> in
+  the engines' guides - the Java and Rust twins: flows, the Schema Registry, a topic pattern,
+  partition pinning, auto-commit.</li>
+<li><a href="../config-logging-actuators/">Configuration, Logging &amp; Actuators</a> - the health contract and
+  <code>mandatory.health.dependencies</code>.</li>
+<li><a href="../configuration-reference/">Configuration reference</a> - how a YAML file, a duration and a switch
+  are read.</li>
+<li><a href="../function-patterns/">Function Writing Patterns</a> - a function, its trace and its answers.</li>
+</ul>
+
+
+
+
+
+
+
+  
+  
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../rest-automation/" class="md-footer__link md-footer__link--prev" aria-label="Previous: REST Automation">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                REST Automation
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../config-logging-actuators/" class="md-footer__link md-footer__link--next" aria-label="Next: Configuration, Logging &amp; Actuators">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Configuration, Logging & Actuators
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Apache-2.0 &middot; a Mercury Composable polyglot wrapper — engines: <a href="https://accenture.github.io/mercury-composable/">Java</a> and <a href="https://github.com/Accenture/mercury">Rust</a>.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.footer", "navigation.indexes", "toc.follow", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
