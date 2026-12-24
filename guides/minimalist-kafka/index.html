@@ -2277,9 +2277,11 @@ default. This client has no question it could ask the cluster first, so <code>au
   most, the function answers at once with <code>Kafka client is starting up</code> and asks the cluster
   aside, so the first health check does not wait for a connection.</li>
 </ul>
-<p>The probe joins no group and needs no grant on a topic. It reads how the cluster is reached - the
-address and the security settings - from the consumer's template, or from the producer's in an
-application that only produces.</p>
+<p>The probe joins no group and needs no grant on a topic. It reads how the cluster is reached from
+the consumer's template, or from the producer's in an application that only produces:
+<code>bootstrap.servers</code>, <code>client.id</code>, the keys that begin with <code>security.</code>, <code>sasl.</code> and <code>ssl.</code>, and
+<code>enable.ssl.certificate.verification</code>. A template that switches the verification of the server's
+certificate off therefore gets a probe that does not verify either.</p>
 <h2 id="settings">Settings<a class="headerlink" href="#settings" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
