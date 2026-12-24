@@ -1,0 +1,82 @@
+# The Inbox dashboard's configuration (the engines' "resources" convention).
+# mercury-serve (and a direct `python inbox_dashboard.py`) loads resources/application.yml from the
+# resources folder next to the application file (this one), never from the working directory.
+# Any key can be overridden at run time with the engines' -D syntax, e.g.:
+#   mercury-serve extensions/inbox-dashboard/inbox_dashboard.py -Dinbox.store=postgres
+
+application.name: 'inbox-dashboard'
+info.app.description: 'Mercury Composable Inbox dashboard: the record of the questions an application asks a person, the answers and the comments'
+
+rest.server.port: 8093
+
+# text (default) | json (pretty-printed) | compact (single-line JSONL)
+log.format: text
+log.level: INFO
+
+# Actuator /health dependencies - the inbox with its rows by state, and the Kafka cluster it reads from.
+mandatory.health.dependencies: 'inbox.health, kafka.health'
+
+# Opt-in lists for the /env endpoint - nothing is ever dumped wholesale.
+show.env.variables: 'LOG_LEVEL'
+show.application.properties: 'application.name, rest.server.port, inbox.store, inbox.auth'
+
+# The API - the list, one message, the stream, the answer, a comment, the transcripts - is
+# resources/rest.yaml (the engines' REST automation), served by the host in front of this
+# process's functions.
+rest.automation: true
+
+# --- the two topics -----------------------------------------------------------------------------
+#
+# resources/kafka-flow-adapter.yaml binds the question topic and the notify topic to inbox.intake
+# under this application's consumer group (the pack's minimalist-kafka extension;
+# pip install 'mercury-composable[kafka]'). The cluster is KAFKA_BOOTSTRAP_SERVERS, or client
+# templates of your own in this folder. Without this key nothing reaches the inbox.
+yaml.kafka.flow.adapter: 'classpath:/kafka-flow-adapter.yaml'
+
+# --- the store ----------------------------------------------------------------------------------
+#
+# memory (development and the tests: the inbox is empty again after a restart, and there are no
+# transcripts) | postgres (a deployment: schema/postgres.sql applied once, in the database of the
+# transcript audit tables; pip install 'mercury-composable[postgres]'). The connection keys follow
+# the transcript audit store; the credential is a reference, resolved from the environment and
+# never logged.
+inbox.store: memory
+inbox.postgres.host: '${POSTGRES_HOST:127.0.0.1}'
+inbox.postgres.port: '${POSTGRES_PORT:5432}'
+inbox.postgres.database: '${POSTGRES_DB:mercury}'
+inbox.postgres.username: '${POSTGRES_USER:mercury}'
+inbox.postgres.password: '${POSTGRES_PASSWORD:}'
+inbox.postgres.ssl: true
+# the connect timeout and the server-side bound on a statement
+inbox.postgres.timeout.ms: 5000
+# how often the feed looks for changes that another instance wrote, beyond this instance's own wake-ups
+inbox.poll: 1s
+# how often open questions past their expiry are marked expired
+inbox.sweep: 15s
+# how long a question stays pending after an answer was submitted here before it is open again;
+# its answer message normally arrives within seconds
+inbox.pending.timeout: 5m
+
+# --- who is at the page -------------------------------------------------------------------------
+#
+# The identity function inbox.identity decides, and a field installation replaces it to integrate
+# its own identity provider. The sample: none (development - no sign-in; a page names its user in
+# the X-Inbox-User header) | oauth2 (an OAuth 2.0 access token validated against the issuer's
+# published keys; pip install 'mercury-composable[ask]'). A page signs a person in by Authorization
+# Code with PKCE - a public client in the browser - from the issuer and the client id that
+# GET /api/inbox/config names.
+inbox.auth: none
+inbox.oauth2.issuer: '${INBOX_OIDC_ISSUER:}'
+inbox.oauth2.audience: '${INBOX_OIDC_AUDIENCE:}'
+inbox.oauth2.jwks-url: '${INBOX_OIDC_JWKS_URL:}'
+inbox.oauth2.client-id: '${INBOX_OIDC_CLIENT_ID:}'
+inbox.oauth2.scopes: 'openid profile email'
+# how long a question's resume link may take to answer a reply
+inbox.reply.timeout: 10s
+inbox.title: 'Inbox'
+
+# OpenTelemetry forwarder (opt-in) - the engines' opentelemetry-forwarder twin.
+otel.forwarding: false
+otel.exporter.otlp.endpoint: '${OTLP_API_ENDPOINT:http://localhost:4318/v1/traces}'
+otel.exporter.otlp.headers: '${OTLP_AUTH_HEADER} ${OTLP_TOKEN}'
+otel.service.name: '${OTLP_SERVICE_NAME:inbox-dashboard}'

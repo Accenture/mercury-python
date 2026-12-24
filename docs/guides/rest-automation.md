@@ -337,6 +337,7 @@ examples:
 | `extensions/llm-helper` | `POST /api/llm/upload` → `llm.upload` | the bounded upload: documents saved for a model to read |
 | `extensions/ask-person` | the reply page and endpoint behind `ask.page`, `ask.wait`, `ask.reply`, `ask.config` | an HTML page with its status, JSON endpoints, two authentication functions (a person, or a channel app) leaving `who` and `via` in the session |
 | `extensions/agent-question` | the person's side behind `question.*` and `transcript.*` | the device stream as a streaming entry that opens at once and follows a feed, one authentication function on five entries, a response header transform |
+| `extensions/inbox-dashboard` | the inbox's API behind `inbox.*` | an identity function that the entries name and that every function also asks for itself, since a call relayed by an engine does not pass this file; a stream whose first event carries its cursor |
 
 ## Testing an entry
 

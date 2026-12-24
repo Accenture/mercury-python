@@ -1,0 +1,73 @@
+#
+# REST automation (the engines' rest.yaml) for the Inbox dashboard: its API, served by the pack's
+# host when application.yml sets rest.automation: true. Each entry maps a URL to a function of
+# this process, which receives the whole request as the engines' AsyncHttpRequest map;
+# POST /api/event and the actuators stay served as the engines' default entries. The
+# authentication function inbox.identity decides whether a request passes; each function then
+# asks it once more for who is at the page, since an engine that relays a call for the UI does
+# not pass this file. The sign-in configuration itself is open.
+#
+rest:
+  - service: "inbox.config"
+    methods: ['GET']
+    url: "/api/inbox/config"
+    timeout: 10s
+
+  - service: "inbox.messages"
+    methods: ['GET']
+    url: "/api/inbox/messages"
+    authentication: "inbox.identity"
+    timeout: 30s
+    tracing: true
+
+  - service: "inbox.message"
+    methods: ['GET']
+    url: "/api/inbox/messages/{id}"
+    authentication: "inbox.identity"
+    timeout: 30s
+    tracing: true
+
+  # the stream a connected device holds: the function opens it at once and follows the feed; its
+  # own idle allowance (a day, the head's x-ttl) replaces the entry's timeout once it is open
+  - service: "inbox.events"
+    methods: ['GET']
+    url: "/api/inbox/events"
+    authentication: "inbox.identity"
+    stream: true
+    headers: header_stream
+    timeout: 30s
+
+  - service: "inbox.answer"
+    methods: ['POST']
+    url: "/api/inbox/messages/{id}/answer"
+    authentication: "inbox.identity"
+    timeout: 60s
+    tracing: true
+
+  - service: "inbox.comment"
+    methods: ['POST']
+    url: "/api/inbox/messages/{id}/comments"
+    authentication: "inbox.identity"
+    timeout: 30s
+    tracing: true
+
+  - service: "inbox.transcripts"
+    methods: ['GET']
+    url: "/api/inbox/transcripts"
+    authentication: "inbox.identity"
+    timeout: 30s
+    tracing: true
+
+  - service: "inbox.transcript"
+    methods: ['GET']
+    url: "/api/inbox/transcripts/{conversation}"
+    authentication: "inbox.identity"
+    timeout: 30s
+    tracing: true
+
+headers:
+  - id: header_stream
+    response:
+      add:
+        # a reverse proxy must not buffer the stream
+        - "X-Accel-Buffering: no"
