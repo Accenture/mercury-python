@@ -1,7 +1,7 @@
 {
   "contract": "inbox-dashboard",
-  "version": 1,
-  "description": "The shared vectors of the packs' Inbox dashboard (RFC-0022 in mercury-composable, section 12 of draft-design-specs/ask-a-person-protocol.md): the pure half of extensions/inbox-dashboard, run by mercury-python and mercury-nodejs against the same file. intake_cases: a message as it was read from a topic, the topic and the instant give the row the inbox writes (every field but the change sequence and the message itself, which is kept as it came), or ignored for a type this version does not read, or the status and the exact error that refuses it. state_cases: steps on an empty memory store - intake, pending, reopen, sweep, comment - each with the changes it returns ([kind, id, state] in order, null when the step returns nothing), then the rows as they stand, the comments, and for the questions named in detail what one message shows. reply_cases: the request that answers a question, from its message, the answers and who answers - or the status and the error. answers_cases and comment_cases: the body of the answer call and of the comment call. query_cases: the parameters of GET /api/inbox/messages as a request wrote them give what is asked for, or the 400. page_cases: rows and queries give the ids of a page in order, the cursor of the older page and whether there may be more. replay_cases: rows and comments by their change sequence, a cursor and a page size give the replay. cursor_cases: where a device's stream starts, as text - null for a device that names no cursor, whose stream starts at the present. page_size_cases, time_cases, text_cases and id_cases: a page size, a time, the white space around a text and a message id, read by the one rule of both packs. like_cases: the pattern of the text search in the reference store. expired_cases: whether an expiry has passed at an instant. settings_cases: configuration values give the settings named - the store's connection by the names of the configuration, without its password - or the exact error that stops the start. A length is counted in Unicode code points.",
+  "version": 2,
+  "description": "The shared vectors of the packs' Inbox dashboard (RFC-0022 in mercury-composable, section 12 of draft-design-specs/ask-a-person-protocol.md): the pure half of extensions/inbox-dashboard, run by mercury-python and mercury-nodejs against the same file. intake_cases: a message as it was read from a topic, the topic and the instant give the row the inbox writes (every field but the change sequence and the message itself, which is kept as it came) - for a comment, the comment it keeps, every field but its number and its change sequence - or ignored for a type this version does not read, or the status and the exact error that refuses it. state_cases: steps on an empty memory store - intake, pending, reopen, sweep, comment (a comment message, one written here or one of another gateway) - each with the changes it returns ([kind, id, state] in order, null when the step returns nothing, and none for a comment the inbox holds), then the rows as they stand, the comments, and for the questions named in detail what one message shows. reply_cases: the request that answers a question, from its message, the answers and who answers - or the status and the error. comment_message_cases: a question as it was read, a person's text, whom it asks to follow up, who writes, a message id and the instant give the comment that is published, and what the inbox keeps it as. answers_cases and comment_cases: the body of the answer call and of the comment call. query_cases: the parameters of GET /api/inbox/messages as a request wrote them give what is asked for, or the 400. page_cases: rows and queries give the ids of a page in order, the cursor of the older page and whether there may be more. replay_cases: rows and comments by their change sequence, a cursor and a page size give the replay. cursor_cases: where a device's stream starts, as text - null for a device that names no cursor, whose stream starts at the present. page_size_cases, time_cases, text_cases and id_cases: a page size, a time, the white space around a text and a message id, read by the one rule of both packs. like_cases: the pattern of the text search in the reference store. expired_cases: whether an expiry has passed at an instant. settings_cases: configuration values give the settings named - the store's connection by the names of the configuration, without its password - or the exact error that stops the start. A length is counted in Unicode code points.",
   "intake_cases": [
     {
       "name": "a question",
@@ -704,22 +704,291 @@
       }
     },
     {
-      "name": "the reserved type of a later version is ignored",
+      "name": "a comment of another gateway",
       "message": {
         "spec": "ask-person/1",
         "type": "comment",
-        "id": "5a2b8c7d1e0f4936a7b8c9d0e1f2a3b4",
-        "time": "2026-12-22T08:02:40.120Z",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
         "graph_id": "contract-review",
         "correlation_id": "contract101",
-        "node": "report",
-        "summary": "The contract was sent back to the supplier with the accepted wording",
-        "details": "Clause 14 follows the supplier's draft.",
-        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06"
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
       },
       "topic": "notify-person",
       "now": "2026-12-22T07:31:00.000Z",
-      "ignored": true
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment that asks nobody to follow up",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        }
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": null,
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment whose refer_to is null asks nobody",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": null
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": null,
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment's text is kept as written, a name without the white space around it",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "  two lines\nof text ",
+        "by": {
+          "kind": " human ",
+          "id": "\u3000jane.doe ",
+          "via": "inbox-dashboard\n"
+        },
+        "refer_to": " sam.lee\t"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "jane.doe",
+        "text": "  two lines\nof text ",
+        "refer_to": "sam.lee",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "human",
+        "via": "inbox-dashboard",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment whose writer leaves a part out is by unknown",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "id": "autopilot"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "unknown",
+        "via": "unknown",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment whose writer names nothing is by unknown",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": 7,
+          "id": " ",
+          "via": null
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "unknown",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "unknown",
+        "via": "unknown",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment with a time at an offset is kept as its instant",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T08:41+01:00",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment has no node and no turn: neither is read",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human",
+        "node": 3,
+        "turn": -1
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
+    },
+    {
+      "name": "a comment on a topic of the installation's own",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "contracts.notify",
+      "now": "2026-12-22T07:31:00.000Z",
+      "comment": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "autopilot",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human",
+        "created_at": "2026-12-22T07:41:00.000Z",
+        "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "kind": "ai",
+        "via": "simple-inbox",
+        "received_at": "2026-12-22T07:31:00.000Z"
+      }
     },
     {
       "name": "a type that this version does not know is ignored",
@@ -1161,6 +1430,68 @@
       "now": "2026-12-22T07:31:00.000Z",
       "status": 400,
       "error": "a notification needs summary"
+    },
+    {
+      "name": "a comment that names no question",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "a comment needs question_id"
+    },
+    {
+      "name": "a comment without a text",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "a comment needs text"
+    },
+    {
+      "name": "a comment that names nobody",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "a comment needs by"
     },
     {
       "name": "a message without an id",
@@ -2531,6 +2862,211 @@
       "now": "2026-12-22T07:31:00.000Z",
       "status": 400,
       "error": "question_id must be 32 hexadecimal characters"
+    },
+    {
+      "name": "a comment's question that is no id",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "the first",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "question_id must be 32 hexadecimal characters"
+    },
+    {
+      "name": "a comment with an id in upper case",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3D9C1B7E2A5F48C06E1D4B8A9F0C7E25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "id must be 32 hexadecimal characters"
+    },
+    {
+      "name": "a comment's time without a zone",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "time must be an ISO-8601 time"
+    },
+    {
+      "name": "a comment with a blank case",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": " ",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "correlation_id must be a text that is not blank"
+    },
+    {
+      "name": "a blank text of a comment",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": " \n\t",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "text must be a text that is not blank"
+    },
+    {
+      "name": "a comment's text that is a number",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": 7,
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "text must be a text that is not blank"
+    },
+    {
+      "name": "a comment's writer that is a text",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": "autopilot",
+        "refer_to": "human"
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "by must be a map"
+    },
+    {
+      "name": "a blank refer_to of a comment",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": "  "
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "refer_to must be a text that is not blank"
+    },
+    {
+      "name": "a comment's refer_to that is a list",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+        "time": "2026-12-22T07:41:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "@human the knowledge base holds no earlier decision on a liability limit",
+        "by": {
+          "kind": "ai",
+          "id": "autopilot",
+          "via": "simple-inbox"
+        },
+        "refer_to": [
+          "human"
+        ]
+      },
+      "topic": "notify-person",
+      "now": "2026-12-22T07:31:00.000Z",
+      "status": 400,
+      "error": "refer_to must be a text that is not blank"
     }
   ],
   "state_cases": [
@@ -4698,28 +5234,47 @@
           ]
         },
         {
-          "comment": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
-          "author": "jane.doe",
-          "text": "Legal reviews it on Monday.",
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T08:03:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Legal reviews it on Monday.",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            }
+          },
           "now": "2026-12-22T08:03:00.000Z",
           "changes": [
             [
               "comment",
               1,
               null
-            ],
-            [
-              "message",
-              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
-              "open"
             ]
           ]
         },
         {
-          "comment": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
-          "author": "jane.doe",
-          "text": "Sam, can you take this?",
-          "refer_to": "sam.lee",
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+            "time": "2026-12-22T08:10:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
           "now": "2026-12-22T08:10:00.000Z",
           "changes": [
             [
@@ -4794,7 +5349,11 @@
           "author": "jane.doe",
           "text": "Legal reviews it on Monday.",
           "refer_to": null,
-          "created_at": "2026-12-22T08:03:00.000Z"
+          "created_at": "2026-12-22T08:03:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
         },
         {
           "id": 2,
@@ -4803,7 +5362,11 @@
           "author": "jane.doe",
           "text": "Sam, can you take this?",
           "refer_to": "sam.lee",
-          "created_at": "2026-12-22T08:10:00.000Z"
+          "created_at": "2026-12-22T08:10:00.000Z",
+          "message_id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
         }
       ],
       "detail": {
@@ -4821,7 +5384,7 @@
       }
     },
     {
-      "name": "a comment needs a question",
+      "name": "a comment on a message that is no question is kept and assigns nothing",
       "steps": [
         {
           "intake": {
@@ -4858,18 +5421,30 @@
           ]
         },
         {
-          "comment": "c41d07b2a9e84f13b6d5a0e7f2c98b14",
-          "author": "jane.doe",
-          "text": "Why?",
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T08:03:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "c41d07b2a9e84f13b6d5a0e7f2c98b14",
+            "text": "Why?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
           "now": "2026-12-22T08:03:00.000Z",
-          "changes": null
-        },
-        {
-          "comment": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
-          "author": "jane.doe",
-          "text": "Why?",
-          "now": "2026-12-22T08:03:00.000Z",
-          "changes": null
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ]
+          ]
         }
       ],
       "rows": [
@@ -4887,7 +5462,21 @@
           "updated_at": "2026-12-22T07:31:00.000Z"
         }
       ],
-      "comments": [],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "c41d07b2a9e84f13b6d5a0e7f2c98b14",
+          "author": "jane.doe",
+          "text": "Why?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T08:03:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
       "detail": {
         "c41d07b2a9e84f13b6d5a0e7f2c98b14": {
           "answer": null,
@@ -4992,10 +5581,22 @@
           ]
         },
         {
-          "comment": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
-          "author": "sam.lee",
-          "text": "Noted for the next review.",
-          "refer_to": "jane.doe",
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T08:10:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Noted for the next review.",
+            "by": {
+              "kind": "human",
+              "id": "sam.lee",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "jane.doe"
+          },
           "now": "2026-12-22T08:10:00.000Z",
           "changes": [
             [
@@ -5051,7 +5652,1811 @@
           "author": "sam.lee",
           "text": "Noted for the next review.",
           "refer_to": "jane.doe",
-          "created_at": "2026-12-22T08:10:00.000Z"
+          "created_at": "2026-12-22T08:10:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "a comment of another gateway, delivered twice, is kept once",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": []
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "detail": {
+        "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06": {
+          "answer": null,
+          "comments": [
+            1
+          ],
+          "notifications": [],
+          "resume_shown": false
+        }
+      }
+    },
+    {
+      "name": "the comment that comes back from the topic changes nothing",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T08:03:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T08:03:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": []
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "sam.lee",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T08:03:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "a comment that arrives before its question assigns it when it arrives",
+      "steps": [
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ]
+          ]
+        },
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 2,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 1,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T07:31:00.000Z"
+        }
+      ],
+      "detail": {
+        "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06": {
+          "answer": null,
+          "comments": [
+            1
+          ],
+          "notifications": [],
+          "resume_shown": false
+        }
+      }
+    },
+    {
+      "name": "a question that arrives answered is assigned by the comment that came before it",
+      "steps": [
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ]
+          ]
+        },
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "answer",
+            "id": "c41d07b2a9e84f13b6d5a0e7f2c98b14",
+            "time": "2026-12-22T08:02:11.482Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "answer",
+            "turn": 2,
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "answers": [
+              {
+                "id": "a1",
+                "value": "2",
+                "note": "Agreed with legal"
+              }
+            ],
+            "answered_by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            }
+          },
+          "topic": "notify-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "c41d07b2a9e84f13b6d5a0e7f2c98b14",
+              null
+            ]
+          ]
+        },
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "answered"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "answered",
+          "resume": false,
+          "answered_by": {
+            "kind": "human",
+            "id": "jane.doe",
+            "via": "inbox-dashboard"
+          },
+          "answered_at": "2026-12-22T08:02:11.482Z",
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": "c41d07b2a9e84f13b6d5a0e7f2c98b14",
+          "seq": 2,
+          "type": "answer",
+          "state": null,
+          "resume": false,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": null,
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T07:31:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 1,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T07:31:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "a question that arrives past its expiry is assigned by the comment that came before it",
+      "steps": [
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ]
+          ]
+        },
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-25T00:00:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "expired"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 2,
+          "type": "question",
+          "state": "expired",
+          "resume": false,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-25T00:00:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 1,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T07:31:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "of two comments that ask for a follow-up the later one decides when it arrives last",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 5,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "sam.lee",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:10:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "of two comments that ask for a follow-up the later one decides when it arrives first",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "sam.lee",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ],
+      "detail": {
+        "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06": {
+          "answer": null,
+          "comments": [
+            2,
+            1
+          ],
+          "notifications": [],
+          "resume_shown": false
+        }
+      }
+    },
+    {
+      "name": "of two comments that come before the question the later one assigns it",
+      "steps": [
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ]
+          ]
+        },
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "sam.lee",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 1,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T07:31:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T07:31:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "of two comments of one instant the greater message id decides",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "No - back to the agent.",
+            "by": {
+              "kind": "human",
+              "id": "sam.lee",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "ai"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 5,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "ai",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:10:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "sam.lee",
+          "text": "No - back to the agent.",
+          "refer_to": "ai",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "of two comments of one instant the greater message id decides, in the other order",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "No - back to the agent.",
+            "by": {
+              "kind": "human",
+              "id": "sam.lee",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "ai"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+            "time": "2026-12-22T07:50:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Sam, can you take this?",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "sam.lee"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "ai",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "sam.lee",
+          "text": "No - back to the agent.",
+          "refer_to": "ai",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Sam, can you take this?",
+          "refer_to": "sam.lee",
+          "created_at": "2026-12-22T07:50:00.000Z",
+          "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "a comment that asks nobody leaves the question with whom it is assigned to",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+            "time": "2026-12-22T08:10:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Legal reviews it on Monday.",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            }
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Legal reviews it on Monday.",
+          "refer_to": null,
+          "created_at": "2026-12-22T08:10:00.000Z",
+          "message_id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "a comment that names whom the question is assigned to changes no row",
+      "steps": [
+        {
+          "intake": {
+            "spec": "ask-person/1",
+            "type": "question",
+            "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "time": "2026-12-22T07:30:20.001Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "node": "ask",
+            "turn": 2,
+            "description": "Contract review: a clause needs the owner's decision",
+            "summary": "Clause 14 differs from the template",
+            "details": "The supplier's draft limits liability to the contract value.",
+            "items": [
+              {
+                "id": "a1",
+                "kind": "choice",
+                "prompt": "Which wording applies?",
+                "options": [
+                  {
+                    "value": "1",
+                    "label": "Keep the template"
+                  },
+                  {
+                    "value": "2",
+                    "label": "Accept the supplier's wording"
+                  }
+                ]
+              }
+            ],
+            "screening": "both",
+            "expires_at": "2026-12-24T07:30:20Z",
+            "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+            "resume": {
+              "method": "POST",
+              "url": "https://graphs.example.com/api/graph/contract-review",
+              "headers": {
+                "X-Correlation-Id": "contract101",
+                "X-Resume-Token": "v1.token-placeholder"
+              }
+            }
+          },
+          "topic": "ask-person",
+          "now": "2026-12-22T07:31:00.000Z",
+          "changes": [
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+            "time": "2026-12-22T07:41:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "@human the knowledge base holds no earlier decision on a liability limit",
+            "by": {
+              "kind": "ai",
+              "id": "autopilot",
+              "via": "simple-inbox"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:03:00.000Z",
+          "changes": [
+            [
+              "comment",
+              1,
+              null
+            ],
+            [
+              "message",
+              "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+              "open"
+            ]
+          ]
+        },
+        {
+          "comment": {
+            "spec": "ask-person/1",
+            "type": "comment",
+            "id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+            "time": "2026-12-22T08:10:00.000Z",
+            "graph_id": "contract-review",
+            "correlation_id": "contract101",
+            "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+            "text": "Still with you.",
+            "by": {
+              "kind": "human",
+              "id": "jane.doe",
+              "via": "inbox-dashboard"
+            },
+            "refer_to": "human"
+          },
+          "now": "2026-12-22T08:10:00.000Z",
+          "changes": [
+            [
+              "comment",
+              2,
+              null
+            ]
+          ]
+        }
+      ],
+      "rows": [
+        {
+          "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "seq": 3,
+          "type": "question",
+          "state": "open",
+          "resume": true,
+          "answered_by": null,
+          "answered_at": null,
+          "assigned_to": "human",
+          "pending_by": null,
+          "pending_at": null,
+          "updated_at": "2026-12-22T08:03:00.000Z"
+        }
+      ],
+      "comments": [
+        {
+          "id": 1,
+          "seq": 2,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "autopilot",
+          "text": "@human the knowledge base holds no earlier decision on a liability limit",
+          "refer_to": "human",
+          "created_at": "2026-12-22T07:41:00.000Z",
+          "message_id": "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25",
+          "kind": "ai",
+          "via": "simple-inbox",
+          "received_at": "2026-12-22T08:03:00.000Z"
+        },
+        {
+          "id": 2,
+          "seq": 4,
+          "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+          "author": "jane.doe",
+          "text": "Still with you.",
+          "refer_to": "human",
+          "created_at": "2026-12-22T08:10:00.000Z",
+          "message_id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+          "kind": "human",
+          "via": "inbox-dashboard",
+          "received_at": "2026-12-22T08:10:00.000Z"
         }
       ]
     }
@@ -5403,6 +7808,310 @@
       "who": "jane.doe",
       "status": 409,
       "error": "the question holds no resume link"
+    }
+  ],
+  "comment_message_cases": [
+    {
+      "name": "a comment",
+      "question": {
+        "spec": "ask-person/1",
+        "type": "question",
+        "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "time": "2026-12-22T07:30:20.001Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "node": "ask",
+        "turn": 2,
+        "description": "Contract review: a clause needs the owner's decision",
+        "summary": "Clause 14 differs from the template",
+        "details": "The supplier's draft limits liability to the contract value.",
+        "items": [
+          {
+            "id": "a1",
+            "kind": "choice",
+            "prompt": "Which wording applies?",
+            "options": [
+              {
+                "value": "1",
+                "label": "Keep the template"
+              },
+              {
+                "value": "2",
+                "label": "Accept the supplier's wording"
+              }
+            ]
+          }
+        ],
+        "screening": "both",
+        "expires_at": "2026-12-24T07:30:20Z",
+        "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "resume": {
+          "method": "POST",
+          "url": "https://graphs.example.com/api/graph/contract-review",
+          "headers": {
+            "X-Correlation-Id": "contract101",
+            "X-Resume-Token": "v1.token-placeholder"
+          }
+        }
+      },
+      "text": "Legal reviews it on Monday.",
+      "refer_to": null,
+      "who": "jane.doe",
+      "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+      "now": "2026-12-22T08:03:00.000Z",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+        "time": "2026-12-22T08:03:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "Legal reviews it on Monday.",
+        "by": {
+          "kind": "human",
+          "id": "jane.doe",
+          "via": "inbox-dashboard"
+        }
+      },
+      "kept": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "jane.doe",
+        "text": "Legal reviews it on Monday.",
+        "refer_to": null,
+        "created_at": "2026-12-22T08:03:00.000Z",
+        "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+        "kind": "human",
+        "via": "inbox-dashboard",
+        "received_at": "2026-12-22T08:03:00.000Z"
+      }
+    },
+    {
+      "name": "a comment that asks a person to follow up",
+      "question": {
+        "spec": "ask-person/1",
+        "type": "question",
+        "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "time": "2026-12-22T07:30:20.001Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "node": "ask",
+        "turn": 2,
+        "description": "Contract review: a clause needs the owner's decision",
+        "summary": "Clause 14 differs from the template",
+        "details": "The supplier's draft limits liability to the contract value.",
+        "items": [
+          {
+            "id": "a1",
+            "kind": "choice",
+            "prompt": "Which wording applies?",
+            "options": [
+              {
+                "value": "1",
+                "label": "Keep the template"
+              },
+              {
+                "value": "2",
+                "label": "Accept the supplier's wording"
+              }
+            ]
+          }
+        ],
+        "screening": "both",
+        "expires_at": "2026-12-24T07:30:20Z",
+        "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "resume": {
+          "method": "POST",
+          "url": "https://graphs.example.com/api/graph/contract-review",
+          "headers": {
+            "X-Correlation-Id": "contract101",
+            "X-Resume-Token": "v1.token-placeholder"
+          }
+        }
+      },
+      "text": "Sam, can you take this?",
+      "refer_to": "sam.lee",
+      "who": "jane.doe",
+      "id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+      "now": "2026-12-22T08:10:00.000Z",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+        "time": "2026-12-22T08:10:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "Sam, can you take this?",
+        "by": {
+          "kind": "human",
+          "id": "jane.doe",
+          "via": "inbox-dashboard"
+        },
+        "refer_to": "sam.lee"
+      },
+      "kept": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "jane.doe",
+        "text": "Sam, can you take this?",
+        "refer_to": "sam.lee",
+        "created_at": "2026-12-22T08:10:00.000Z",
+        "message_id": "b7a6c5d4e3f2401f9e8d7c6b5a493827",
+        "kind": "human",
+        "via": "inbox-dashboard",
+        "received_at": "2026-12-22T08:10:00.000Z"
+      }
+    },
+    {
+      "name": "a comment that hands the question to the agent",
+      "question": {
+        "spec": "ask-person/1",
+        "type": "question",
+        "id": "0123456789abcdef0123456789abcdef",
+        "time": "2026-12-22T07:40:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract102",
+        "node": "ask",
+        "turn": 2,
+        "description": "Contract review: a clause needs the owner's decision",
+        "summary": "Clause 9 names no notice period",
+        "details": "The supplier's draft limits liability to the contract value.",
+        "items": [
+          {
+            "id": "a1",
+            "kind": "choice",
+            "prompt": "Which wording applies?",
+            "options": [
+              {
+                "value": "1",
+                "label": "Keep the template"
+              },
+              {
+                "value": "2",
+                "label": "Accept the supplier's wording"
+              }
+            ]
+          }
+        ],
+        "screening": "both",
+        "expires_at": "2026-12-22T09:00:00Z",
+        "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "resume": {
+          "method": "POST",
+          "url": "https://graphs.example.com/api/graph/contract-review",
+          "headers": {
+            "X-Correlation-Id": "contract101",
+            "X-Resume-Token": "v1.token-placeholder"
+          }
+        }
+      },
+      "text": "@ai please look for an earlier decision",
+      "refer_to": "ai",
+      "who": "sam.lee",
+      "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+      "now": "2026-12-22T08:03:00.000Z",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+        "time": "2026-12-22T08:03:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract102",
+        "question_id": "0123456789abcdef0123456789abcdef",
+        "text": "@ai please look for an earlier decision",
+        "by": {
+          "kind": "human",
+          "id": "sam.lee",
+          "via": "inbox-dashboard"
+        },
+        "refer_to": "ai"
+      },
+      "kept": {
+        "question_id": "0123456789abcdef0123456789abcdef",
+        "author": "sam.lee",
+        "text": "@ai please look for an earlier decision",
+        "refer_to": "ai",
+        "created_at": "2026-12-22T08:03:00.000Z",
+        "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37",
+        "kind": "human",
+        "via": "inbox-dashboard",
+        "received_at": "2026-12-22T08:03:00.000Z"
+      }
+    },
+    {
+      "name": "the text is published as written",
+      "question": {
+        "spec": "ask-person/1",
+        "type": "question",
+        "id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "time": "2026-12-22T07:30:20.001Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "node": "ask",
+        "turn": 2,
+        "description": "Contract review: a clause needs the owner's decision",
+        "summary": "Clause 14 differs from the template",
+        "details": "The supplier's draft limits liability to the contract value.",
+        "items": [
+          {
+            "id": "a1",
+            "kind": "choice",
+            "prompt": "Which wording applies?",
+            "options": [
+              {
+                "value": "1",
+                "label": "Keep the template"
+              },
+              {
+                "value": "2",
+                "label": "Accept the supplier's wording"
+              }
+            ]
+          }
+        ],
+        "screening": "both",
+        "expires_at": "2026-12-24T07:30:20Z",
+        "conversation": "0f8e7d6c5b4a39281706f5e4d3c2b1a0",
+        "resume": {
+          "method": "POST",
+          "url": "https://graphs.example.com/api/graph/contract-review",
+          "headers": {
+            "X-Correlation-Id": "contract101",
+            "X-Resume-Token": "v1.token-placeholder"
+          }
+        }
+      },
+      "text": "  two lines\nof text ",
+      "refer_to": null,
+      "who": "jane.doe",
+      "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+      "now": "2026-12-22T08:03:00.000Z",
+      "message": {
+        "spec": "ask-person/1",
+        "type": "comment",
+        "id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+        "time": "2026-12-22T08:03:00.000Z",
+        "graph_id": "contract-review",
+        "correlation_id": "contract101",
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "text": "  two lines\nof text ",
+        "by": {
+          "kind": "human",
+          "id": "jane.doe",
+          "via": "inbox-dashboard"
+        }
+      },
+      "kept": {
+        "question_id": "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06",
+        "author": "jane.doe",
+        "text": "  two lines\nof text ",
+        "refer_to": null,
+        "created_at": "2026-12-22T08:03:00.000Z",
+        "message_id": "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36",
+        "kind": "human",
+        "via": "inbox-dashboard",
+        "received_at": "2026-12-22T08:03:00.000Z"
+      }
     }
   ],
   "answers_cases": [
@@ -8401,6 +11110,7 @@
         "oauth2_client_id": "",
         "oauth2_scopes": "openid profile email",
         "reply_timeout_ms": 10000,
+        "comment_topic": "notify-person",
         "title": "Inbox"
       }
     },
@@ -8440,6 +11150,7 @@
         "oauth2_client_id": "",
         "oauth2_scopes": "openid profile email",
         "reply_timeout_ms": 3000,
+        "comment_topic": "notify-person",
         "title": "Questions"
       }
     },
@@ -8471,6 +11182,7 @@
         "oauth2_client_id": "",
         "oauth2_scopes": "openid profile email",
         "reply_timeout_ms": 10000,
+        "comment_topic": "notify-person",
         "title": "Inbox"
       }
     },
@@ -8501,6 +11213,7 @@
         "oauth2_client_id": "",
         "oauth2_scopes": "openid profile email",
         "reply_timeout_ms": 10000,
+        "comment_topic": "notify-person",
         "title": "Inbox"
       }
     },
@@ -8561,6 +11274,7 @@
         "oauth2_client_id": "inbox-ui",
         "oauth2_scopes": "openid profile email",
         "reply_timeout_ms": 10000,
+        "comment_topic": "notify-person",
         "title": "Inbox"
       }
     },
@@ -8647,6 +11361,64 @@
         "inbox.store": "\u0085memory"
       },
       "error": "inbox.store must be memory or postgres"
+    },
+    {
+      "name": "a comment topic of the installation's own",
+      "values": {
+        "inbox.comment.topic": " contracts.notify\t"
+      },
+      "settings": {
+        "store": "memory",
+        "connection": {
+          "host": "127.0.0.1",
+          "port": 5432,
+          "database": "mercury",
+          "username": null,
+          "ssl": true,
+          "timeout_ms": 5000
+        },
+        "poll_ms": 1000,
+        "sweep_ms": 15000,
+        "pending_timeout_ms": 300000,
+        "auth": "none",
+        "oauth2_issuer": "",
+        "oauth2_audience": "",
+        "oauth2_jwks_url": "",
+        "oauth2_client_id": "",
+        "oauth2_scopes": "openid profile email",
+        "reply_timeout_ms": 10000,
+        "comment_topic": "contracts.notify",
+        "title": "Inbox"
+      }
+    },
+    {
+      "name": "a blank comment topic is the protocol's notify topic",
+      "values": {
+        "inbox.comment.topic": "  "
+      },
+      "settings": {
+        "store": "memory",
+        "connection": {
+          "host": "127.0.0.1",
+          "port": 5432,
+          "database": "mercury",
+          "username": null,
+          "ssl": true,
+          "timeout_ms": 5000
+        },
+        "poll_ms": 1000,
+        "sweep_ms": 15000,
+        "pending_timeout_ms": 300000,
+        "auth": "none",
+        "oauth2_issuer": "",
+        "oauth2_audience": "",
+        "oauth2_jwks_url": "",
+        "oauth2_client_id": "",
+        "oauth2_scopes": "openid profile email",
+        "reply_timeout_ms": 10000,
+        "comment_topic": "notify-person",
+        "title": "Inbox"
+      }
     }
   ]
 }

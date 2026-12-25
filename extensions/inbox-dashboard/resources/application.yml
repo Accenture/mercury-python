@@ -30,7 +30,8 @@ rest.automation: true
 # resources/kafka-flow-adapter.yaml binds the question topic and the notify topic to inbox.intake
 # under this application's consumer group (the pack's minimalist-kafka extension;
 # pip install 'mercury-composable[kafka]'). The cluster is KAFKA_BOOTSTRAP_SERVERS, or client
-# templates of your own in this folder. Without this key nothing reaches the inbox.
+# templates of your own in this folder. Without this key nothing reaches the inbox, and a comment
+# that is written here is not published.
 yaml.kafka.flow.adapter: 'classpath:/kafka-flow-adapter.yaml'
 
 # --- the store ----------------------------------------------------------------------------------
@@ -73,6 +74,9 @@ inbox.oauth2.client-id: '${INBOX_OIDC_CLIENT_ID:}'
 inbox.oauth2.scopes: 'openid profile email'
 # how long a question's resume link may take to answer a reply
 inbox.reply.timeout: 10s
+# where a comment that a person writes here is published, so that every gateway shows it: the
+# notify topic that every gateway reads, the one resources/kafka-flow-adapter.yaml binds
+inbox.comment.topic: 'notify-person'
 inbox.title: 'Inbox'
 
 # OpenTelemetry forwarder (opt-in) - the engines' opentelemetry-forwarder twin.

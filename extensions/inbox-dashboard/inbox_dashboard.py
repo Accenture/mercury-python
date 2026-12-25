@@ -1,9 +1,10 @@
 """
-The Inbox dashboard - a gateway of the ask-a-person protocol (RFC-0022 in mercury-composable,
+The Inbox dashboard - a gateway of the ask-a-person protocol (ADR-0043 in mercury-composable,
 ``draft-design-specs/ask-a-person-protocol.md``, sections 10 and 12) and the backend of the Inbox
 dashboard UI (RFC-0024). It keeps the record of every question, answer and notification that an
 engine publishes, sends a signed-in person's answer to a question's resume link, and keeps the
-comments people leave on a question.
+comments on a question: the ones people write here, which it publishes, and the ones of every
+other gateway.
 
 - **Intake.** The Kafka flow adapter of ``extensions/minimalist-kafka`` binds the question topic
   and the notify topic to ``inbox.intake``, under this application's consumer group. The function
@@ -11,6 +12,12 @@ comments people leave on a question.
   know, refuse another version - writes it to the inbox and wakes the feed. Messages have no order
   and may repeat, so a message whose id is known changes nothing and an answer may arrive before
   its question.
+- **Comments.** A comment is the protocol's fourth message type, which a gateway publishes to the
+  notify topic. One that a person writes here is published to ``inbox.comment.topic`` first and
+  kept then, under its message id; one that another gateway published arrives at the intake and
+  is kept the same way, so a comment that comes back from the topic changes nothing. A comment
+  that names whom it asks to follow up assigns its question: the latest such comment decides,
+  by the comment's time, whichever arrives first.
 - **States.** A question is ``open`` until a person submits an answer here (``pending``) or its
   answer message arrives (``answered``), whichever gateway collected the answer; it is ``expired``
   once ``expires_at`` has passed while it was open. A reply that the engine does not accept
@@ -34,7 +41,8 @@ comments people leave on a question.
 Run:  mercury-serve extensions/inbox-dashboard/inbox_dashboard.py -Dinbox.store=postgres
 
 The pure half - what the intake writes for a message, how a question's state moves, the request an
-answer sends, what the list is asked for and the page it returns - is held by
+answer sends, the comment a person's text is published as, what the list is asked for and the page
+it returns - is held by
 ``tests/vectors/inbox-dashboard-vectors.json``, the file that the Node.js twin holds too.
 """
 
@@ -46,7 +54,8 @@ import importlib.util
 import json
 import re
 import sys
-from collections.abc import Mapping, Sequence
+import uuid
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -91,6 +100,8 @@ SPEC = "ask-person/1"
 QUESTION = "question"
 ANSWER = "answer"
 NOTIFICATION = "notification"
+# the fourth type: a gateway's, kept with its question and not as a row of the inbox
+COMMENT = "comment"
 TYPES = (QUESTION, ANSWER, NOTIFICATION)
 OPEN = "open"
 PENDING = "pending"
@@ -100,6 +111,10 @@ STATES = (OPEN, PENDING, ANSWERED, EXPIRED)
 # what this gateway states as answered_by.via, and the kind of everyone who answers through it
 VIA = "inbox-dashboard"
 HUMAN = "human"
+# what a comment says of its writer when its ``by`` leaves a part out
+UNKNOWN = "unknown"
+# the version of schema/postgres.sql that the statements below are written for
+SCHEMA_VERSION = 2
 
 INTAKE_ROUTE = "inbox.intake"
 HEALTH_ROUTE = "inbox.health"
@@ -113,6 +128,9 @@ COMMENT_ROUTE = "inbox.comment"
 TRANSCRIPTS_ROUTE = "inbox.transcripts"
 TRANSCRIPT_ROUTE = "inbox.transcript"
 EVENTS_PATH = "/api/inbox/events"
+# the pack's Kafka extension publishes a comment, and answers when the broker has taken the record
+PUBLISH_ROUTE = "simple.kafka.notification"
+PUBLISH_TIMEOUT_MS = 10_000
 
 # what the identity function answers with, and the header a page names its user by in development
 SESSION_WHO = "who"
@@ -164,6 +182,8 @@ OAUTH2_JWKS_URL = "inbox.oauth2.jwks-url"
 OAUTH2_CLIENT_ID = "inbox.oauth2.client-id"
 OAUTH2_SCOPES = "inbox.oauth2.scopes"
 REPLY_TIMEOUT = "inbox.reply.timeout"
+COMMENT_TOPIC = "inbox.comment.topic"
+DEFAULT_COMMENT_TOPIC = "notify-person"
 TITLE = "inbox.title"
 ADAPTER = "yaml.kafka.flow.adapter"
 KEEP_ALIVE = "event.stream.keep.alive"
@@ -175,6 +195,7 @@ MISSING_POSTGRES = (
 # what a caller is told when the store cannot be read or written: a 503 by type, never the
 # store's own message
 _INBOX_UNAVAILABLE = "the inbox is not available"
+_NOT_PUBLISHED = "the comment could not be published"
 _TRANSCRIPTS_UNAVAILABLE = "the transcript audit store is not available"
 _KEEP_ALIVE_RULE = (
     f"{KEEP_ALIVE} must be a duration such as 30s, 2m or 500ms (seconds, ms, s, m, h, d), "
@@ -287,6 +308,8 @@ class Settings:
     oauth2_client_id: str
     oauth2_scopes: str
     reply_timeout_ms: int
+    # the notify topic that a comment written here is published to
+    comment_topic: str
     title: str
 
 
@@ -428,6 +451,7 @@ def load_settings(config: AppConfig) -> Settings:
         oauth2_client_id=client_id,
         oauth2_scopes=_text(config, OAUTH2_SCOPES, "openid profile email"),
         reply_timeout_ms=_timeout(config, REPLY_TIMEOUT, "10s"),
+        comment_topic=_text(config, COMMENT_TOPIC) or DEFAULT_COMMENT_TOPIC,
         title=_text(config, TITLE, "Inbox"),
     )
 
@@ -492,7 +516,10 @@ class Row:
 
 @dataclass(frozen=True)
 class Comment:
-    """A comment on a question, with the person asked to follow up when it names one."""
+    """A comment on a question, of this dashboard or of another gateway: who wrote it, of which
+    kind and through which gateway, its time as that gateway wrote it, whoever it asks to follow
+    up when it names one, and the id of the message it travelled as. A comment that schema
+    version 1 wrote has no message id: it was never published."""
 
     id: int
     seq: int
@@ -501,13 +528,29 @@ class Comment:
     text: str
     refer_to: str | None
     created_at: str
+    message_id: str | None = None
+    kind: str | None = None
+    via: str | None = None
+    received_at: str | None = None
 
     def public(self) -> dict[str, Any]:
         return {
             "id": self.id, "seq": self.seq, "question_id": self.question_id,
             "author": self.author, "text": self.text, "refer_to": self.refer_to,
-            "created_at": self.created_at,
+            "created_at": self.created_at, "message_id": self.message_id, "kind": self.kind,
+            "via": self.via, "received_at": self.received_at,
         }  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Commented:
+    """What writing a comment answers with: the comment as the inbox holds it, its question's
+    row as it stands - None while the question has not arrived - and what the write changed, in
+    order: nothing for a comment whose message id the inbox holds."""
+
+    comment: Comment
+    question: Row | None
+    changes: list[Row | Comment]
 
 
 @dataclass(frozen=True)
@@ -550,6 +593,7 @@ _NEEDS = {
     QUESTION: ("description", "summary", "items", "screening", "expires_at", "resume"),
     ANSWER: ("question_id", "answers", "answered_by"),
     NOTIFICATION: ("summary",),
+    COMMENT: ("question_id", "text", "by"),
 }
 
 
@@ -647,10 +691,9 @@ def _check_notification(message: Mapping[str, Any]) -> None:
         raise _bad("question_id must be 32 hexadecimal characters")
 
 
-def row_fields(message: Mapping[str, Any], topic: str, now: str) -> dict[str, Any]:
-    """The row an accepted message is written as - every field of a ``Row`` but its change
-    sequence - or an AppException(400) naming what the inbox cannot keep. A question starts
-    ``open``; what its state is when it is written is the store's to settle."""
+def _identity(message: Mapping[str, Any]) -> tuple[str, str]:
+    """What every message the inbox keeps is known by: its id, and its time as a stamp - or an
+    AppException(400). Its graph and its case are texts that say something."""
     message_id = message.get("id")
     if not isinstance(message_id, str) or not MESSAGE_ID.fullmatch(message_id):
         raise _bad("id must be 32 hexadecimal characters")
@@ -660,6 +703,63 @@ def row_fields(message: Mapping[str, Any], topic: str, now: str) -> dict[str, An
     for name in ("graph_id", "correlation_id"):
         if not _said(message.get(name)):
             raise _bad(f"{name} must be a text that is not blank")
+    return message_id, sent_at
+
+
+def _part(by: Mapping[str, Any], name: str) -> str:
+    """A part of a comment's ``by`` - who, of which kind, through which gateway - without the
+    white space around it, or ``unknown`` when the comment leaves it out."""
+    value = by.get(name)
+    return _trimmed(value) if isinstance(value, str) and _said(value) else UNKNOWN
+
+
+def comment_fields(message: Mapping[str, Any], now: str) -> dict[str, Any]:
+    """The comment an accepted comment message is written as - every field of a ``Comment`` but
+    its number and its change sequence - or an AppException(400) naming what the inbox cannot
+    keep. The text is kept as written; a name is kept without the white space around it."""
+    message_id, sent_at = _identity(message)
+    question_id = message.get("question_id")
+    if not isinstance(question_id, str) or not MESSAGE_ID.fullmatch(question_id):
+        raise _bad("question_id must be 32 hexadecimal characters")
+    text = message.get("text")
+    if not _said(text):
+        raise _bad("text must be a text that is not blank")
+    by = message.get("by")
+    if not isinstance(by, Mapping):
+        raise _bad("by must be a map")
+    refer_to = message.get("refer_to")
+    if refer_to is not None and not _said(refer_to):
+        raise _bad("refer_to must be a text that is not blank")
+    return {
+        "question_id": question_id, "author": _part(by, "id"), "text": str(text),
+        "refer_to": None if refer_to is None else _trimmed(str(refer_to)),
+        "created_at": sent_at, "message_id": message_id, "kind": _part(by, "kind"),
+        "via": _part(by, "via"), "received_at": now,
+    }  # fmt: skip
+
+
+def comment_message(
+    question: Row, text: str, refer_to: str | None, who: str, message_id: str, now: str
+) -> dict[str, Any]:
+    """The comment a person's text is published as: the protocol's ``comment`` message for the
+    question, by that person through this gateway, with whoever it asks to follow up when it
+    names one."""
+    message: dict[str, Any] = {
+        "spec": SPEC, "type": COMMENT, "id": message_id, "time": now,
+        "graph_id": question.graph_id, "correlation_id": question.correlation_id,
+        "question_id": question.id, "text": text,
+        "by": {"kind": HUMAN, "id": who, "via": VIA},
+    }  # fmt: skip
+    if refer_to is not None:
+        message["refer_to"] = refer_to
+    return message
+
+
+def row_fields(message: Mapping[str, Any], topic: str, now: str) -> dict[str, Any]:
+    """The row an accepted message is written as - every field of a ``Row`` but its change
+    sequence - or an AppException(400) naming what the inbox cannot keep. A question starts
+    ``open``; what its state is when it is written is the store's to settle."""
+    message_id, sent_at = _identity(message)
     node = message.get("node")
     if node is not None and not isinstance(node, str):
         raise _bad("node must be text")
@@ -696,21 +796,25 @@ def expired(expires_at: str | None, now: str) -> bool:
 
 
 def settle_question(
-    fields: Mapping[str, Any], answer: tuple[Any, str] | None, now: str
-) -> dict[str, Any]:
+    fields: Mapping[str, Any], answer: tuple[Any, str] | None, now: str,
+    assigned_to: str | None = None,
+) -> dict[str, Any]:  # fmt: skip
     """A question's row as it is first written. Its answer may have arrived before it - then the
     question is answered at once, by who the answer names and at the answer's time - and it may
-    arrive past its expiry. In both cases the wait is over and the resume link is not kept."""
+    arrive past its expiry. In both cases the wait is over and the resume link is not kept. A
+    comment may have arrived before it too: the question is assigned to whoever the latest
+    comment that asks for a follow-up names."""
     if answer is not None:
         answered_by, answered_at = answer
         return {
             **fields, "state": ANSWERED, "message": without_resume(fields["message"]),
             "answered_by": dict(answered_by) if isinstance(answered_by, Mapping) else None,
-            "answered_at": answered_at,
+            "answered_at": answered_at, "assigned_to": assigned_to,
         }  # fmt: skip
     if expired(fields["expires_at"], now):
-        return {**fields, "state": EXPIRED, "message": without_resume(fields["message"])}
-    return dict(fields)
+        return {**fields, "state": EXPIRED, "message": without_resume(fields["message"]),
+                "assigned_to": assigned_to}  # fmt: skip
+    return {**fields, "assigned_to": assigned_to}
 
 
 def reply_request(
@@ -943,8 +1047,9 @@ class InboxStore(Protocol):
     async def intake(self, fields: Mapping[str, Any], now: str) -> list[Row]:
         """Write an accepted message and return the rows it changed: none for a message whose id
         the inbox holds; the row, and for an answer its question's row when that row changes. A
-        question is written by ``settle_question``. A question's answer is the earliest answer
-        message that names it, by the message's time and then its id, whichever arrives first."""
+        question is written by ``settle_question``, assigned to whoever the latest comment that
+        asks for a follow-up names. A question's answer is the earliest answer message that
+        names it, by the message's time and then its id, whichever arrives first."""
         ...
     async def pending(self, question_id: str, who: str, now: str) -> Row | None:
         """Mark an open question that has not expired as pending, by the person who submitted;
@@ -957,10 +1062,12 @@ class InboxStore(Protocol):
         """Return to open every question that has been pending since before the instant, then
         mark every open question whose expiry has passed as expired, without its resume link."""
         ...
-    async def comment(self, question_id: str, author: str, text: str, refer_to: str | None,
-                      now: str) -> tuple[Comment, Row] | None:
-        """Add a comment to a question and, when it names a person, assign the question to that
-        person; None when the inbox holds no such question."""
+    async def comment(self, fields: Mapping[str, Any], now: str) -> Commented:
+        """Write a comment - one written here or one read from the notify topic - under its
+        message id: a comment whose message id the inbox holds changes nothing. Its question may
+        not have arrived. A question that is there is assigned to whoever the latest comment
+        that asks for a follow-up names - by the comment's time, then its message id - when
+        that is not who it is assigned to."""
         ...
     async def get(self, message_id: str) -> Row | None: ...
     async def detail(self, message_id: str) -> Detail | None: ...
@@ -1043,6 +1150,15 @@ class MemoryInboxStore:
                    if row.type == ANSWER and row.question_id == question_id]  # fmt: skip
         return min(answers, key=lambda row: (row.sent_at, row.id), default=None)
 
+    def _referred(self, question_id: str) -> str | None:
+        """Whoever the latest comment that asks for a follow-up names: by the comment's time,
+        then its message id, then the order it was written in."""
+        asking = [comment for comment in self._comments
+                  if comment.question_id == question_id and comment.refer_to is not None]  # fmt: skip
+        latest = max(asking, default=None,
+                     key=lambda comment: (comment.created_at, comment.message_id or "", comment.id))  # fmt: skip
+        return None if latest is None else latest.refer_to
+
     def put_conversation(
         self, conversation: Mapping[str, Any], turns: Sequence[Mapping[str, Any]]
     ) -> None:
@@ -1059,7 +1175,7 @@ class MemoryInboxStore:
         if fields["type"] == QUESTION:
             answer = self._answer_of(fields["id"])
             found = None if answer is None else (answer.message.get("answered_by"), answer.sent_at)
-            written = settle_question(fields, found, now)
+            written = settle_question(fields, found, now, self._referred(fields["id"]))
         row = self._keep(Row(seq=self._bump(), **written))
         changed = [row]
         question = self._rows.get(row.question_id or "") if row.type == ANSWER else None
@@ -1106,18 +1222,26 @@ class MemoryInboxStore:
                     updated_at=now)))  # fmt: skip
         return changed
 
-    async def comment(  # NOSONAR - async by contract: inbox.comment awaits it
-        self, question_id: str, author: str, text: str, refer_to: str | None, now: str
-    ) -> tuple[Comment, Row] | None:
-        row = self._rows.get(question_id)
-        if row is None or row.type != QUESTION:
-            return None
-        comment = Comment(id=len(self._comments) + 1, seq=self._bump(), question_id=question_id,
-                          author=author, text=text, refer_to=refer_to, created_at=now)  # fmt: skip
+    async def comment(  # NOSONAR - async by contract: the intake and inbox.comment await it
+        self, fields: Mapping[str, Any], now: str
+    ) -> Commented:
+        question = self._rows.get(fields["question_id"])
+        if question is not None and question.type != QUESTION:
+            question = None
+        held = next((comment for comment in self._comments
+                     if comment.message_id == fields["message_id"]), None)  # fmt: skip
+        if held is not None:
+            return Commented(held, question, [])
+        comment = Comment(id=len(self._comments) + 1, seq=self._bump(), **fields)
         self._comments.append(comment)
-        if refer_to is not None:
-            row = self._keep(_changed(row, seq=self._bump(), assigned_to=refer_to, updated_at=now))
-        return comment, row
+        changes: list[Row | Comment] = [comment]
+        asked = self._referred(comment.question_id)
+        if question is not None and asked is not None and asked != question.assigned_to:
+            question = self._keep(
+                _changed(question, seq=self._bump(), assigned_to=asked, updated_at=now)
+            )
+            changes.append(question)
+        return Commented(comment, question, changes)
 
     async def get(  # NOSONAR - async by contract: the API awaits it
         self, message_id: str
@@ -1132,7 +1256,9 @@ class MemoryInboxStore:
             return None
         if row.type != QUESTION:
             return Detail(row, None, [], [])
-        comments = [comment for comment in self._comments if comment.question_id == message_id]
+        comments = sorted(
+            (comment for comment in self._comments if comment.question_id == message_id),
+            key=lambda comment: (comment.created_at, comment.id))  # fmt: skip
         notifications = sorted(
             (other for other in self._rows.values()
              if other.type == NOTIFICATION and other.question_id == message_id),
@@ -1193,7 +1319,11 @@ COLUMNS = (
     "sent_at, received_at, state, screening, expires_at, updated_at, assigned_to, pending_by, "
     "pending_at, answered_by, answered_at"
 )
-COMMENT_COLUMNS = "id, seq, question_id, author, text, refer_to, created_at"
+COMMENT_COLUMNS = (
+    "id, seq, question_id, author, text, refer_to, created_at, message_id, kind, via, received_at"
+)
+# the newest version of the schema that was applied: the store opens on SCHEMA_VERSION or later
+SQL_SCHEMA = "SELECT COALESCE(max(version), 0) FROM inbox_schema"
 SQL_LOCK = "SELECT pg_advisory_xact_lock(%s)"
 # one snapshot for the statements of a read: the rows and the comments after a cursor are read as
 # of one instant
@@ -1205,10 +1335,10 @@ SQL_ANSWER_OF = (
 SQL_INSERT = (
     "INSERT INTO inbox (id, seq, type, question_id, graph_id, correlation_id, node, turn, topic, "
     "summary, message, sent_at, received_at, state, screening, expires_at, updated_at, "
-    "answered_by, answered_at) "
+    "answered_by, answered_at, assigned_to) "
     "VALUES (%s, nextval('inbox_seq'), %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, "
     "%s::timestamptz, %s::timestamptz, %s, %s, %s::timestamptz, %s::timestamptz, %s::jsonb, "
-    f"%s::timestamptz) ON CONFLICT (id) DO NOTHING RETURNING {COLUMNS}"
+    f"%s::timestamptz, %s) ON CONFLICT (id) DO NOTHING RETURNING {COLUMNS}"
 )
 SQL_MARK_ANSWERED = (
     "UPDATE inbox SET seq = nextval('inbox_seq'), state = 'answered', answered_by = %s::jsonb, "
@@ -1240,9 +1370,19 @@ SQL_SWEEP_EXPIRED = (
     f"RETURNING {COLUMNS}"
 )
 SQL_QUESTION = f"SELECT {COLUMNS} FROM inbox WHERE id = %s AND type = 'question'"
+# a comment is kept once, under its message id: the write looks for it first, inside the lock
+SQL_COMMENT_HELD = f"SELECT {COMMENT_COLUMNS} FROM inbox_comment WHERE message_id = %s"
 SQL_COMMENT = (
-    "INSERT INTO inbox_comment (seq, question_id, author, text, refer_to, created_at) "
-    f"VALUES (nextval('inbox_seq'), %s, %s, %s, %s, %s::timestamptz) RETURNING {COMMENT_COLUMNS}"
+    "INSERT INTO inbox_comment (seq, question_id, author, text, refer_to, created_at, message_id, "
+    "kind, via, received_at) "
+    "VALUES (nextval('inbox_seq'), %s, %s, %s, %s, %s::timestamptz, %s, %s, %s, %s::timestamptz) "
+    f"RETURNING {COMMENT_COLUMNS}"
+)
+# whoever the latest comment that asks for a follow-up names: by the comment's time, then its
+# message id - a comment of schema version 1 has none and comes first - then its number
+SQL_REFERRED = (
+    "SELECT refer_to FROM inbox_comment WHERE question_id = %s AND refer_to IS NOT NULL "
+    "ORDER BY created_at DESC, message_id DESC NULLS LAST, id DESC LIMIT 1"
 )
 SQL_ASSIGN = (
     "UPDATE inbox SET seq = nextval('inbox_seq'), assigned_to = %s, updated_at = %s::timestamptz "
@@ -1355,10 +1495,12 @@ def row_from_record(record: Sequence[Any]) -> Row:
 
 
 def comment_from_record(record: Sequence[Any]) -> Comment:
-    comment_id, seq, question_id, author, text, refer_to, created_at = record
+    (comment_id, seq, question_id, author, text, refer_to, created_at, message_id, kind, via,
+     received_at) = record  # fmt: skip
     return Comment(id=int(comment_id), seq=int(seq), question_id=str(question_id),
                    author=str(author), text=str(text), refer_to=refer_to,
-                   created_at=_stamp(created_at) or "")  # fmt: skip
+                   created_at=_stamp(created_at) or "", message_id=message_id, kind=kind,
+                   via=via, received_at=_stamp(received_at))  # fmt: skip
 
 
 def conversation_from_record(record: Sequence[Any]) -> dict[str, Any]:
@@ -1403,7 +1545,16 @@ def insert_parameters(fields: Mapping[str, Any]) -> tuple[Any, ...]:
         fields["correlation_id"], fields["node"], fields["turn"], fields["topic"],
         fields["summary"], _compact(fields["message"]), fields["sent_at"], fields["received_at"],
         fields["state"], fields["screening"], fields["expires_at"], fields["updated_at"],
-        _compact(fields.get("answered_by")), fields.get("answered_at"),
+        _compact(fields.get("answered_by")), fields.get("answered_at"), fields.get("assigned_to"),
+    )  # fmt: skip
+
+
+def comment_parameters(fields: Mapping[str, Any]) -> tuple[Any, ...]:
+    """The values of SQL_COMMENT for a comment's fields, in the statement's order."""
+    return (
+        fields["question_id"], fields["author"], fields["text"], fields["refer_to"],
+        fields["created_at"], fields["message_id"], fields["kind"], fields["via"],
+        fields["received_at"],
     )  # fmt: skip
 
 
@@ -1438,10 +1589,19 @@ class PostgresInboxStore:
         """Open the pool and check its first connection. The pool is opened without waiting:
         psycopg_pool closes a pool whose wait gives up, and a closed pool cannot be opened again.
         Opened this way it keeps connecting in the background, and the check of the first
-        connection raises without closing it (the transcript audit store's rule)."""
+        connection raises without closing it (the transcript audit store's rule). The schema
+        that was applied is the version the statements are written for, or a later one: an
+        earlier one stops the boot by name, since its first comment would fail on a column."""
         await self._pool.open(wait=False)
         async with self._pool.connection(timeout=self._timeout_s) as connection:
             await connection.execute("SELECT 1")
+            found = await _records(connection, SQL_SCHEMA, ())
+        version = int(found[0][0]) if found and found[0][0] is not None else 0
+        if version < SCHEMA_VERSION:
+            raise InboxError(
+                f"the inbox's schema is version {version} and this dashboard needs version "
+                f"{SCHEMA_VERSION} - apply schema/postgres.sql, which is safe to repeat"
+            )
 
     async def close(self) -> None:
         await self._pool.close()
@@ -1466,7 +1626,8 @@ class PostgresInboxStore:
             if fields["type"] == QUESTION:
                 found = await _records(connection, SQL_ANSWER_OF, (fields["id"],))
                 answer = (_json(found[0][0]), _stamp(found[0][1]) or "") if found else None
-                written = settle_question(fields, answer, now)
+                asked = await _records(connection, SQL_REFERRED, (fields["id"],))
+                written = settle_question(fields, answer, now, asked[0][0] if asked else None)
             inserted = await _records(connection, SQL_INSERT, insert_parameters(written))
             if not inserted:
                 return []
@@ -1496,18 +1657,25 @@ class PostgresInboxStore:
             lapsed = await _records(connection, SQL_SWEEP_EXPIRED, (now, now))
         return [row_from_record(record) for record in (*reopened, *lapsed)]
 
-    async def comment(self, question_id: str, author: str, text: str, refer_to: str | None,
-                      now: str) -> tuple[Comment, Row] | None:
+    async def comment(self, fields: Mapping[str, Any], now: str) -> Commented:
         async with self._pool.connection() as connection:
             await connection.execute(SQL_LOCK, (WRITE_LOCK,))
-            question = await _records(connection, SQL_QUESTION, (question_id,))
-            if not question:
-                return None
-            written = await _records(connection, SQL_COMMENT,
-                                     (question_id, author, text, refer_to, now))
-            if refer_to is not None:
-                question = await _records(connection, SQL_ASSIGN, (refer_to, now, question_id))
-        return comment_from_record(written[0]), row_from_record(question[0])
+            found = await _records(connection, SQL_QUESTION, (fields["question_id"],))
+            question = row_from_record(found[0]) if found else None
+            held = await _records(connection, SQL_COMMENT_HELD, (fields["message_id"],))
+            if held:
+                return Commented(comment_from_record(held[0]), question, [])
+            written = await _records(connection, SQL_COMMENT, comment_parameters(fields))
+            comment = comment_from_record(written[0])
+            changes: list[Row | Comment] = [comment]
+            if question is not None:
+                asked = await _records(connection, SQL_REFERRED, (question.id,))
+                named = asked[0][0] if asked else None
+                if named is not None and named != question.assigned_to:
+                    marked = await _records(connection, SQL_ASSIGN, (named, now, question.id))
+                    question = row_from_record(marked[0])
+                    changes.append(question)
+        return Commented(comment, question, changes)
 
     async def get(self, message_id: str) -> Row | None:
         rows = await self._rows(SQL_GET, (message_id,))
@@ -1748,9 +1916,10 @@ def _in_a_line(text: str) -> str:
 async def intake(_headers: dict[str, str], body: Body) -> Any:
     """Take a record of the question topic or the notify topic from the Kafka flow adapter: the
     dataset an engine's flow receives, whose ``body`` is the message and whose ``metadata`` names
-    the topic. An accepted message is written and the feed is woken; a type this version does
-    not read is ignored; a message that is refused answers 400 with the reason, which the
-    adapter's retries end in the binding's dead-letter topic."""
+    the topic. An accepted message is written - a question, an answer or a notification as a
+    row, a comment with its question - and the feed is woken; a type this version does not read
+    is ignored; a message that is refused answers 400 with the reason, which the adapter's
+    retries end in the binding's dead-letter topic."""
     dataset = body if isinstance(body, Mapping) else {}
     message = dataset.get("body")
     metadata = dataset.get("metadata")
@@ -1762,24 +1931,32 @@ async def intake(_headers: dict[str, str], body: Body) -> Any:
     if verdict == "refuse" or not isinstance(message, Mapping):
         log.warning("Intake refused a message - %s", _in_a_line(reason or ""))
         raise _bad(reason or "the message is not a JSON object")
+    kind = str(message["type"])
     now = now_stamp()
     try:
-        fields = row_fields(message, topic if isinstance(topic, str) else "", now)
+        if kind == COMMENT:
+            fields = comment_fields(message, now)
+        else:
+            fields = row_fields(message, topic if isinstance(topic, str) else "", now)
     except AppException as refused:
-        log.warning("Intake refused a %s - %s", message["type"], _in_a_line(refused.message))
+        log.warning("Intake refused a %s - %s", kind, _in_a_line(refused.message))
         raise
+    changed: Sequence[Change]
     try:
-        changed = await store().intake(fields, now)
+        if kind == COMMENT:
+            changed = (await store().comment(fields, now)).changes
+        else:
+            changed = await store().intake(fields, now)
     except Exception as exc:  # noqa: BLE001
         # the adapter retries, and its dead-letter topic keeps what the retries do not write
         log.warning("Intake could not write the inbox - %s", failure(exc))
         raise AppException(503, _INBOX_UNAVAILABLE) from None
+    message_id = str(message["id"])
     if changed:
         _feed.kick()
-        log.info("Intake took %s %s of graph %s", fields["type"], fields["id"],
-                 _in_a_line(fields["graph_id"]))  # fmt: skip
-    return {"accepted": True, "type": fields["type"], "id": fields["id"],
-            "changed": len(changed)}  # fmt: skip
+        log.info("Intake took %s %s of graph %s", kind, message_id,
+                 _in_a_line(str(message["graph_id"])))  # fmt: skip
+    return {"accepted": True, "type": kind, "id": message_id, "changed": len(changed)}
 
 
 @preload(route=HEALTH_ROUTE, instances=5, private=True)
@@ -2186,26 +2363,67 @@ async def inbox_answer(_headers: dict[str, str], body: Body) -> Any:
     return _json_reply({"message": shown.public(), "outcome": {"status": status, "body": answer}})
 
 
+async def publish_comment(message: Mapping[str, Any], topic: str) -> None:
+    """Hand a comment to the pack's Kafka extension for the notify topic, with the record headers
+    of the protocol - the type, the version and the graph. The extension answers when the broker
+    has taken the record; an AppException(503) when it has not, logged by the status or the type
+    of the failure and never by the comment."""
+    headers = {"topic": topic, "type": COMMENT, "spec": SPEC,
+               "graph_id": str(message["graph_id"])}  # fmt: skip
+    post_office = PostOffice(registry=default_registry)
+    try:
+        taken = await post_office.request(PUBLISH_ROUTE, dict(message), headers=headers,
+                                          timeout_ms=PUBLISH_TIMEOUT_MS)  # fmt: skip
+    except Exception as exc:  # noqa: BLE001
+        # the publisher could not be asked: nothing was published as far as this call knows
+        log.warning("A comment could not be published - %s", failure(exc))
+        raise AppException(503, _NOT_PUBLISHED) from None
+    if taken.has_error():
+        log.warning("A comment could not be published - the publisher answered %d",
+                    taken.get_status())  # fmt: skip
+        raise AppException(503, _NOT_PUBLISHED)
+
+
+# what publishes a comment that was written here: the function above once the Kafka extension is
+# adopted, and nothing in an application that reads no topic - its comments stay in it
+_publisher: Callable[[Mapping[str, Any], str], Awaitable[None]] | None = None
+
+
 @preload(route=COMMENT_ROUTE, instances=INSTANCES)
 async def inbox_comment(_headers: dict[str, str], body: Body) -> Any:
     """``POST /api/inbox/messages/{id}/comments`` with ``{text, refer_to}``: a comment on a
-    question by the signed-in person. A ``refer_to`` asks that person to follow up: the question
-    is assigned to them, and whoever may answer it may still answer it."""
+    question by the signed-in person. It is published to the notify topic as the protocol's
+    comment message, so that every gateway shows it, and kept here under the message's id once
+    the broker has taken it: the comment that comes back from the topic changes nothing. A
+    ``refer_to`` asks that one to follow up: the question is assigned to them, and whoever may
+    answer it may still answer it. A 503 says that the comment was not kept here; when the
+    broker took it, it arrives from the topic."""
+    settings = current_settings()
     request = _request(body)
     identity = await person(request)
     text, refer_to = comment_of(request.body)
     message_id = message_id_of(request.path_parameter("id"))
     try:
-        written = await store().comment(message_id, identity.who, text, refer_to, now_stamp())
+        question = await store().get(message_id)
     except Exception as exc:  # noqa: BLE001
-        # a store that cannot be written is a 503 by type
-        raise _unavailable("The inbox could not be written", exc) from None
-    if written is None:
+        # a store that cannot be read is a 503 by type
+        raise _unavailable("The inbox could not be read", exc) from None
+    if question is None or question.type != QUESTION:
         raise AppException(404, f"question {message_id} is not in the inbox")
-    comment, row = written
+    now = now_stamp()
+    message = comment_message(question, text, refer_to, identity.who, uuid.uuid4().hex, now)
+    publisher = _publisher
+    if publisher is not None:
+        await publisher(message, settings.comment_topic)
+    try:
+        written = await store().comment(comment_fields(message, now), now)
+    except Exception as exc:  # noqa: BLE001
+        # a store that cannot be written is a 503 by type; the intake keeps what was published
+        raise _unavailable("The inbox could not be written", exc) from None
     _feed.kick()
     log.info("Question %s gained a comment", message_id)
-    return _json_reply({"comment": comment.public(), "message": row.public()}, 201)
+    shown = written.question or question
+    return _json_reply({"comment": written.comment.public(), "message": shown.public()}, 201)
 
 
 @preload(route=TRANSCRIPTS_ROUTE, instances=INSTANCES)
@@ -2295,10 +2513,12 @@ async def boot() -> None:
     _feed.start(settings.poll_ms)
     _sweeper = asyncio.get_running_loop().create_task(_sweep_forever(settings), name="inbox-sweep")
     if not _text(app_config(), ADAPTER):
-        log.warning("%s names no adapter file - nothing reaches %s", ADAPTER, INTAKE_ROUTE)
+        log.warning("%s names no adapter file - nothing reaches %s, and a comment that is written "
+                    "here is not published", ADAPTER, INTAKE_ROUTE)  # fmt: skip
+    comments = "kept here" if _publisher is None else f"published to {settings.comment_topic}"
     log.info("inbox-dashboard ready - store %s (feed from %d), stream %s, poll %d ms, sweep %d ms, "
-             "auth %s", _store.name, _feed.cursor, EVENTS_PATH, settings.poll_ms,
-             settings.sweep_ms, settings.auth)  # fmt: skip
+             "auth %s, comments %s", _store.name, _feed.cursor, EVENTS_PATH, settings.poll_ms,
+             settings.sweep_ms, settings.auth, comments)  # fmt: skip
 
 
 async def close_streams() -> None:  # NOSONAR - async by contract: the platform awaits it
@@ -2328,10 +2548,12 @@ async def shutdown() -> None:
 def _attach() -> None:
     # the platform runs its start-up hooks in the order they were registered, and the Kafka
     # extension registers its own when it is imported: the store is open before a consumer starts
+    global _publisher
     platform.on_startup(boot)
     platform.on_shutdown(close_streams)
     platform.on_cleanup(shutdown)
-    adopt_kafka(app_config())
+    if adopt_kafka(app_config()):
+        _publisher = publish_comment
 
 
 def _main(_argv: list[str]) -> int:

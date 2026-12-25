@@ -2,12 +2,14 @@
 
 The shared vectors first (tests/vectors/inbox-dashboard-vectors.json, the file the Node.js twin holds too): the row
 the intake writes for a message or the 400 that refuses it, a question's states over an order of messages, the
-request an answer sends, the bodies of the answer and the comment calls, what GET /api/inbox/messages asks for and
+request an answer sends, the comment a person's text is published as, the bodies of the answer and the comment
+calls, what GET /api/inbox/messages asks for and
 the page it returns, the replay, a cursor, a page size, a time, the white space around a text, a message id, the
 search pattern, an expiry and the settings. What a consumer does with a message is the engines' rule, held by the
 ``consume`` cases of their own file (tests/vectors/ask-person-protocol-vectors.json). Then the application in
 process: the intake behind the Kafka flow adapter's dataset, the API over the host - the list, one message, the
-stream, the answer sent to a stand-in for an engine, a comment, the transcripts - the resume link kept out of every
+stream, the answer sent to a stand-in for an engine, a comment published and kept, the transcripts - the resume
+link kept out of every
 answer and of the log, who is at the page on both paths, the PostgreSQL store's statements on a recording fake of
 the pool, the boot, and - gated on INBOX_TEST_URL - the schema and the states on a live PostgreSQL.
 """
@@ -62,8 +64,8 @@ _VECTORS = _TESTS / "vectors" / "inbox-dashboard-vectors.json"
 _PROTOCOL_VECTORS = _TESTS / "vectors" / "ask-person-protocol-vectors.json"
 _GENERATOR = _TESTS.parent / "scripts" / "generate-inbox-dashboard-vectors.py"
 # the file both packs hold, and the engines' file as the Java repository holds it
-_VECTORS_SHA256 = "942feecca3815f5bc50392ddc9446d8fd7ec4f440f58d1197bca1bafeaeec681"
-_PROTOCOL_SHA256 = "02a936f99e079caaf774a37849e24486ac5ccc268bd694f7786edba3ffce29e3"
+_VECTORS_SHA256 = "210421eed93e0dd6105c33293e162aacdee3e36c0cc9349bbf19677072f1e940"
+_PROTOCOL_SHA256 = "a82e68dd9408d0a1b50a9ba7d3c02133f479d58091501f94a7bc0a7088331087"
 
 _spec = importlib.util.spec_from_file_location("inbox_dashboard_under_test", _MODULE)
 assert _spec is not None
@@ -128,6 +130,22 @@ def notification(question_id: str | None = "1" * 32, message_id: str = "3" * 32)
     return message
 
 
+def comment(question_id: str = "1" * 32, message_id: str = "7" * 32, **fields: Any) -> dict[str, Any]:
+    """A comment as a gateway publishes one: the agent's hand-over of the shared file, on a question of a test."""
+    return {**_message("a comment of another gateway"), "id": message_id, "question_id": question_id, **fields}
+
+
+async def note(question_id: str, who: str, text: str, refer_to: str | None = None, at: str | None = None,
+               message_id: str = "7" * 32) -> Any:  # fmt: skip
+    """Keep a comment as this dashboard keeps one that a person wrote in it."""
+    now = at or ib.now_stamp()
+    written = comment(question_id, message_id, text=text, time=now, refer_to=refer_to,
+                      by={"kind": "human", "id": who, "via": "inbox-dashboard"})  # fmt: skip
+    if refer_to is None:
+        del written["refer_to"]
+    return await ib.store().comment(ib.comment_fields(written, now), now)
+
+
 def dataset(message: Any, topic: str = "ask-person") -> dict[str, Any]:
     """What the Kafka flow adapter hands a function for a record with serializer 'json'."""
     return {"header": {"type": "question"}, "body": message,
@@ -145,7 +163,7 @@ def test_the_vector_file_is_the_one_the_node_twin_runs() -> None:
     held = hashlib.sha256(_VECTORS.read_bytes()).hexdigest()
     assert held == _VECTORS_SHA256, "update both packs' pins when the shared file changes"
     assert VECTORS["contract"] == "inbox-dashboard"
-    assert VECTORS["version"] == 1
+    assert VECTORS["version"] == 2
 
 
 def test_the_vector_file_is_what_its_script_writes() -> None:
@@ -156,7 +174,7 @@ def test_the_vector_file_is_what_its_script_writes() -> None:
 
 
 def test_the_protocol_file_is_the_engines() -> None:
-    """Byte for byte the file of the Java repository (extensions/ask-person, the contract of RFC-0022)."""
+    """Byte for byte the file of the Java repository (extensions/ask-person, the contract of ADR-0043)."""
     assert hashlib.sha256(_PROTOCOL_VECTORS.read_bytes()).hexdigest() == _PROTOCOL_SHA256
     assert PROTOCOL["spec"] == ib.SPEC
 
@@ -173,6 +191,9 @@ def test_intake_cases(name: str) -> None:
     verdict, reason = ib.check_message(case["message"])
     if case.get("ignored"):
         assert verdict == "ignore"
+    elif "comment" in case:
+        assert verdict == "accept"
+        assert ib.comment_fields(case["message"], case["now"]) == case["comment"]
     elif "row" in case:
         assert verdict == "accept"
         fields = ib.row_fields(case["message"], case["topic"], case["now"])
@@ -183,18 +204,21 @@ def test_intake_cases(name: str) -> None:
         assert case["status"] == 400
     else:
         with pytest.raises(AppException) as refused:
-            ib.row_fields(case["message"], case["topic"], case["now"])
+            if case["message"]["type"] == ib.COMMENT:
+                ib.comment_fields(case["message"], case["now"])
+            else:
+                ib.row_fields(case["message"], case["topic"], case["now"])
         assert _refused(refused.value) == (case["status"], case["error"])
 
 
 def _told(result: Any) -> Any:
     if result is None:
         return None
-    if isinstance(result, tuple):
-        comment, row = result
-        return [["comment", comment.id, None], ["message", row.id, row.state]]
-    rows = result if isinstance(result, list) else [result]
-    return [["message", row.id, row.state] for row in rows]
+    if isinstance(result, ib.Commented):
+        result = result.changes
+    changes = result if isinstance(result, list) else [result]
+    return [["comment", change.id, None] if isinstance(change, ib.Comment) else ["message", change.id, change.state]
+            for change in changes]  # fmt: skip
 
 
 async def _step(store: Any, step: dict[str, Any]) -> Any:
@@ -206,7 +230,7 @@ async def _step(store: Any, step: dict[str, Any]) -> Any:
         return await store.reopen(step["reopen"], step["now"])
     if "sweep" in step:
         return await store.sweep(step["sweep"], step["pending_before"])
-    return await store.comment(step["comment"], step["author"], step["text"], step.get("refer_to"), step["now"])
+    return await store.comment(ib.comment_fields(step["comment"], step["now"]), step["now"])
 
 
 def _standing(row: Any, with_seq: bool = True) -> dict[str, Any]:
@@ -255,6 +279,17 @@ def test_reply_cases(name: str) -> None:
         with pytest.raises(ib.ReplyError) as refused:
             ib.reply_request(case["message"], case["answers"], case["who"])
         assert (refused.value.status, refused.value.message) == (case["status"], case["error"])
+
+
+@pytest.mark.parametrize("name", _names("comment_message_cases"))
+def test_comment_message_cases(name: str) -> None:
+    """The comment that a person's text is published as, and what the inbox keeps it as."""
+    case = _case("comment_message_cases", name)
+    asked = ib.Row(seq=1, **ib.row_fields(case["question"], "ask-person", case["now"]))
+    message = ib.comment_message(asked, case["text"], case["refer_to"], case["who"], case["id"], case["now"])
+    assert message == case["message"]
+    assert ib.check_message(message) == ("accept", None), "a consumer of the protocol accepts it"
+    assert ib.comment_fields(message, case["now"]) == case["kept"]
 
 
 @pytest.mark.parametrize("name", _names("answers_cases"))
@@ -447,6 +482,7 @@ def test_the_shipped_configuration_is_read_from_its_file() -> None:
     settings = ib.load_settings(config)
     assert (settings.store, settings.auth, settings.title) == ("memory", "none", "Inbox")
     assert (settings.poll_ms, settings.sweep_ms, settings.pending_timeout_ms) == (1000, 15_000, 300_000)
+    assert settings.comment_topic == "notify-person", "the notify topic that the adapter file binds"
     assert settings.postgres["sslmode"] == "require"
     assert settings.connection == {"host": "127.0.0.1", "port": 5432, "database": "mercury", "username": "mercury",
                                    "ssl": True, "timeout_ms": 5000}  # fmt: skip
@@ -494,6 +530,17 @@ def test_the_schema_names_what_the_statements_use() -> None:
         assert f"  {column} " in schema, column
     assert f"pg_advisory_xact_lock({ib.WRITE_LOCK})" in schema
     assert "CREATE SEQUENCE IF NOT EXISTS inbox_seq;" in schema
+    assert f"INSERT INTO inbox_schema (version) VALUES ({ib.SCHEMA_VERSION}) ON CONFLICT DO NOTHING;" in schema
+    assert f"VALUES ({ib.SCHEMA_VERSION + 1})" not in schema, "the statements are written for the newest version"
+    for column in ("message_id", "kind", "via", "received_at"):
+        assert f"ALTER TABLE inbox_comment ADD COLUMN IF NOT EXISTS {column} " in schema, "version 1 is brought up"
+    assert "CREATE UNIQUE INDEX IF NOT EXISTS inbox_comment_message ON inbox_comment (message_id);" in schema
+    # the dashboard reads the version when it starts, so the writer's role may
+    assert "GRANT SELECT ON inbox_schema TO inbox_writer;" in schema
+    # a comment may name a question that the inbox does not hold: the purge reaches it
+    purge = (_SCHEMA.parent / "purge.sql").read_text("utf-8")
+    assert "NOT EXISTS (SELECT 1 FROM inbox q WHERE q.id = c.question_id AND q.type = 'question')" in purge
+    assert purge.count("DELETE FROM ") == 3
 
 
 # --- configuration and a fresh store ------------------------------------------------------------------
@@ -508,6 +555,7 @@ def configure() -> Iterator[Callable[[dict[str, Any]], Any]]:
     ib._wakeups = ib.Wakeups()
     ib._feed = ib.Feed()
     ib._verifier = None
+    ib._publisher = None
 
     def apply(values: dict[str, Any]) -> Any:
         for key, value in values.items():
@@ -523,6 +571,7 @@ def configure() -> Iterator[Callable[[dict[str, Any]], Any]]:
     ib._wakeups = ib.Wakeups()
     ib._feed = ib.Feed()
     ib._verifier = None
+    ib._publisher = None
 
 
 BASE: dict[str, Any] = {ib.STORE: "memory", ib.AUTH: "none", "event.stream.keep.alive": "1s", ib.REPLY_TIMEOUT: "2s"}
@@ -564,7 +613,7 @@ async def test_the_intake_writes_a_message_and_wakes_the_feed(configure: Callabl
         again = await office.request(ib.INTAKE_ROUTE, dataset(asked), timeout_ms=5000)
         assert again.body == {"accepted": True, "type": "question", "id": "1" * 32, "changed": 0}
         assert queue.empty(), "a redelivery changes nothing, and tells no device"
-        ignored = await office.request(ib.INTAKE_ROUTE, dataset({**asked, "type": "comment"}), timeout_ms=5000)
+        ignored = await office.request(ib.INTAKE_ROUTE, dataset({**asked, "type": "reminder"}), timeout_ms=5000)
         assert (ignored.get_status(), ignored.body) == (200, {"accepted": False})
         refused = await office.request(ib.INTAKE_ROUTE, dataset({**asked, "spec": "ask-person/2"}), timeout_ms=5000)
         assert (refused.get_status(), refused.body) == (400, "ask-person/2 is not a version this consumer reads")
@@ -576,6 +625,17 @@ async def test_the_intake_writes_a_message_and_wakes_the_feed(configure: Callabl
         changes = [await asyncio.wait_for(queue.get(), 2) for _ in range(2)]
         assert [(change.type, change.state) for change in changes] == [("answer", None), ("question", "answered")]
         assert "resume" not in changes[1].message, "the token leaves the row with the wait"
+        # a comment of another gateway: kept with its question, which it assigns, and told to every device
+        handed = await office.request(ib.INTAKE_ROUTE, dataset(comment(), "notify-person"), timeout_ms=5000)
+        assert handed.body == {"accepted": True, "type": "comment", "id": "7" * 32, "changed": 2}
+        kept, assigned = [await asyncio.wait_for(queue.get(), 2) for _ in range(2)]
+        assert (kept.author, kept.kind, kept.via, kept.refer_to) == ("autopilot", "ai", "simple-inbox", "human")
+        assert (assigned.id, assigned.state, assigned.assigned_to) == ("1" * 32, "answered", "human")
+        twice = await office.request(ib.INTAKE_ROUTE, dataset(comment(), "notify-person"), timeout_ms=5000)
+        assert twice.body == {"accepted": True, "type": "comment", "id": "7" * 32, "changed": 0}
+        assert queue.empty(), "a comment that the inbox holds changes nothing"
+        blank = await office.request(ib.INTAKE_ROUTE, dataset(comment(text=" "), "notify-person"), timeout_ms=5000)
+        assert (blank.get_status(), blank.body) == (400, "text must be a text that is not blank")
     finally:
         await ib._feed.stop()
         ib._wakeups.unsubscribe(queue)
@@ -708,7 +768,7 @@ async def seven_messages(base: str) -> None:
     await take(answer("1" * 32, "2" * 32, time=stamp[2]), "notify-person")
     await take({**notification("1" * 32, "3" * 32), "time": stamp[3]}, "notify-person")
     await take({**notification(None, "6" * 32), "time": stamp[4]}, "notify-person")
-    await ib.store().comment("4" * 32, "jane.doe", "Sam, can you take this?", "sam.lee", stamp[5])
+    await note("4" * 32, "jane.doe", "Sam, can you take this?", "sam.lee", stamp[5])
 
 
 async def test_the_list_filters_searches_and_pages_the_inbox(
@@ -762,7 +822,7 @@ async def test_one_message_shows_its_answer_its_comments_and_its_notifications(
 ) -> None:
     configure(BASE)
     await seven_messages("http://127.0.0.1:9")
-    await ib.store().comment("1" * 32, "sam.lee", "Noted.", None, ib.now_stamp())
+    await note("1" * 32, "sam.lee", "Noted.", message_id="8" * 32)
     status, shown = await get_json(f"{host}/api/inbox/messages/{'1' * 32}")
     assert status == 200
     assert shown["message"]["state"] == "answered"
@@ -945,6 +1005,9 @@ async def test_a_comment_is_kept_with_its_question_and_may_ask_a_person_to_follo
                                       {"text": "Legal reviews it on Monday."}, jane)  # fmt: skip
     assert status == 201
     assert (written["comment"]["author"], written["comment"]["refer_to"]) == ("jane.doe", None)
+    assert (written["comment"]["kind"], written["comment"]["via"]) == ("human", "inbox-dashboard")
+    assert ib.MESSAGE_ID.fullmatch(written["comment"]["message_id"]), "the id of the message it is published as"
+    assert written["comment"]["received_at"] == written["comment"]["created_at"]
     assert written["message"]["assigned_to"] is None
     status, written = await post_json(f"{host}/api/inbox/messages/{'1' * 32}/comments",
                                       {"text": "Sam, can you take this?", "refer_to": " sam.lee "}, jane)  # fmt: skip
@@ -966,6 +1029,100 @@ async def test_a_comment_is_kept_with_its_question_and_may_ask_a_person_to_follo
         status, refused = await post_json(f"{host}{path}", body)
         answered = (status, refused["message"])
         assert answered == expected, (path, body)
+
+
+async def test_a_comment_is_published_to_the_notify_topic_before_it_is_kept(
+    configure: Callable[[dict[str, Any]], Any], host: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The comment that every gateway reads is the one the dashboard keeps: published first, kept under the
+    message's id, and unchanged when it comes back from the topic. One that the broker does not take is not kept."""
+    configure({**BASE, ib.COMMENT_TOPIC: " contracts.notify "})
+    await take(question("http://127.0.0.1:9"))
+    sent: list[tuple[dict[str, Any], str]] = []
+
+    async def publisher(message: dict[str, Any], topic: str) -> None:
+        _rows, comments = await ib.store().since(0, 100)
+        assert comments == [], "published before it is kept"
+        sent.append((dict(message), topic))
+
+    set_attribute(monkeypatch, ib, "_publisher", publisher)
+    jane = {"x-inbox-user": "jane.doe"}
+    url = f"{host}/api/inbox/messages/{'1' * 32}/comments"
+    status, written = await post_json(url, {"text": "Sam, can you take this?", "refer_to": "sam.lee"}, jane)
+    assert status == 201
+    [(message, topic)] = sent
+    assert topic == "contracts.notify"
+    assert message == {
+        "spec": "ask-person/1", "type": "comment", "id": written["comment"]["message_id"],
+        "time": written["comment"]["created_at"], "graph_id": "contract-review", "correlation_id": "contract101",
+        "question_id": "1" * 32, "text": "Sam, can you take this?",
+        "by": {"kind": "human", "id": "jane.doe", "via": "inbox-dashboard"}, "refer_to": "sam.lee",
+    }  # fmt: skip
+    assert ib.check_message(message) == ("accept", None)
+    # the comment comes back from the topic, as every message of the topic does
+    echo = await take(message, "contracts.notify")
+    assert echo == {"accepted": True, "type": "comment", "id": message["id"], "changed": 0}
+
+    async def refused(_message: dict[str, Any], _topic: str) -> None:
+        raise AppException(503, "the comment could not be published")
+
+    set_attribute(monkeypatch, ib, "_publisher", refused)
+    status, lost = await post_json(url, {"text": "not taken"}, jane)
+    assert (status, lost["message"]) == (503, "the comment could not be published")
+    status, shown = await get_json(f"{host}/api/inbox/messages/{'1' * 32}")
+    assert [held["text"] for held in shown["comments"]] == ["Sam, can you take this?"], "nothing more is kept"
+    # a question that is not there is told before anything is published
+    sent.clear()
+    set_attribute(monkeypatch, ib, "_publisher", publisher)
+    status, _missing = await post_json(f"{host}/api/inbox/messages/{'9' * 32}/comments", {"text": "ok"}, jane)
+    assert (status, sent) == (404, [])
+
+
+@contextmanager
+def publisher_route(handler: Callable[..., Any]) -> Iterator[None]:
+    """A stand-in for the pack's Kafka extension under its route, for the length of a test."""
+    original = default_registry.get(ib.PUBLISH_ROUTE)
+    default_registry.register(ib.PUBLISH_ROUTE, handler, instances=1, private=True)
+    try:
+        yield
+    finally:
+        if original is None:
+            default_registry._services.pop(ib.PUBLISH_ROUTE, None)
+        else:
+            default_registry.register(ib.PUBLISH_ROUTE, original.handler, instances=original.instances,
+                                      private=original.private, interceptor=original.interceptor)  # fmt: skip
+
+
+async def test_a_comment_goes_to_the_kafka_extension_with_the_record_headers_of_the_protocol(
+    configure: Callable[[dict[str, Any]], Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    configure(BASE)
+    message = comment(text="a private note")
+    seen: list[tuple[dict[str, str], Any]] = []
+
+    async def taken(headers: dict[str, str], body: Any) -> Any:
+        seen.append((dict(headers), body))
+        return None
+
+    async def not_taken(_headers: dict[str, str], _body: Any) -> Any:
+        raise AppException(500, "Kafka delivery failed - a private note")
+
+    try:
+        with publisher_route(taken):
+            await ib.publish_comment(message, "notify-person")
+        [(headers, body)] = seen
+        assert body == message
+        named = {name: headers[name] for name in ("topic", "type", "spec", "graph_id")}
+        assert named == {"topic": "notify-person", "type": "comment", "spec": "ask-person/1",
+                         "graph_id": "contract-review"}  # fmt: skip
+        with (publisher_route(not_taken), caplog.at_level(logging.INFO, logger=LOGGER),
+              pytest.raises(AppException) as refused):  # fmt: skip
+            await ib.publish_comment(message, "notify-person")
+        assert _refused(refused.value) == (503, "the comment could not be published")
+        assert "A comment could not be published - the publisher answered 500" in caplog.text
+        assert "a private note" not in caplog.text, "the failure is logged by its status, never by the comment"
+    finally:
+        await default_registry.bus.close()
 
 
 # --- the stream ---------------------------------------------------------------------------------------
@@ -995,7 +1152,7 @@ async def test_the_stream_starts_at_the_present_and_follows_the_feed(
 
         assert await frame() == ["event: ready", 'data: {"seq": 1}'], "the cursor a device comes back with"
         assert await frame() == [": ping"], "what the inbox held is not replayed: the list reads it"
-        await ib.store().comment("1" * 32, "jane.doe", "Sam?", "sam.lee", ib.now_stamp())
+        await note("1" * 32, "jane.doe", "Sam?", "sam.lee")
         await take(notification(), "notify-person")
         await ib._feed.poll_once()
         names: list[str] = []
@@ -1033,7 +1190,7 @@ async def test_the_feed_and_a_replay_continue_past_a_full_page(
     set_attribute(monkeypatch, ib, "LIST_LIMIT_MAX", 2)
     await take(question("http://127.0.0.1:9"))
     for number in range(4):
-        await ib.store().comment("1" * 32, "jane.doe", f"comment {number}", None, ib.now_stamp())
+        await note("1" * 32, "jane.doe", f"comment {number}", message_id=f"{number + 1000:032x}")
     await take(notification(), "notify-person")
     queue = ib._wakeups.subscribe()
     told = await ib._feed.poll_once()
@@ -1267,6 +1424,9 @@ async def test_the_log_holds_no_token_no_link_and_no_name(
         with pytest.raises(AppException):
             await take(untimed)
         await take({**question(base), "type": "reminder"})
+        await take(comment(text="the agent's private note", graph_id="contract\nreview"), "notify-person")
+        with pytest.raises(AppException):
+            await take(comment(message_id="8" * 32, refer_to=" "), "notify-person")
         await post_json(f"{host}/api/inbox/messages/{'1' * 32}/comments", {"text": "a private note"},
                         {"x-inbox-user": "jane.doe"})  # fmt: skip
         await post_json(f"{host}/api/inbox/messages/{'1' * 32}/answer", {"answers": [{"id": "a1", "value": "2"}]},
@@ -1277,11 +1437,13 @@ async def test_the_log_holds_no_token_no_link_and_no_name(
         'Intake refused a message - "ask-person/2\\nINFO forged line is not a version this consumer reads"',
         'Intake refused a question - "time must be an ISO-8601 time"',
         "Intake ignored a message of a type that this version does not read",
+        f"Intake took comment {'7' * 32} of graph \"contract\\nreview\"",
+        'Intake refused a comment - "refer_to must be a text that is not blank"',
         f"Question {'1' * 32} gained a comment",
         f"Question {'1' * 32} answer sent - the resume link answered 200, the question is pending",
     ]
     text = "\n".join(lines)
-    for hidden in (TOKEN, base, "jane.doe", "a private note", "Clause 14"):
+    for hidden in (TOKEN, base, "jane.doe", "a private note", "the agent's private note", "autopilot", "Clause 14"):
         assert hidden not in text, hidden
     assert all("\n" not in line for line in lines), "a text that a message supplied stays in its line"
 
@@ -1352,18 +1514,31 @@ def _record(**overrides: Any) -> tuple[Any, ...]:
 
 
 def _comment_record(seq: int = 13) -> tuple[Any, ...]:
-    return (5, seq, "1" * 32, "jane.doe", "Sam?", "sam.lee", _SENT + timedelta(minutes=1))
+    return (5, seq, "1" * 32, "jane.doe", "Sam?", "sam.lee", _SENT + timedelta(minutes=1), "7" * 32, "human",
+            "inbox-dashboard", _SENT + timedelta(minutes=2))  # fmt: skip
 
 
-async def test_the_postgres_store_opens_without_waiting_and_checks_a_connection() -> None:
+async def test_the_postgres_store_opens_without_waiting_and_checks_a_connection_and_the_schema() -> None:
     pool = _FakePool()
     store = ib.PostgresInboxStore(pool, 2.5)
+    pool.queue = [[(ib.SCHEMA_VERSION,)]]
     await store.open()
     assert pool.opened is False, "a pool whose wait gives up closes itself for good"
-    assert pool.statements() == ["SELECT 1"]
+    assert pool.statements() == ["SELECT 1", ib.SQL_SCHEMA]
     await store.close()
     assert pool.closed is True
     assert store.name == "postgres"
+    # a later version of the schema is one the statements run on; an earlier one stops the boot by name
+    pool.queue = [[(ib.SCHEMA_VERSION + 1,)]]
+    await store.open()
+    for applied in ([(1,)], [(0,)], []):
+        pool.queue = [applied]
+        with pytest.raises(ib.InboxError) as refused:
+            await store.open()
+        version = applied[0][0] if applied else 0
+        assert str(refused.value) == (
+            f"the inbox's schema is version {version} and this dashboard needs version 2 - "
+            "apply schema/postgres.sql, which is safe to repeat")  # fmt: skip
 
 
 async def test_every_write_is_one_transaction_that_begins_with_the_lock() -> None:
@@ -1371,30 +1546,32 @@ async def test_every_write_is_one_transaction_that_begins_with_the_lock() -> Non
     store = ib.PostgresInboxStore(pool)
     now = "2026-12-22T07:31:00.000Z"
     fields = ib.row_fields(_message("a question"), "ask-person", now)
-    # a question: its answer is looked for, then it is written
-    pool.queue = [[], [_record()]]
+    # a question: its answer and the comment that asks for a follow-up are looked for, then it is written
+    pool.queue = [[], [], [_record()]]
     changed = await store.intake(fields, now)
-    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_ANSWER_OF, ib.SQL_INSERT]
+    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_ANSWER_OF, ib.SQL_REFERRED, ib.SQL_INSERT]
     assert pool.log[0][1] == (ib.WRITE_LOCK,)
-    assert pool.log[2][1] == ib.insert_parameters(fields)
-    assert pool.log[2][1][9] == json.dumps(fields["message"], separators=(",", ":"), ensure_ascii=False)
+    assert pool.log[3][1] == ib.insert_parameters({**fields, "assigned_to": None})
+    assert pool.log[3][1][9] == json.dumps(fields["message"], separators=(",", ":"), ensure_ascii=False)
+    assert len(pool.log[3][1]) == ib.SQL_INSERT.count("%s"), "a value for every placeholder"
     assert (changed[0].id, changed[0].seq, changed[0].state) == ("1" * 32, 12, "open")
     assert changed[0].sent_at == "2026-12-22T07:30:20.001Z", "a stamp from the driver's datetime"
     assert pool.connections == 1, "one connection, so one transaction"
     # a question whose answer is there already is written answered, without its link
     pool.log.clear()
     by = {"kind": "human", "id": "jane.doe", "via": "inbox-dashboard"}
-    pool.queue = [[(by, _SENT + timedelta(minutes=30))], [_record(state="answered")]]
+    pool.queue = [[(by, _SENT + timedelta(minutes=30))], [("sam.lee",)], [_record(state="answered")]]
     await store.intake(fields, now)
-    written = pool.log[2][1]
+    written = pool.log[3][1]
     assert written[12] == "answered"
     assert "resume" not in json.loads(written[9])
     assert (json.loads(written[16]), written[17]) == (by, "2026-12-22T08:00:20.001Z")
+    assert written[18] == "sam.lee", "whoever the comment that came before it asks to follow up"
     # a redelivery: the insert returns nothing, and nothing else runs
     pool.log.clear()
-    pool.queue = [[], []]
+    pool.queue = [[], [], []]
     assert await store.intake(fields, now) == []
-    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_ANSWER_OF, ib.SQL_INSERT]
+    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_ANSWER_OF, ib.SQL_REFERRED, ib.SQL_INSERT]
     # an answer: written, then its question is marked by the earliest answer that names it
     pool.log.clear()
     answered = ib.row_fields(_message("an answer"), "notify-person", now)
@@ -1426,20 +1603,46 @@ async def test_every_write_is_one_transaction_that_begins_with_the_lock() -> Non
     assert pool.statements() == [ib.SQL_LOCK, ib.SQL_SWEEP_PENDING, ib.SQL_SWEEP_EXPIRED]
     assert (pool.log[1][1], pool.log[2][1]) == ((now, "2026-12-22T07:26:00.000Z"), (now, now))
     assert [row.seq for row in swept] == [20, 21]
+    # a comment: its question and the comment itself are looked for, it is written, and the question is assigned
+    # to whoever the latest comment that asks for a follow-up names
+    said = ib.comment_fields(comment(text="Sam?", refer_to="sam.lee"), now)
     pool.log.clear()
-    pool.queue = [[_record()], [_comment_record()], [_record(assigned_to="sam.lee", seq=14)]]
-    comment, row = await store.comment("1" * 32, "jane.doe", "Sam?", "sam.lee", now)
-    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION, ib.SQL_COMMENT, ib.SQL_ASSIGN]
-    assert pool.log[2][1] == ("1" * 32, "jane.doe", "Sam?", "sam.lee", now)
-    assert (comment.public()["created_at"], row.assigned_to) == ("2026-12-22T07:31:20.001Z", "sam.lee")
+    pool.queue = [[_record()], [], [_comment_record()], [("sam.lee",)], [_record(assigned_to="sam.lee", seq=14)]]
+    taken = await store.comment(said, now)
+    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION, ib.SQL_COMMENT_HELD, ib.SQL_COMMENT, ib.SQL_REFERRED,
+                                 ib.SQL_ASSIGN]  # fmt: skip
+    assert pool.log[2][1] == ("7" * 32,)
+    assert pool.log[3][1] == ("1" * 32, "autopilot", "Sam?", "sam.lee", "2026-12-22T07:41:00.000Z", "7" * 32, "ai",
+                              "simple-inbox", now)  # fmt: skip
+    assert len(pool.log[3][1]) == ib.SQL_COMMENT.count("%s"), "a value for every placeholder"
+    assert pool.log[5][1] == ("sam.lee", now, "1" * 32)
+    assert (taken.comment.public()["created_at"], taken.question.assigned_to) == ("2026-12-22T07:31:20.001Z", "sam.lee")
+    assert (taken.comment.message_id, taken.comment.kind, taken.comment.via) == ("7" * 32, "human", "inbox-dashboard")
+    assert taken.comment.received_at == "2026-12-22T07:32:20.001Z"
+    assert [type(change).__name__ for change in taken.changes] == ["Comment", "Row"]
+    # the latest such comment names whom the question is assigned to already: the row stays
+    pool.log.clear()
+    pool.queue = [[_record(assigned_to="sam.lee")], [], [_comment_record()], [("sam.lee",)]]
+    taken = await store.comment(said, now)
+    assert pool.statements()[-1] == ib.SQL_REFERRED
+    assert [type(change).__name__ for change in taken.changes] == ["Comment"]
+    # no comment asks for a follow-up: the row stays
+    pool.log.clear()
+    pool.queue = [[_record()], [], [_comment_record()], []]
+    taken = await store.comment(said, now)
+    assert (pool.statements()[-1], taken.question.assigned_to) == (ib.SQL_REFERRED, None)
+    # a comment that the inbox holds: nothing is written
     pool.log.clear()
     pool.queue = [[_record()], [_comment_record()]]
-    comment, row = await store.comment("1" * 32, "jane.doe", "Noted.", None, now)
-    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION, ib.SQL_COMMENT], "nobody is asked: the row stays"
+    taken = await store.comment(said, now)
+    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION, ib.SQL_COMMENT_HELD]
+    assert (taken.comment.id, taken.question.id, taken.changes) == (5, "1" * 32, [])
+    # a comment whose question has not arrived is kept, and nobody is looked for
     pool.log.clear()
-    pool.queue = [[]]
-    assert await store.comment("9" * 32, "jane.doe", "Why?", None, now) is None
-    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION]
+    pool.queue = [[], [], [_comment_record()]]
+    taken = await store.comment(said, now)
+    assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION, ib.SQL_COMMENT_HELD, ib.SQL_COMMENT]
+    assert (taken.question, len(taken.changes)) == (None, 1)
 
 
 async def test_the_postgres_store_reads_without_the_lock_and_the_changes_on_one_snapshot() -> None:
@@ -1531,7 +1734,9 @@ async def test_the_boot_opens_the_store_and_starts_the_feed_and_the_sweep(
         assert ib._sweeper is not None
         assert "The inbox is in memory" in caplog.text
         assert "yaml.kafka.flow.adapter names no adapter file - nothing reaches inbox.intake" in caplog.text
+        assert "and a comment that is written here is not published" in caplog.text
         assert "inbox-dashboard ready - store memory (feed from 0), stream /api/inbox/events" in caplog.text
+        assert "auth none, comments kept here" in caplog.text
     finally:
         await ib.close_streams()
         await ib.shutdown()
@@ -1617,6 +1822,11 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pyt
 
     pool = AsyncConnectionPool(os.environ["INBOX_TEST_URL"], min_size=1, max_size=8, open=False)
     store = ib.PostgresInboxStore(pool, 10.0)
+    # the schema first: the store does not open on a database that holds an earlier version, or none
+    await pool.open()
+    async with pool.connection() as connection:
+        await connection.execute(_SCHEMA.read_bytes())
+        await connection.execute(_TRANSCRIPT_SCHEMA.read_bytes())
     await store.open()
 
     async def empty() -> None:
@@ -1626,8 +1836,10 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pyt
 
     try:
         async with pool.connection() as connection:
+            # applied again, the schema changes nothing
             await connection.execute(_SCHEMA.read_bytes())
-            await connection.execute(_TRANSCRIPT_SCHEMA.read_bytes())
+            cursor = await connection.execute("SELECT version FROM inbox_schema ORDER BY version")
+            assert [version for (version,) in await cursor.fetchall()] == [1, 2]
         for case in VECTORS["state_cases"]:
             await empty()
             for step in case["steps"]:
@@ -1645,9 +1857,9 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pyt
                     row = _page_row(held)
                     fields = {name: getattr(row, name) for name in (
                         "id", "type", "question_id", "graph_id", "correlation_id", "node", "turn", "topic", "summary",
-                        "message", "sent_at", "received_at", "state", "screening", "expires_at", "updated_at")}  # fmt: skip
+                        "message", "sent_at", "received_at", "state", "screening", "expires_at", "updated_at",
+                        "assigned_to")}  # fmt: skip
                     await connection.execute(ib.SQL_INSERT, ib.insert_parameters(fields))
-                    await connection.execute("UPDATE inbox SET assigned_to = %s WHERE id = %s", (row.assigned_to, row.id))
             for query in case["queries"]:
                 asked = ib.messages_query(query["query"])
                 page = ib.page_of(await store.page(asked), asked.limit)
@@ -1673,6 +1885,22 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pyt
         assert left == [], "every question is answered and holds no link"
         assert sorted(row.seq for row in rows) == [row.seq for row in rows], "the oldest change first"
         assert await store.conversations(None, 1, "no-such-case", None) == []
+        # a comment that two instances write at once - the one that published it and the one that read it back
+        # from the topic - is kept once; and a comment and its question that arrive together leave the question
+        # assigned, whichever commits first
+        await empty()
+        writes = []
+        for pair in range(1, 25):
+            asked = {**_message("a question"), "id": f"{pair:032x}"}
+            said = ib.comment_fields(comment(asked["id"], f"{pair + 2000:032x}"), now)
+            writes.append(store.comment(said, now))
+            writes.append(store.intake(ib.row_fields(asked, "ask-person", now), now))
+            writes.append(store.comment(said, now))
+        await asyncio.gather(*writes)
+        rows, comments = await store.since(0, 1000)
+        assert len(comments) == 24, "each comment once"
+        assert sorted(held.message_id for held in comments) == [f"{pair + 2000:032x}" for pair in range(1, 25)]
+        assert [row.id for row in rows if row.assigned_to != "human"] == [], "every question is assigned"
         # the rows and the comments after a cursor are read on one snapshot. Between the two statements another
         # instance writes a notification and then a comment: read each on its own, the comment would be told
         # without the row before it, and a reader that continues from the comment's sequence would never be told
@@ -1688,7 +1916,8 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pyt
                 set_attribute(monkeypatch, ib, "_records", records)
                 told = {**_message("a notification that follows a question"), "id": second, "question_id": first}
                 await store.intake(ib.row_fields(told, "notify-person", now), now)
-                await store.comment(first, "jane.doe", "Noted.", None, now)
+                noted = comment(first, text="Noted.", refer_to=None)
+                await store.comment(ib.comment_fields(noted, now), now)
             return await records(connection, sql, params)
 
         set_attribute(monkeypatch, ib, "_records", interleaved)

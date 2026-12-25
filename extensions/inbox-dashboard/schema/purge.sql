@@ -12,3 +12,8 @@ DELETE FROM inbox_comment WHERE question_id IN (
 -- a message that waits for nobody and has not changed for the retention
 DELETE FROM inbox WHERE (state IS NULL OR state IN ('answered', 'expired'))
   AND updated_at < now() - interval '30 days';
+
+-- a comment whose question the inbox does not hold - it never arrived, or it went in an earlier purge - once the
+-- inbox has held the comment for the retention
+DELETE FROM inbox_comment c WHERE COALESCE(c.received_at, c.created_at) < now() - interval '30 days'
+  AND NOT EXISTS (SELECT 1 FROM inbox q WHERE q.id = c.question_id AND q.type = 'question');
