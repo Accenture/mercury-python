@@ -156,6 +156,57 @@
    engine, which is the protocol's live drive.
    The page is [`extensions/inbox-dashboard/README.md`](extensions/inbox-dashboard/README.md).
 
+5. **The Inbox dashboard publishes its comments and keeps those of every gateway (step 8 of the build of ADR-0043 in
+   the mercury-composable repository, the dashboard's half; schema version 2).** A comment is the protocol's fourth
+   message (section 9.7 of the design record): a note on a question, by a person or an agent, which may ask somebody
+   to follow up. In version 1 a comment stayed in the dashboard where it was written.
+   **Intake:** `inbox.intake` accepts a `comment` of `ask-person/1` from the notify topic and keeps it once, under its
+   message's id, with who wrote it, of which kind and through which gateway (`by`), its time as its gateway wrote it,
+   and whoever it asks to follow up. A comment may arrive before its question. One without its question, its text or
+   its writer is refused, with the engines' reasons word for word: `tests/vectors/ask-person-protocol-vectors.json` is
+   the engines' contract file of 109 cases, byte for byte.
+   **The comment call:** `POST /api/inbox/messages/{id}/comments` turns a person's comment into a comment message,
+   publishes it to the notify topic through `simple.kafka.notification` - the record headers `type`, `spec` and
+   `graph_id`, no key - and keeps it then, so the comment that comes back from the topic changes nothing. A broker
+   that does not take it within 10 seconds is a 503, `the comment could not be published`, and nothing is kept.
+   **Follow-up:** `refer_to` is a name, or `human` or `ai` for a hand-over that names nobody, and it sets the
+   question's `assigned_to`. A question is assigned to whoever the latest comment that asks for a follow-up names, by
+   the comment's time and then its message's id, whatever the order in which the comments and the question arrive.
+   **The store:** `schema/postgres.sql` is version 2. `inbox_comment` gains `message_id`, `kind`, `via` and
+   `received_at`, and a unique index on the message's id. Applied to a database of version 1 the file adds the columns
+   and marks the comments it finds as a person's, written here; every statement is safe to repeat. The store does not
+   open on an earlier version, and its refusal names the file. A comment's write looks for its message's id first,
+   inside the write's advisory lock, and inserts then. The writer's role reads `inbox_schema` when the dashboard
+   starts, and the file's role comments grant it. `schema/purge.sql` gains a third statement: a comment whose question
+   the inbox does not hold goes once the inbox has held it for the retention.
+   **Configuration:** `inbox.comment.topic` (`notify-person`) names the topic a comment is published to. Without an
+   adapter file a comment is kept and not published, and the boot says so.
+   `tests/vectors/inbox-dashboard-vectors.json` is version 2, 536 cases, byte for byte the Node.js pack's: 21 intake
+   cases of a comment; 12 new state cases - a comment delivered twice, one that comes back from the topic, one before
+   its question, a question that arrives answered or expired, and two comments that ask for a follow-up in either
+   order of arrival and at one instant; and 4 cases of the message a comment is published as.
+   `scripts/generate-inbox-dashboard-vectors.py` writes it.
+   **Run on a live PostgreSQL:** a database of version 1 that held a comment was refused by name, and one without the
+   schema by the failure's type; the file, applied twice, brought it to version 2, and its comment read back as a
+   person's; every state case ran step by step; 24 comments, each written twice at the same moment, were kept once
+   each in each of 3 runs, and failed on the unique index in each of 3 runs with the lock taken out of the comment's
+   write. The store of the released dashboard ran on the version 2 database beside this one: each read the other's
+   comments and assignments.
+   **Run as a process** on a local broker with the Java engine's Playground example and the Java Simple inbox, the
+   topics created first: a hand-over written into the question's file became a comment here - by `autopilot`, `ai`,
+   through `simple-inbox` - and assigned the question to `human`; a comment written here became a line of the file;
+   each gateway held each comment once, and after 40 seconds the notify topic held the two comments and no other; an
+   answered question took a further comment; 20 of 20 checks held. With the broker stopped, the call answered 503
+   after 10 seconds and nothing was kept. The dashboard's log held no token, no comment's text and no name.
+   **Upgrade:** apply `schema/postgres.sql`, then replace the instances. Until the last instance of version 1 is gone,
+   a comment that it takes from the topic is ignored and not kept, and a comment written through it is not published.
+   The dashboard's Kafka principal needs the right to write to the notify topic.
+   **To know:** a comment is published and then kept, so a store that fails after the broker took the comment answers
+   503, and the comment is kept when it arrives from the topic; a person who sends it again writes a second comment.
+   Who commented is a statement of the gateway that published the comment.
+   **Not run:** the `oauth2` mode; a broker with TLS or SASL; a record that the Kafka client delivers after the 10
+   seconds; and dashboards of both packs at once.
+
 ### Changed
 
 1. **Tests and one README example write out no database URL with a password; no behaviour change.** A

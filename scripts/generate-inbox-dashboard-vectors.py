@@ -40,13 +40,18 @@ DESCRIPTION = (
     "of draft-design-specs/ask-a-person-protocol.md): the pure half of extensions/inbox-dashboard, "
     "run by mercury-python and mercury-nodejs against the same file. intake_cases: a message as "
     "it was read from a topic, the topic and the instant give the row the inbox writes (every "
-    "field but the change sequence and the message itself, which is kept as it came), or "
+    "field but the change sequence and the message itself, which is kept as it came) - for a "
+    "comment, the comment it keeps, every field but its number and its change sequence - or "
     "ignored for a type this version does not read, or the status and the exact error that "
     "refuses it. state_cases: steps on an empty memory store - intake, pending, reopen, sweep, "
-    "comment - each with the changes it returns ([kind, id, state] in order, null when the step "
-    "returns nothing), then the rows as they stand, the comments, and for the questions named in "
-    "detail what one message shows. reply_cases: the request that answers a question, from its "
-    "message, the answers and who answers - or the status and the error. answers_cases and "
+    "comment (a comment message, one written here or one of another gateway) - each with the "
+    "changes it returns ([kind, id, state] in order, null when the step returns nothing, and "
+    "none for a comment the inbox holds), then the rows as they stand, the comments, and for "
+    "the questions named in detail what one message shows. reply_cases: the request that "
+    "answers a question, from its message, the answers and who answers - or the status and the "
+    "error. comment_message_cases: a question as it was read, a person's text, whom it asks to "
+    "follow up, who writes, a message id and the instant give the comment that is published, "
+    "and what the inbox keeps it as. answers_cases and "
     "comment_cases: the body of the answer call and of the comment call. query_cases: the "
     "parameters of GET /api/inbox/messages as a request wrote them give what is asked for, or "
     "the 400. page_cases: rows and queries give the ids of a page in order, the cursor of the "
@@ -62,6 +67,11 @@ DESCRIPTION = (
 )
 
 QID = "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06"
+# comment messages: the first is the one of the engines' file
+CID = "3d9c1b7e2a5f48c06e1d4b8a9f0c7e25"
+CID2 = "8e1f4a7b0c3d4e69b2a5c8d1e4f70a36"
+CID3 = "8e1f4a7b0c3d4e69b2a5c8d1e4f70a37"
+CID4 = "b7a6c5d4e3f2401f9e8d7c6b5a493827"
 AID = "c41d07b2a9e84f13b6d5a0e7f2c98b14"
 NID = "5a2b8c7d1e0f4936a7b8c9d0e1f2a3b4"
 QID2 = "0123456789abcdef0123456789abcdef"
@@ -115,6 +125,14 @@ NOTIFICATION: dict[str, Any] = {
 }
 
 
+COMMENT: dict[str, Any] = {
+    "spec": SPEC, "type": "comment", "id": CID, "time": "2026-12-22T07:41:00.000Z",
+    "graph_id": "contract-review", "correlation_id": "contract101", "question_id": QID,
+    "text": "@human the knowledge base holds no earlier decision on a liability limit",
+    "by": {"kind": "ai", "id": "autopilot", "via": "simple-inbox"}, "refer_to": "human",
+}
+
+
 def changed(message: dict[str, Any], **fields: Any) -> dict[str, Any]:
     """A message with fields set, and with the fields given as ... left out."""
     held = {**message, **fields}
@@ -152,9 +170,27 @@ INTAKE_CASES: list[dict[str, Any]] = [
     {"name": "a resume method in lower case", "message": changed(QUESTION, resume=resume(method="post")),
      "topic": "ask-person"},
     {"name": "a topic of the installation's own", "message": QUESTION, "topic": "contracts.questions"},
+    # a comment
+    {"name": "a comment of another gateway", "message": COMMENT, "topic": "notify-person"},
+    {"name": "a comment that asks nobody to follow up",
+     "message": changed(COMMENT, refer_to=...), "topic": "notify-person"},
+    {"name": "a comment whose refer_to is null asks nobody",
+     "message": changed(COMMENT, refer_to=None), "topic": "notify-person"},
+    {"name": "a comment's text is kept as written, a name without the white space around it",
+     "message": changed(COMMENT, text="  two lines\nof text ", refer_to=" sam.lee\t",
+                        by={"kind": " human ", "id": "\u3000jane.doe ", "via": "inbox-dashboard\n"}),
+     "topic": "notify-person"},
+    {"name": "a comment whose writer leaves a part out is by unknown",
+     "message": changed(COMMENT, by={"id": "autopilot"}), "topic": "notify-person"},
+    {"name": "a comment whose writer names nothing is by unknown",
+     "message": changed(COMMENT, by={"kind": 7, "id": " ", "via": None}), "topic": "notify-person"},
+    {"name": "a comment with a time at an offset is kept as its instant",
+     "message": changed(COMMENT, time="2026-12-22T08:41+01:00"), "topic": "notify-person"},
+    {"name": "a comment has no node and no turn: neither is read",
+     "message": changed(COMMENT, node=3, turn=-1), "topic": "notify-person"},
+    {"name": "a comment on a topic of the installation's own", "message": COMMENT,
+     "topic": "contracts.notify"},
     # ignored
-    {"name": "the reserved type of a later version is ignored",
-     "message": changed(NOTIFICATION, type="comment"), "topic": "notify-person"},
     {"name": "a type that this version does not know is ignored",
      "message": changed(NOTIFICATION, type="reminder"), "topic": "notify-person"},
     {"name": "a type that is no text is ignored", "message": changed(NOTIFICATION, type=7),
@@ -180,6 +216,12 @@ INTAKE_CASES: list[dict[str, Any]] = [
     {"name": "an answer that names nobody", "message": changed(ANSWER, answered_by=...),
      "topic": "notify-person"},
     {"name": "a notification without a summary", "message": changed(NOTIFICATION, summary=...),
+     "topic": "notify-person"},
+    {"name": "a comment that names no question", "message": changed(COMMENT, question_id=...),
+     "topic": "notify-person"},
+    {"name": "a comment without a text", "message": changed(COMMENT, text=...),
+     "topic": "notify-person"},
+    {"name": "a comment that names nobody", "message": changed(COMMENT, by=...),
      "topic": "notify-person"},
     {"name": "a message without an id", "message": changed(NOTIFICATION, id=...),
      "topic": "notify-person"},
@@ -253,6 +295,24 @@ INTAKE_CASES: list[dict[str, Any]] = [
      "topic": "notify-person"},
     {"name": "a notification's question that is no id",
      "message": changed(NOTIFICATION, question_id=QID + "0"), "topic": "notify-person"},
+    {"name": "a comment's question that is no id", "message": changed(COMMENT, question_id="the first"),
+     "topic": "notify-person"},
+    {"name": "a comment with an id in upper case", "message": changed(COMMENT, id=CID.upper()),
+     "topic": "notify-person"},
+    {"name": "a comment's time without a zone", "message": changed(COMMENT, time="2026-12-22T07:41"),
+     "topic": "notify-person"},
+    {"name": "a comment with a blank case", "message": changed(COMMENT, correlation_id=" "),
+     "topic": "notify-person"},
+    {"name": "a blank text of a comment", "message": changed(COMMENT, text=" \n\t"),
+     "topic": "notify-person"},
+    {"name": "a comment's text that is a number", "message": changed(COMMENT, text=7),
+     "topic": "notify-person"},
+    {"name": "a comment's writer that is a text", "message": changed(COMMENT, by="autopilot"),
+     "topic": "notify-person"},
+    {"name": "a blank refer_to of a comment", "message": changed(COMMENT, refer_to="  "),
+     "topic": "notify-person"},
+    {"name": "a comment's refer_to that is a list", "message": changed(COMMENT, refer_to=["human"]),
+     "topic": "notify-person"},
 ]
 
 SECOND = changed(QUESTION, id=QID2, time="2026-12-22T07:40:00.000Z", correlation_id="contract102",
@@ -261,6 +321,27 @@ LATE_ANSWER = changed(ANSWER, id=AID2, time="2026-12-22T08:05:00.000Z",
                       answered_by={"kind": "ai", "id": "autopilot", "via": "simple-inbox"})
 T1, T2, T3 = "2026-12-22T07:31:00.000Z", "2026-12-22T08:03:00.000Z", "2026-12-22T08:10:00.000Z"
 AFTER = "2026-12-25T00:00:00.000Z"
+
+
+def written(message_id: str, who: str, text: str, at: str, refer_to: str | None = None,
+            question_id: str = QID) -> dict[str, Any]:
+    """A comment as this dashboard publishes one that a person wrote in it."""
+    held: dict[str, Any] = {
+        "spec": SPEC, "type": "comment", "id": message_id, "time": at,
+        "graph_id": "contract-review", "correlation_id": "contract101",
+        "question_id": question_id, "text": text,
+        "by": {"kind": "human", "id": who, "via": "inbox-dashboard"},
+    }
+    if refer_to is not None:
+        held["refer_to"] = refer_to
+    return held
+
+
+# two comments that ask for a follow-up: the agent's at 07:41, a person's nine minutes later
+LATER = written(CID2, JANE, "Sam, can you take this?", "2026-12-22T07:50:00.000Z", SAM)
+# two comments of one instant: the one with the greater message id is the later one
+TWIN_A = written(CID2, JANE, "Sam, can you take this?", "2026-12-22T07:50:00.000Z", SAM)
+TWIN_B = written(CID3, SAM, "No - back to the agent.", "2026-12-22T07:50:00.000Z", "ai")
 
 STATE_CASES: list[dict[str, Any]] = [
     {"name": "a question, then its answer", "detail": [QID], "steps": [
@@ -351,22 +432,97 @@ STATE_CASES: list[dict[str, Any]] = [
     ]},
     {"name": "a comment, and a comment that asks a person to follow up", "detail": [QID], "steps": [
         {"intake": QUESTION, "topic": "ask-person", "now": T1},
-        {"comment": QID, "author": JANE, "text": "Legal reviews it on Monday.", "now": T2},
-        {"comment": QID, "author": JANE, "text": "Sam, can you take this?",
-         "refer_to": SAM, "now": T3},
+        {"comment": written(CID2, JANE, "Legal reviews it on Monday.", T2), "now": T2},
+        {"comment": written(CID4, JANE, "Sam, can you take this?", T3, SAM), "now": T3},
         {"intake": NOTIFICATION, "topic": "notify-person", "now": T3},
     ]},
-    {"name": "a comment needs a question", "detail": [AID], "steps": [
+    {"name": "a comment on a message that is no question is kept and assigns nothing",
+     "detail": [AID], "steps": [
         {"intake": ANSWER, "topic": "notify-person", "now": T1},
-        {"comment": AID, "author": JANE, "text": "Why?", "now": T2},
-        {"comment": QID, "author": JANE, "text": "Why?", "now": T2},
+        {"comment": written(CID2, JANE, "Why?", T2, SAM, question_id=AID), "now": T2},
     ]},
     {"name": "a comment on an answered question keeps its state", "steps": [
         {"intake": QUESTION, "topic": "ask-person", "now": T1},
         {"intake": ANSWER, "topic": "notify-person", "now": T2},
-        {"comment": QID, "author": SAM, "text": "Noted for the next review.",
-         "refer_to": JANE, "now": T3},
+        {"comment": written(CID2, SAM, "Noted for the next review.", T3, JANE), "now": T3},
     ]},
+    {"name": "a comment of another gateway, delivered twice, is kept once", "detail": [QID],
+     "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": COMMENT, "now": T2},
+        {"comment": COMMENT, "now": T3},
+    ]},
+    {"name": "the comment that comes back from the topic changes nothing", "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": written(CID2, JANE, "Sam, can you take this?", T2, SAM), "now": T2},
+        {"comment": written(CID2, JANE, "Sam, can you take this?", T2, SAM), "now": T3},
+    ]},
+    {"name": "a comment that arrives before its question assigns it when it arrives",
+     "detail": [QID], "steps": [
+        {"comment": COMMENT, "now": T1},
+        {"intake": QUESTION, "topic": "ask-person", "now": T2},
+    ]},
+    {"name": "a question that arrives answered is assigned by the comment that came before it",
+     "steps": [
+        {"comment": COMMENT, "now": T1},
+        {"intake": ANSWER, "topic": "notify-person", "now": T1},
+        {"intake": QUESTION, "topic": "ask-person", "now": T2},
+    ]},
+    {"name": "a question that arrives past its expiry is assigned by the comment that came before it",
+     "steps": [
+        {"comment": COMMENT, "now": T1},
+        {"intake": QUESTION, "topic": "ask-person", "now": AFTER},
+    ]},
+    {"name": "of two comments that ask for a follow-up the later one decides when it arrives last",
+     "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": COMMENT, "now": T2},
+        {"comment": LATER, "now": T3},
+    ]},
+    {"name": "of two comments that ask for a follow-up the later one decides when it arrives first",
+     "detail": [QID], "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": LATER, "now": T2},
+        {"comment": COMMENT, "now": T3},
+    ]},
+    {"name": "of two comments that come before the question the later one assigns it", "steps": [
+        {"comment": LATER, "now": T1},
+        {"comment": COMMENT, "now": T1},
+        {"intake": QUESTION, "topic": "ask-person", "now": T2},
+    ]},
+    {"name": "of two comments of one instant the greater message id decides", "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": TWIN_A, "now": T2},
+        {"comment": TWIN_B, "now": T3},
+    ]},
+    {"name": "of two comments of one instant the greater message id decides, in the other order",
+     "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": TWIN_B, "now": T2},
+        {"comment": TWIN_A, "now": T3},
+    ]},
+    {"name": "a comment that asks nobody leaves the question with whom it is assigned to", "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": COMMENT, "now": T2},
+        {"comment": written(CID4, JANE, "Legal reviews it on Monday.", T3), "now": T3},
+    ]},
+    {"name": "a comment that names whom the question is assigned to changes no row", "steps": [
+        {"intake": QUESTION, "topic": "ask-person", "now": T1},
+        {"comment": COMMENT, "now": T2},
+        {"comment": written(CID4, JANE, "Still with you.", T3, "human"), "now": T3},
+    ]},
+]
+
+COMMENT_MESSAGE_CASES: list[dict[str, Any]] = [
+    {"name": "a comment", "question": QUESTION, "text": "Legal reviews it on Monday.",
+     "refer_to": None, "who": JANE, "id": CID2, "now": T2},
+    {"name": "a comment that asks a person to follow up", "question": QUESTION,
+     "text": "Sam, can you take this?", "refer_to": SAM, "who": JANE, "id": CID4, "now": T3},
+    {"name": "a comment that hands the question to the agent", "question": SECOND,
+     "text": "@ai please look for an earlier decision", "refer_to": "ai", "who": SAM, "id": CID3,
+     "now": T2},
+    {"name": "the text is published as written", "question": QUESTION,
+     "text": "  two lines\nof text ", "refer_to": None, "who": JANE, "id": CID2, "now": T2},
 ]
 
 REPLY_CASES: list[dict[str, Any]] = [
@@ -573,10 +729,15 @@ SETTINGS_CASES: list[dict[str, Any]] = [
     {"name": "a keep-alive past what a timer holds", "values": {"event.stream.keep.alive": "30d"}},
     {"name": "a store name with a character that is no white space here",
      "values": {K_STORE: "\u0085memory"}},
+    {"name": "a comment topic of the installation's own",
+     "values": {"inbox.comment.topic": " contracts.notify\t"}},
+    {"name": "a blank comment topic is the protocol's notify topic",
+     "values": {"inbox.comment.topic": "  "}},
 ]
 SETTINGS_SHOWN = ("store", "connection", "poll_ms", "sweep_ms",
                   "pending_timeout_ms", "auth", "oauth2_issuer", "oauth2_audience",
-                  "oauth2_jwks_url", "oauth2_client_id", "oauth2_scopes", "reply_timeout_ms", "title")
+                  "oauth2_jwks_url", "oauth2_client_id", "oauth2_scopes", "reply_timeout_ms",
+                  "comment_topic", "title")
 
 # The inputs of the readers that every extension of both packs holds a copy of: a time, the
 # white space around a text, a cursor and a page size. Carried over from the agent-question
@@ -909,6 +1070,8 @@ def intake_case(case: dict[str, Any]) -> dict[str, Any]:
     if verdict == "refuse":
         return {**held, "status": 400, "error": reason}
     try:
+        if case["message"]["type"] == inbox.COMMENT:
+            return {**held, "comment": inbox.comment_fields(case["message"], NOW)}
         fields = inbox.row_fields(case["message"], case["topic"], NOW)
     except AppException as error:
         return {**held, **refusal(error)}
@@ -920,11 +1083,11 @@ def _told(changes: Any) -> Any:
     """What a step returned, as the file tells it."""
     if changes is None:
         return None
-    if isinstance(changes, tuple):
-        comment, row = changes
-        return [["comment", comment.id, None], ["message", row.id, row.state]]
-    rows = changes if isinstance(changes, list) else [changes]
-    return [["message", row.id, row.state] for row in rows]
+    if isinstance(changes, inbox.Commented):
+        changes = changes.changes
+    told = changes if isinstance(changes, list) else [changes]
+    return [["comment", change.id, None] if isinstance(change, inbox.Comment)
+            else ["message", change.id, change.state] for change in told]
 
 
 def _standing(row: Any) -> dict[str, Any]:
@@ -950,8 +1113,8 @@ async def state_case(case: dict[str, Any]) -> dict[str, Any]:
         elif "sweep" in step:
             result = await store.sweep(step["sweep"], step["pending_before"])
         else:
-            result = await store.comment(step["comment"], step["author"], step["text"],
-                                         step.get("refer_to"), step["now"])
+            fields = inbox.comment_fields(step["comment"], step["now"])
+            result = await store.comment(fields, step["now"])
         steps.append({**step, "changes": _told(result)})
     rows, comments = await store.since(0, 1000)
     held: dict[str, Any] = {
@@ -978,6 +1141,13 @@ def reply_case(case: dict[str, Any]) -> dict[str, Any]:
     except inbox.ReplyError as error:
         return {**case, "status": error.status, "error": error.message}
     return {**case, "request": {"method": method, "url": url, "headers": headers, "body": body}}
+
+
+def comment_message_case(case: dict[str, Any]) -> dict[str, Any]:
+    question = inbox.Row(seq=1, **inbox.row_fields(case["question"], "ask-person", T1))
+    message = inbox.comment_message(question, case["text"], case["refer_to"], case["who"],
+                                    case["id"], case["now"])
+    return {**case, "message": message, "kept": inbox.comment_fields(message, case["now"])}
 
 
 def answers_case(case: dict[str, Any]) -> dict[str, Any]:
@@ -1080,11 +1250,12 @@ def settings_case(case: dict[str, Any]) -> dict[str, Any]:
 def build() -> str:
     document = {
         "contract": "inbox-dashboard",
-        "version": 1,
+        "version": 2,
         "description": DESCRIPTION,
         "intake_cases": [intake_case(case) for case in INTAKE_CASES],
         "state_cases": [asyncio.run(state_case(case)) for case in STATE_CASES],
         "reply_cases": [reply_case(case) for case in REPLY_CASES],
+        "comment_message_cases": [comment_message_case(case) for case in COMMENT_MESSAGE_CASES],
         "answers_cases": [answers_case(case) for case in ANSWERS_CASES],
         "comment_cases": [comment_case(case) for case in COMMENT_CASES],
         "query_cases": [query_case(case) for case in QUERY_CASES],

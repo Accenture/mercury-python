@@ -316,8 +316,22 @@
   read it, never as one pack's driver takes it; the order of an application's start-up hooks is held by a
   test. Declared, not engineered: a refused message, and a message that arrives while the store does not
   answer for longer than the adapter's retries, is a dead letter, and publishing it again is safe.
+  **Since schema version 2 (2026-12-25, step 8 of the build of ADR-0043 in mercury-composable; raised as #125,
+  not merged yet):** a comment is the protocol's fourth message. One that a person writes here is published to the
+  notify topic (`inbox.comment.topic`) and kept then, under the message's id; one of another gateway arrives
+  from the topic and is kept once, with who wrote it, of which kind and through which gateway; a comment may
+  arrive before its question. A question is assigned to whoever its latest comment with a `refer_to` names, by
+  the comment's time, then its message id, in every order of arrival. The store reads `inbox_schema` when it
+  opens and refuses an earlier version by name; the schema file brings version 1 up. **How to apply, added:**
+  a comment's write looks for its message id and inserts under the write's lock, never by a conflict clause,
+  which spends a number; a right that the application newly needs at its start goes into the schema file's
+  role comments and is run as that role, first without it; a table that gains rows of a new kind is a reason
+  to read every statement that deletes from it - the purge has a third statement for a comment whose question
+  the inbox does not hold; an upgrade is the schema file, then the instances, since the released code runs on
+  the newer schema and ignores a comment message. Declared, not engineered: a comment whose call was told 503
+  may be in the inbox, and a person who sends it again writes a second one.
   Open: [[inbox-dashboard-python]].
-  <!-- id: inbox-dashboard-backend | created: 2026-12-24 | last_used: 2026-12-25 | uses: 2 | tier: active | origin: 2026-12-24-230918 -->
+  <!-- id: inbox-dashboard-backend | created: 2026-12-24 | last_used: 2026-12-25 | uses: 3 | tier: active | origin: 2026-12-24-230918 -->
 
 ## Conventions
 
