@@ -1,7 +1,7 @@
 {
   "contract": "inbox-dashboard",
   "version": 1,
-  "description": "The shared vectors of the packs' Inbox dashboard (RFC-0022 in mercury-composable, section 12 of draft-design-specs/ask-a-person-protocol.md): the pure half of extensions/inbox-dashboard, run by mercury-python and mercury-nodejs against the same file. intake_cases: a message as it was read from a topic, the topic and the instant give the row the inbox writes (every field but the change sequence and the message itself, which is kept as it came), or ignored for a type this version does not read, or the status and the exact error that refuses it. state_cases: steps on an empty memory store - intake, pending, reopen, sweep, comment - each with the changes it returns ([kind, id, state] in order, null when the step returns nothing), then the rows as they stand, the comments, and for the questions named in detail what one message shows. reply_cases: the request that answers a question, from its message, the answers and who answers - or the status and the error. answers_cases and comment_cases: the body of the answer call and of the comment call. query_cases: the parameters of GET /api/inbox/messages as a request wrote them give what is asked for, or the 400. page_cases: rows and queries give the ids of a page in order, the cursor of the older page and whether there may be more. replay_cases: rows and comments by their change sequence, a cursor and a page size give the replay. cursor_cases: where a device's stream starts, as text - null for a device that names no cursor, whose stream starts at the present. page_size_cases, time_cases, text_cases and id_cases: a page size, a time, the white space around a text and a message id, read by the one rule of both packs. like_cases: the pattern of the text search in the reference store. expired_cases: whether an expiry has passed at an instant. settings_cases: configuration values give the settings named, or the exact error that stops the start. A length is counted in Unicode code points.",
+  "description": "The shared vectors of the packs' Inbox dashboard (RFC-0022 in mercury-composable, section 12 of draft-design-specs/ask-a-person-protocol.md): the pure half of extensions/inbox-dashboard, run by mercury-python and mercury-nodejs against the same file. intake_cases: a message as it was read from a topic, the topic and the instant give the row the inbox writes (every field but the change sequence and the message itself, which is kept as it came), or ignored for a type this version does not read, or the status and the exact error that refuses it. state_cases: steps on an empty memory store - intake, pending, reopen, sweep, comment - each with the changes it returns ([kind, id, state] in order, null when the step returns nothing), then the rows as they stand, the comments, and for the questions named in detail what one message shows. reply_cases: the request that answers a question, from its message, the answers and who answers - or the status and the error. answers_cases and comment_cases: the body of the answer call and of the comment call. query_cases: the parameters of GET /api/inbox/messages as a request wrote them give what is asked for, or the 400. page_cases: rows and queries give the ids of a page in order, the cursor of the older page and whether there may be more. replay_cases: rows and comments by their change sequence, a cursor and a page size give the replay. cursor_cases: where a device's stream starts, as text - null for a device that names no cursor, whose stream starts at the present. page_size_cases, time_cases, text_cases and id_cases: a page size, a time, the white space around a text and a message id, read by the one rule of both packs. like_cases: the pattern of the text search in the reference store. expired_cases: whether an expiry has passed at an instant. settings_cases: configuration values give the settings named - the store's connection by the names of the configuration, without its password - or the exact error that stops the start. A length is counted in Unicode code points.",
   "intake_cases": [
     {
       "name": "a question",
@@ -8383,15 +8383,14 @@
       "values": {},
       "settings": {
         "store": "memory",
-        "postgres": {
+        "connection": {
           "host": "127.0.0.1",
           "port": 5432,
-          "dbname": "mercury",
-          "sslmode": "require",
-          "connect_timeout": 5,
-          "options": "-c statement_timeout=5000"
+          "database": "mercury",
+          "username": null,
+          "ssl": true,
+          "timeout_ms": 5000
         },
-        "postgres_timeout_s": 5.0,
         "poll_ms": 1000,
         "sweep_ms": 15000,
         "pending_timeout_ms": 300000,
@@ -8423,16 +8422,14 @@
       },
       "settings": {
         "store": "postgres",
-        "postgres": {
+        "connection": {
           "host": "db.internal",
           "port": 6543,
-          "dbname": "agents",
-          "user": "inbox",
-          "sslmode": "disable",
-          "connect_timeout": 2,
-          "options": "-c statement_timeout=2500"
+          "database": "agents",
+          "username": "inbox",
+          "ssl": false,
+          "timeout_ms": 2500
         },
-        "postgres_timeout_s": 2.5,
         "poll_ms": 250,
         "sweep_ms": 60000,
         "pending_timeout_ms": 90000,
@@ -8456,15 +8453,14 @@
       },
       "settings": {
         "store": "memory",
-        "postgres": {
+        "connection": {
           "host": "127.0.0.1",
           "port": 6543,
-          "dbname": "mercury",
-          "sslmode": "disable",
-          "connect_timeout": 2,
-          "options": "-c statement_timeout=2500"
+          "database": "mercury",
+          "username": null,
+          "ssl": false,
+          "timeout_ms": 2500
         },
-        "postgres_timeout_s": 2.5,
         "poll_ms": 7000,
         "sweep_ms": 15000,
         "pending_timeout_ms": 300000,
@@ -8487,15 +8483,14 @@
       },
       "settings": {
         "store": "memory",
-        "postgres": {
+        "connection": {
           "host": "127.0.0.1",
           "port": 5432,
-          "dbname": "mercury",
-          "sslmode": "require",
-          "connect_timeout": 5,
-          "options": "-c statement_timeout=5000"
+          "database": "mercury",
+          "username": null,
+          "ssl": true,
+          "timeout_ms": 5000
         },
-        "postgres_timeout_s": 5.0,
         "poll_ms": 2147483647,
         "sweep_ms": 2073600000,
         "pending_timeout_ms": 2147483000,
@@ -8548,15 +8543,14 @@
       },
       "settings": {
         "store": "memory",
-        "postgres": {
+        "connection": {
           "host": "127.0.0.1",
           "port": 5432,
-          "dbname": "mercury",
-          "sslmode": "require",
-          "connect_timeout": 5,
-          "options": "-c statement_timeout=5000"
+          "database": "mercury",
+          "username": null,
+          "ssl": true,
+          "timeout_ms": 5000
         },
-        "postgres_timeout_s": 5.0,
         "poll_ms": 1000,
         "sweep_ms": 15000,
         "pending_timeout_ms": 300000,

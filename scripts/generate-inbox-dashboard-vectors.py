@@ -57,7 +57,8 @@ DESCRIPTION = (
     "the white space around a text and a message id, read by the one rule of both packs. "
     "like_cases: the pattern of the text search in the reference store. expired_cases: whether "
     "an expiry has passed at an instant. settings_cases: configuration values give the settings "
-    "named, or the exact error that stops the start. A length is counted in Unicode code points."
+    "named - the store's connection by the names of the configuration, without its password - "
+    "or the exact error that stops the start. A length is counted in Unicode code points."
 )
 
 QID = "7f3a9c2e5b1d4f60a8c3e7d2b9f41a06"
@@ -573,7 +574,7 @@ SETTINGS_CASES: list[dict[str, Any]] = [
     {"name": "a store name with a character that is no white space here",
      "values": {K_STORE: "\u0085memory"}},
 ]
-SETTINGS_SHOWN = ("store", "postgres", "postgres_timeout_s", "poll_ms", "sweep_ms",
+SETTINGS_SHOWN = ("store", "connection", "poll_ms", "sweep_ms",
                   "pending_timeout_ms", "auth", "oauth2_issuer", "oauth2_audience",
                   "oauth2_jwks_url", "oauth2_client_id", "oauth2_scopes", "reply_timeout_ms", "title")
 

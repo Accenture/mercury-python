@@ -126,11 +126,19 @@
    token validated against the issuer's published keys.
    **The store** is PostgreSQL (`schema/postgres.sql`, in the database of the transcript audit tables) or memory.
    Every write takes one advisory lock for its transaction, so the change sequence is in the order of the
-   commits. The dashboard deletes nothing; `schema/purge.sql` is the purge an installation schedules.
-   `inbox.health` reads the store, so `/health` answers DOWN when the database cannot be read.
-   `tests/vectors/inbox-dashboard-vectors.json`, the file that the Node.js twin is built from, holds the pure half
-   in 498 cases, and `scripts/generate-inbox-dashboard-vectors.py` writes it with the expected values computed by the
-   extension.
+   commits. The rows and the comments after a cursor are read as of one instant, in one transaction that begins
+   with a repeatable-read snapshot: read on two snapshots, a comment written between the two statements could be
+   told while the row written before it was not, and a reader that went on from the comment's sequence would
+   never be told that row. The dashboard deletes nothing; `schema/purge.sql` is the purge an installation
+   schedules.
+   `inbox.health` reads the store, so `/health` answers DOWN when the database cannot be read. The store is
+   open before the Kafka extension starts its consumers: the application registers its own start-up hook
+   first, where a consumer that started first could hand a record to the intake before the store of the
+   configuration was there.
+   `tests/vectors/inbox-dashboard-vectors.json`, the same file byte for byte in the Node.js pack, holds the pure
+   half in 498 cases - a connection in a settings case is shown by the names of the configuration, which both
+   packs read the same, and without its password - and `scripts/generate-inbox-dashboard-vectors.py` writes it
+   with the expected values computed by the extension.
    **Run as a process** against a local broker and a PostgreSQL container, the engine's messages produced to the
    two topics and a stand-in for the resume link: a question answered and commented through the API; a refused
    reply; a link that does not answer; an expiry by the sweep; a redelivery; an answer before its question; three
