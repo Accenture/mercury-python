@@ -22,12 +22,14 @@
   beside a running engine, which is the live drive of RFC-0022's build.
   (6) The page that calls this backend (RFC-0024) and the retirement of `extensions/agent-question` are later
   steps of the build.
-  (7) Step 8 of the build, the dashboard's half of the protocol's `comment` type (ADR-0043 in
+  (7) Done: step 8 of the build, the dashboard's half of the protocol's `comment` type (ADR-0043 in
   mercury-composable since 2026-12-25), on the maintainer's word "Start the packs": built on the branch
   `feat/inbox-dashboard-comments` with schema version 2 - the dashboard publishes the comments that are
   written in it and keeps those of every gateway - run on a live PostgreSQL and beside the Java engine's Simple
   inbox, and ported to the Node.js pack from the same vector file. Raised on the maintainer's word ("Please
   open the 4 PR") as #125; the twin is mercury-nodejs #179, the Java repository's pages are mercury-composable
-  #775 and the Rust repository's texts are mercury #477. Its record is 2026-12-25-220110.
+  #775 and the Rust repository's texts are mercury #477. All four were merged on 2026-12-25 (#125, merge
+  `b0a6a17`; mercury-nodejs #179, merge `0dc234d`), the tests passed in CI, and the two packs' `main` hold
+  the same two vector files and the same two SQL files. Its record is 2026-12-25-220110.
   → serves: vision-mercury-python
   <!-- id: inbox-dashboard-python | created: 2026-12-24 | last_used: 2026-12-25 | uses: 3 | tier: working | origin: 2026-12-24-230918 -->
