@@ -6,7 +6,12 @@
   (1) Done: the pull request for the Python half, mercury-python #123, opened on the maintainer's word "Open
   the PR" and merged the same day; its tests passed on Linux in CI.
   (2) The Node.js twin, from the same vector file, byte for byte: started on the maintainer's word, "Please
-  start the twin".
+  start the twin", and built in the Node.js pack's working tree (2026-12-25). **Its port found three defects
+  of the backend as merged in #123**: the Kafka consumers could start before the store was open, the shared
+  settings cases showed this pack's driver's names, and the feed read the rows and the comments after a cursor
+  on two snapshots, so a change could be missed. Each is fixed with its control in mercury-python #124, opened
+  on the maintainer's word "Open both PRs" with the twin's mercury-nodejs #178, which pins the digest of #124's
+  vector file; both are open.
   (3) In the Java repository: the published pages of the store contract and of the API, and the build notes of
   the design spec.
   (4) The maintainer's ruling: a message that arrives while the store does not answer for longer than the
@@ -17,4 +22,4 @@
   (6) The page that calls this backend (RFC-0024) and the retirement of `extensions/agent-question` are later
   steps of the build.
   → serves: vision-mercury-python
-  <!-- id: inbox-dashboard-python | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-230918 -->
+  <!-- id: inbox-dashboard-python | created: 2026-12-24 | last_used: 2026-12-25 | uses: 2 | tier: working | origin: 2026-12-24-230918 -->
