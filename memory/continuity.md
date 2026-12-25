@@ -276,7 +276,7 @@
   of it with `group.coordinator.rebalance.protocols=classic` in its `server.properties` is a broker without the
   consumer protocol. Not run: SASL and TLS against a secured cluster; a record between an engine and the pack.
   Open: [[minimalist-kafka-python]].
-  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-24 | uses: 3 | tier: active | origin: 2026-12-24-032845 -->
+  <!-- id: minimalist-kafka-extension | created: 2026-12-24 | last_used: 2026-12-25 | uses: 4 | tier: active | origin: 2026-12-24-032845 -->
 
 - **The Inbox dashboard's backend: a gateway of the ask-a-person protocol that keeps the record and answers
   through the question's own link (2026-12-24; RFC-0022 in mercury-composable, section 12 of its design spec;
@@ -290,7 +290,15 @@
   authentication function and when each function asks it for itself, so no function reads the session map. The
   reference store is PostgreSQL, where every write takes one advisory lock for its transaction. The pure half is
   held by `tests/vectors/inbox-dashboard-vectors.json`, which `scripts/generate-inbox-dashboard-vectors.py`
-  writes; the Node.js twin, started on 2026-12-24, is to hold it byte for byte.
+  writes; the Node.js twin, built on 2026-12-25, holds it byte for byte.
+  **Three defects of the backend as merged, found by the port to the Node.js pack and fixed on 2026-12-25
+  (#124, open; the twin is mercury-nodejs #178, open):** the application registers its own start-up hook before it adopts the
+  Kafka extension, since the platform runs the hooks in the order they were registered and a consumer that
+  started first could hand a record to the intake before the store was open; a settings case of the shared file
+  shows the connection by the names of the configuration and without the password, not by this driver's names;
+  and the feed reads the rows and the comments after a cursor in one transaction that begins with a
+  repeatable-read snapshot, since on two snapshots a comment could be told before a row written earlier, and a
+  reader that went on from the comment would never be told the row.
   **Why these shapes:** the lock keeps the change sequence in the order of the commits, which is what lets a
   feed read every change after its cursor - without it 24 questions and their answers written at once left
   questions open in every run; a stream without a cursor starts at the present and its first event is `ready`
@@ -302,10 +310,13 @@
   a message supplied is written as a JSON string; a test of two writers runs many pairs at once, since one pair
   failed 1 run of 3 without the lock; what a function carried over from `agent-question` does is read before
   it is kept - its health check and its stream's replay from the beginning were both wrong for a record that
-  grows. Declared, not engineered: a refused message, and a message that arrives while the store does not
+  grows; a read of more than one statement that must agree is one transaction with a snapshot, and its test
+  places a write between the statements on a live database; what a shared case shows is named as both packs
+  read it, never as one pack's driver takes it; the order of an application's start-up hooks is held by a
+  test. Declared, not engineered: a refused message, and a message that arrives while the store does not
   answer for longer than the adapter's retries, is a dead letter, and publishing it again is safe.
   Open: [[inbox-dashboard-python]].
-  <!-- id: inbox-dashboard-backend | created: 2026-12-24 | last_used: 2026-12-24 | uses: 1 | tier: working | origin: 2026-12-24-230918 -->
+  <!-- id: inbox-dashboard-backend | created: 2026-12-24 | last_used: 2026-12-25 | uses: 2 | tier: active | origin: 2026-12-24-230918 -->
 
 ## Conventions
 
@@ -322,7 +333,7 @@
   unit tests had not run either.
   Unused contract params take the underscore prefix; deliberate suppressions carry
   rationale comments (PyBroadException / noqa only where the rule actually fires).
-  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-24 | uses: 39 | tier: active | origin: 2026-08-23-005709 -->
+  <!-- id: conv-python-quality-gates | created: 2026-08-23 | last_used: 2026-12-25 | uses: 40 | tier: active | origin: 2026-08-23-005709 -->
 - Engine-mirrored configuration/logging/trace conventions (see the invariant above and
   `instructions.md`); GitHub flow with tests + a CHANGELOG entry per change
   (CONTRIBUTING.md).
@@ -371,7 +382,7 @@
     whose result is assigned to `__cause__` is reported (S5707): keep the cause's expression in the function
     that assigns it, or return it in a tuple. A re-scan is run after every change of the round, the last too.
   The Node pack holds the twin of this rule.
-  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-24 | uses: 9 | tier: active | origin: 2026-11-30-031840 -->
+  <!-- id: conv-kept-finding-says-why-and-rescan | created: 2026-11-30 | last_used: 2026-12-25 | uses: 10 | tier: active | origin: 2026-11-30-031840 -->
 
 - **A value is read by one rule in both packs and a wrong one is refused by name; a text someone else controls never
   decides how long a tool runs (the loose-ends round, 2026-11-30; PR #92, merge `00e9afb`; the Node twin is
@@ -453,7 +464,7 @@
   the name; a new test file of an extension imports `from patching import set_attribute`. That the IDE no
   longer reports the references was not seen in the IDE: it follows from no literal name being left in such a
   call. Merged as #102 (merge `65d48c5`, 2026-12-07).
-  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-24 | uses: 5 | tier: active | origin: 2026-12-07-181553 -->
+  <!-- id: conv-test-patch-through-set-attribute | created: 2026-12-07 | last_used: 2026-12-25 | uses: 6 | tier: active | origin: 2026-12-07-181553 -->
 
 ## Open Threads
 

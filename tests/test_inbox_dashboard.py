@@ -62,7 +62,7 @@ _VECTORS = _TESTS / "vectors" / "inbox-dashboard-vectors.json"
 _PROTOCOL_VECTORS = _TESTS / "vectors" / "ask-person-protocol-vectors.json"
 _GENERATOR = _TESTS.parent / "scripts" / "generate-inbox-dashboard-vectors.py"
 # the file both packs hold, and the engines' file as the Java repository holds it
-_VECTORS_SHA256 = "0507dba87f92565b41009e5f0fe1c9116688efeac88f4074aa8633166dedf71e"
+_VECTORS_SHA256 = "942feecca3815f5bc50392ddc9446d8fd7ec4f440f58d1197bca1bafeaeec681"
 _PROTOCOL_SHA256 = "02a936f99e079caaf774a37849e24486ac5ccc268bd694f7786edba3ffce29e3"
 
 _spec = importlib.util.spec_from_file_location("inbox_dashboard_under_test", _MODULE)
@@ -411,6 +411,32 @@ def test_settings_cases(name: str, tmp_path: Path) -> None:
         assert {key: getattr(settings, key) for key in case["settings"]} == case["settings"]
 
 
+def test_the_driver_takes_the_connection_of_the_settings(tmp_path: Path) -> None:
+    """The shared cases show the connection by the configuration's names; this pack's driver takes it in its own,
+    with the password that no shown setting holds."""
+    config = AppConfig(argv=[], app_dir=str(tmp_path))
+    word = "sample-word"
+    for key, value in {"inbox.postgres.host": "db.internal", "inbox.postgres.port": "6543",
+                       "inbox.postgres.database": "agents", "inbox.postgres.username": "inbox",
+                       "inbox.postgres.password": word, "inbox.postgres.ssl": "false",
+                       "inbox.postgres.timeout.ms": 2500}.items():  # fmt: skip
+        config.set(key, value)
+    settings = ib.load_settings(config)
+    assert settings.postgres == {
+        "host": "db.internal", "port": 6543, "dbname": "agents", "user": "inbox", "password": word,
+        "sslmode": "disable", "connect_timeout": 2, "options": "-c statement_timeout=2500",
+    }  # fmt: skip
+    assert settings.postgres_timeout_s == pytest.approx(2.5)
+    assert word not in json.dumps(settings.connection)
+    config.set("inbox.postgres.username", None)
+    config.set("inbox.postgres.password", None)
+    config.set("inbox.postgres.ssl", None)
+    bare = ib.load_settings(config)
+    assert "user" not in bare.postgres
+    assert "password" not in bare.postgres
+    assert (bare.postgres["sslmode"], bare.connection["username"], bare.connection["ssl"]) == ("require", None, True)
+
+
 # --- the files that ship with the application --------------------------------------------------------
 
 
@@ -422,6 +448,8 @@ def test_the_shipped_configuration_is_read_from_its_file() -> None:
     assert (settings.store, settings.auth, settings.title) == ("memory", "none", "Inbox")
     assert (settings.poll_ms, settings.sweep_ms, settings.pending_timeout_ms) == (1000, 15_000, 300_000)
     assert settings.postgres["sslmode"] == "require"
+    assert settings.connection == {"host": "127.0.0.1", "port": 5432, "database": "mercury", "username": "mercury",
+                                   "ssl": True, "timeout_ms": 5000}  # fmt: skip
     assert config.get(ib.ADAPTER) == "classpath:/kafka-flow-adapter.yaml"
     keys = [line.split(":")[0] for line in _APPLICATION_YML.read_text("utf-8").splitlines()
             if line and not line.startswith(("#", " "))]  # fmt: skip
@@ -1275,7 +1303,7 @@ class _FakeConnection:
 
     async def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> _FakeCursor:
         self._pool.log.append((sql, params or ()))
-        if sql in (ib.SQL_LOCK, "SELECT 1"):
+        if sql in (ib.SQL_LOCK, ib.SQL_SNAPSHOT, "SELECT 1"):
             return _FakeCursor([])
         return _FakeCursor(self._pool.queue.pop(0) if self._pool.queue else [])
 
@@ -1414,7 +1442,7 @@ async def test_every_write_is_one_transaction_that_begins_with_the_lock() -> Non
     assert pool.statements() == [ib.SQL_LOCK, ib.SQL_QUESTION]
 
 
-async def test_the_postgres_store_reads_without_the_lock() -> None:
+async def test_the_postgres_store_reads_without_the_lock_and_the_changes_on_one_snapshot() -> None:
     pool = _FakePool()
     store = ib.PostgresInboxStore(pool)
     pool.queue = [[_record()]]
@@ -1442,10 +1470,14 @@ async def test_the_postgres_store_reads_without_the_lock() -> None:
         "open", "open", "question", "question", "sam.lee", "sam.lee", "%50\\%\\_%", "%50\\%\\_%", "%50\\%\\_%",
         "%50\\%\\_%", "%50\\%\\_%", stamp, stamp, "1" * 32, stamp, "1" * 32, 25))]  # fmt: skip
     assert ib.page_parameters(ib.Query()) == (None,) * 16 + (100,)
+    # the rows and the comments after a cursor are read as of one instant: one transaction that begins with the
+    # snapshot
     pool.log.clear()
+    pool.connections = 0
     pool.queue = [[_record(seq=3)], [_comment_record(4)]]
     rows, comments = await store.since(2, 50)
-    assert pool.log == [(ib.SQL_SINCE, (2, 50)), (ib.SQL_COMMENTS_SINCE, (2, 50))]
+    assert pool.log == [(ib.SQL_SNAPSHOT, ()), (ib.SQL_SINCE, (2, 50)), (ib.SQL_COMMENTS_SINCE, (2, 50))]
+    assert pool.connections == 1, "one connection, so one transaction"
     assert ([row.seq for row in rows], [comment.seq for comment in comments]) == ([3], [4])
     pool.queue = [[(41,)]]
     assert await store.latest() == 41
@@ -1547,6 +1579,30 @@ def test_the_kafka_extension_is_adopted_when_an_adapter_file_is_named(
     assert sys.path[0] == sibling or importlib.util.find_spec("minimalist_kafka") is not None
 
 
+def test_the_store_opens_before_the_kafka_extension_starts_its_consumers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The platform runs its start-up hooks in the order they were registered, and the Kafka extension registers
+    its own when it is imported. A consumer that started first could hand a record to the intake before the store
+    of the configuration was open."""
+    hooks: list[Any] = []
+
+    class Recorder:
+        on_startup = staticmethod(hooks.append)
+        on_shutdown = staticmethod(lambda _hook: None)
+        on_cleanup = staticmethod(lambda _hook: None)
+
+    async def kafka_boot() -> None:
+        """Stands for the hook that the extension's import registers."""
+
+    def adopt(_config: Any) -> bool:
+        hooks.append(kafka_boot)
+        return True
+
+    set_attribute(monkeypatch, ib, "platform", Recorder)
+    set_attribute(monkeypatch, ib, "adopt_kafka", adopt)
+    ib._attach()
+    assert hooks == [ib.boot, kafka_boot]
+
+
 # --- a live PostgreSQL --------------------------------------------------------------------------------
 
 
@@ -1554,9 +1610,9 @@ def test_the_kafka_extension_is_adopted_when_an_adapter_file_is_named(
     not os.environ.get("INBOX_TEST_URL"),
     reason="a live PostgreSQL: set INBOX_TEST_URL, e.g. postgres://mercury:${POSTGRES_PASSWORD}@127.0.0.1:5432/mercury?sslmode=disable",
 )
-async def test_the_states_and_the_pages_hold_on_a_live_postgres() -> None:
+async def test_the_states_and_the_pages_hold_on_a_live_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
     """The reference store against the same cases as the memory store: every state case, step by step, and the
-    page case - the statements, the lock and the schema as a database runs them."""
+    page case - the statements, the lock, the snapshot and the schema as a database runs them."""
     from psycopg_pool import AsyncConnectionPool
 
     pool = AsyncConnectionPool(os.environ["INBOX_TEST_URL"], min_size=1, max_size=8, open=False)
@@ -1617,6 +1673,31 @@ async def test_the_states_and_the_pages_hold_on_a_live_postgres() -> None:
         assert left == [], "every question is answered and holds no link"
         assert sorted(row.seq for row in rows) == [row.seq for row in rows], "the oldest change first"
         assert await store.conversations(None, 1, "no-such-case", None) == []
+        # the rows and the comments after a cursor are read on one snapshot. Between the two statements another
+        # instance writes a notification and then a comment: read each on its own, the comment would be told
+        # without the row before it, and a reader that continues from the comment's sequence would never be told
+        # the row
+        await empty()
+        first, second = f"{1:032x}", f"{2:032x}"
+        await store.intake(ib.row_fields({**_message("a question"), "id": first}, "ask-person", now), now)
+        cursor = await store.latest()
+        records = ib._records
+
+        async def interleaved(connection: Any, sql: str, params: tuple[Any, ...]) -> Any:
+            if sql == ib.SQL_COMMENTS_SINCE:
+                set_attribute(monkeypatch, ib, "_records", records)
+                told = {**_message("a notification that follows a question"), "id": second, "question_id": first}
+                await store.intake(ib.row_fields(told, "notify-person", now), now)
+                await store.comment(first, "jane.doe", "Noted.", None, now)
+            return await records(connection, sql, params)
+
+        set_attribute(monkeypatch, ib, "_records", interleaved)
+        seen_rows, seen_comments = await store.since(cursor, 1000)
+        seen = ([row.seq for row in seen_rows], [comment.seq for comment in seen_comments])
+        assert seen == ([], []), "neither change is on the snapshot that the read began with"
+        later_rows, later_comments = await store.since(cursor, 1000)
+        later = ([row.seq for row in later_rows], [comment.seq for comment in later_comments])
+        assert later == ([2], [3]), "the next read tells both, in order"
     finally:
         await empty()
         await store.close()

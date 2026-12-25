@@ -30,8 +30,9 @@ application's root yet.
 - **Comments** are the dashboard's own in this version: a person adds a note to a question and may ask another person
   to follow up, which assigns the question to them. Whoever may answer the question may still answer it.
 
-The Node.js twin (mercury-nodejs `extensions/inbox-dashboard`) is the next step of the build: the same routes, pinned
-by the same vector file.
+The Node.js twin (mercury-nodejs `extensions/inbox-dashboard`) has the same routes, the same schema and the same
+statements, pinned by the same vector file, so an installation may run instances of both packs on one database and in
+one consumer group.
 
 ## Run
 
@@ -58,6 +59,9 @@ from; `-Dkey=value` overrides any key. It listens on port 8093 by default. The b
 the store is `postgres` without the driver, when the database does not answer, when a setting cannot be read, or when
 the sign-in mode is `oauth2` without what it needs. Without `yaml.kafka.flow.adapter` nothing reaches the inbox, and
 the boot says so.
+
+The store is open before the first record arrives: the application registers its own start-up hook before it adopts
+the Kafka extension, and the platform runs the hooks in the order they were registered.
 
 An engine reaches the dashboard through Kafka alone: `ask.person` publishes to the question topic, and the engine
 publishes the answer and its notifications to the notify topic. The dashboard reaches the engine through each
@@ -191,6 +195,11 @@ Every write takes one advisory lock for its transaction (`pg_advisory_xact_lock(
 sequence is in the order of the commits. That is what lets a feed read "every change after my cursor" and miss none,
 and what makes a question and its answer that two instances write at the same moment leave the question answered.
 
+The rows and the comments after a cursor are read as of one instant: the two statements run in one transaction that
+begins with `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`. Read on two snapshots, a comment written
+between the two statements could be told while the row written before it was not, and a reader that went on from the
+comment's sequence would never be told that row.
+
 The dashboard never deletes a row. The inbox is a record, and a person who was away wants to see what happened
 without them. `schema/purge.sql` is the purge an installation runs on its own schedule: answered and expired
 questions with their comments, answers and notifications that have not changed for 30 days. `dev/inbox-purge.sh` runs
@@ -224,5 +233,5 @@ one rule reads them. It drives the application in process: the intake, the API o
 answer accepted, refused and unanswered against a stand-in for the engine, the sweep, the comments, the stream, the
 two sign-in modes on both paths, a replaced identity function, the transcripts, the health check and the log's lines.
 The PostgreSQL store runs on a recording fake of the pool and, gated on `INBOX_TEST_URL`, on a live PostgreSQL: every
-state case and the page case against the reference store, and 24 questions with their answers written at the same
-moment.
+state case and the page case against the reference store, 24 questions with their answers written at the same
+moment, and a comment written between the two statements of a read.

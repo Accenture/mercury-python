@@ -272,6 +272,9 @@ def stamp_of(text: Any) -> str | None:
 @dataclass(frozen=True)
 class Settings:
     store: str
+    # the connection as the configuration names it - what both packs read the same, and the
+    # shared vectors show - and as this pack's driver takes it
+    connection: dict[str, Any]
     postgres: dict[str, Any]
     postgres_timeout_s: float
     poll_ms: int
@@ -360,20 +363,33 @@ def _check_oauth2(issuer: str, jwks_url: str, client_id: str) -> None:
         )  # fmt: skip
 
 
-def _postgres(config: AppConfig, timeout_ms: int) -> dict[str, Any]:
-    """The connection of the inbox.postgres.* keys, as psycopg takes it."""
+def _connection(config: AppConfig, timeout_ms: int) -> dict[str, Any]:
+    """The connection of the inbox.postgres.* keys, by the names of the configuration - without
+    the password, which no setting that is shown holds."""
     port_value = config.get(POSTGRES_PREFIX + "port")
     port = whole_number(5432 if port_value is None else port_value)
     if port is None or not 1 <= port <= MAX_PORT:
         raise InboxError(f"{POSTGRES_PREFIX}port must be a port number")
-    ssl = _switch(config, POSTGRES_PREFIX + "ssl", True)
-    postgres: dict[str, Any] = {
+    return {
         "host": _text(config, POSTGRES_PREFIX + "host", "127.0.0.1"),
         "port": port,
-        "dbname": _text(config, POSTGRES_PREFIX + "database", "mercury"),
-        "user": _text(config, POSTGRES_PREFIX + "username") or None,
-        "password": _text(config, POSTGRES_PREFIX + "password") or None,
-        "sslmode": "require" if ssl else "disable",
+        "database": _text(config, POSTGRES_PREFIX + "database", "mercury"),
+        "username": _text(config, POSTGRES_PREFIX + "username") or None,
+        "ssl": _switch(config, POSTGRES_PREFIX + "ssl", True),
+        "timeout_ms": timeout_ms,
+    }
+
+
+def _postgres(connection: Mapping[str, Any], password: str | None) -> dict[str, Any]:
+    """The connection as psycopg takes it."""
+    timeout_ms = connection["timeout_ms"]
+    postgres: dict[str, Any] = {
+        "host": connection["host"],
+        "port": connection["port"],
+        "dbname": connection["database"],
+        "user": connection["username"],
+        "password": password,
+        "sslmode": "require" if connection["ssl"] else "disable",
         "connect_timeout": max(1, round(timeout_ms / 1000)),
         # the server-side bound on a statement, as the transcript audit store sets it
         "options": f"-c statement_timeout={timeout_ms}",
@@ -394,10 +410,12 @@ def load_settings(config: AppConfig) -> Settings:
     if auth == "oauth2":
         _check_oauth2(issuer, jwks_url, client_id)
     timeout_ms = _whole_ms(config, POSTGRES_PREFIX + "timeout.ms", 5000)
-    postgres = _postgres(config, timeout_ms)
+    connection = _connection(config, timeout_ms)
+    postgres = _postgres(connection, _text(config, POSTGRES_PREFIX + "password") or None)
     _check_keep_alive(config)
     return Settings(
         store=store,
+        connection=connection,
         postgres=postgres,
         postgres_timeout_s=timeout_ms / 1000,
         poll_ms=_timeout(config, POLL, "1s"),
@@ -889,8 +907,8 @@ def changes_after(
     rows: Sequence[Row], comments: Sequence[Comment], since: int, limit: int
 ) -> list[Row | Comment]:
     """Rows and comments as one run of changes after a cursor, oldest change first, as many as a
-    page takes. A store returns up to a page of each kind, so the run holds every change up to
-    its last one, and a reader that continues from there misses none."""
+    page takes. A store returns up to a page of each kind as of one instant, so the run holds
+    every change up to its last one, and a reader that continues from there misses none."""
     changes = sorted([*rows, *comments], key=lambda change: change.seq)
     return [change for change in changes if change.seq > since][:limit]
 
@@ -948,7 +966,9 @@ class InboxStore(Protocol):
     async def detail(self, message_id: str) -> Detail | None: ...
     async def page(self, query: Query) -> list[Row]: ...
     async def since(self, seq: int, limit: int) -> tuple[list[Row], list[Comment]]:
-        """The rows and the comments whose sequence passed the cursor, each oldest change first."""
+        """The rows and the comments whose sequence passed the cursor, each oldest change first,
+        both as of one instant: a change of one kind is never told before an earlier change of
+        the other."""
         ...
     async def latest(self) -> int:
         """The newest change sequence (0 when the inbox is empty): where the feed starts."""
@@ -1166,7 +1186,8 @@ class MemoryInboxStore:
 
 # the statements the reference store runs, with psycopg's placeholders. JSON travels as compact
 # text cast to jsonb and a stamp as text cast to timestamptz, so the Node.js twin runs the same
-# statements; a write is one transaction that begins with the lock.
+# statements; a write is one transaction that begins with the lock, and the feed's read is one
+# that begins with the snapshot.
 COLUMNS = (
     "id, seq, type, question_id, graph_id, correlation_id, node, turn, topic, summary, message, "
     "sent_at, received_at, state, screening, expires_at, updated_at, assigned_to, pending_by, "
@@ -1174,6 +1195,9 @@ COLUMNS = (
 )
 COMMENT_COLUMNS = "id, seq, question_id, author, text, refer_to, created_at"
 SQL_LOCK = "SELECT pg_advisory_xact_lock(%s)"
+# one snapshot for the statements of a read: the rows and the comments after a cursor are read as
+# of one instant
+SQL_SNAPSHOT = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
 SQL_ANSWER_OF = (
     "SELECT message -> 'answered_by', sent_at FROM inbox "
     "WHERE type = 'answer' AND question_id = %s ORDER BY sent_at, id LIMIT 1"
@@ -1511,7 +1535,11 @@ class PostgresInboxStore:
         return await self._rows(SQL_PAGE, page_parameters(query))
 
     async def since(self, seq: int, limit: int) -> tuple[list[Row], list[Comment]]:
+        """The two statements run on one snapshot. Read each on its own, a comment that was
+        written after a row could be told while the row is not: a reader that continues from the
+        comment's sequence would never be told the row."""
         async with self._pool.connection() as connection:
+            await connection.execute(SQL_SNAPSHOT)
             rows = await _records(connection, SQL_SINCE, (seq, limit))
             comments = await _records(connection, SQL_COMMENTS_SINCE, (seq, limit))
         return ([row_from_record(record) for record in rows],
@@ -2298,10 +2326,12 @@ async def shutdown() -> None:
 
 
 def _attach() -> None:
-    adopt_kafka(app_config())
+    # the platform runs its start-up hooks in the order they were registered, and the Kafka
+    # extension registers its own when it is imported: the store is open before a consumer starts
     platform.on_startup(boot)
     platform.on_shutdown(close_streams)
     platform.on_cleanup(shutdown)
+    adopt_kafka(app_config())
 
 
 def _main(_argv: list[str]) -> int:
