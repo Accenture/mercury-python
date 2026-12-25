@@ -292,7 +292,8 @@
   held by `tests/vectors/inbox-dashboard-vectors.json`, which `scripts/generate-inbox-dashboard-vectors.py`
   writes; the Node.js twin, built on 2026-12-25, holds it byte for byte.
   **Three defects of the backend as merged, found by the port to the Node.js pack and fixed on 2026-12-25
-  (#124, open; the twin is mercury-nodejs #178, open):** the application registers its own start-up hook before it adopts the
+  (#124, merge `268dc5c`, MERGED 2026-12-25; the twin is mercury-nodejs #178, merge `4b97c88`, MERGED the same
+  day):** the application registers its own start-up hook before it adopts the
   Kafka extension, since the platform runs the hooks in the order they were registered and a consumer that
   started first could hand a record to the intake before the store was open; a settings case of the shared file
   shows the connection by the names of the configuration and without the password, not by this driver's names;
