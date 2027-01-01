@@ -57,7 +57,7 @@
 - Python >= 3.11 (the floor since 2026-11-25: 3.10 reached end of life on 2026-10-01, Eric's direction from the
   developer guide's schedule; CI tests the floor and the newest release, 3.14); build backend hatchling, the wheel
   from `src/mercury_composable`. Runtime deps: `aiohttp` >=3.14.5,<4 (Event API host; since 2027-01-01, on the
-  maintainer's ruling that the floor is the release the package is run with, raised as #128; >=3.10 before, where CI installed the
+  maintainer's ruling that the floor is the release the package is run with, #128, merge `c78c48d`; >=3.10 before, where CI installed the
   newest and a release below 3.14.0 failed the REST and static content tests: a response object is false before
   3.12.0, and a body of exactly the limit is refused before 3.14.0), `msgpack` >=1,<2 (envelope codec),
   `PyYAML` >=6,<7 (config); dev: `pytest` >=8 + `pytest-asyncio` >=0.23 (`asyncio_mode=auto`), `ruff` >=0.9, and
