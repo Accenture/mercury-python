@@ -112,9 +112,14 @@ they are the cross-engine compatibility contract, not ordinary fixtures.
 
 ## CI / CD
 
-No package build/test GitHub workflow yet (PyPI v4.12.1 is published). The agent-memory
-advisory CI floor (`.github/workflows/agent-memory.yml`) is installed; it checks the
-memory layer only.
+Package quality gate is `.github/workflows/ci.yml`, on every pull request and on a push to
+`main`: ruff, basedpyright and pytest on the supported Python floor and on the newest
+Python release the package declares (Linux), a strict MkDocs build, and gh-pages on a push
+to `main` once both pass. It installs the newest release of each dependency, so a
+dependency's floor is not run there, and it does not build the package; nothing publishes
+to PyPI from CI. The workflows of a pull request from a first-time contributor's fork wait
+for a maintainer's approval. The agent-memory advisory CI floor
+(`.github/workflows/agent-memory.yml`) checks the memory layer.
 
 ## Editing These Instructions
 
