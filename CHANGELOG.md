@@ -256,6 +256,12 @@
    describes; it was the decoded one, so a function that parses it itself has to decode it.
    **Upgrade note - ACTION:** a caller that encodes a value twice to get round this now encodes it once.
 
+2. **An error the REST edge answers carries the entry's CORS headers (issue #129).** A timeout (408), a refused
+   sign-in (401, or the status the authentication function raises), a body the edge refuses (400, 413), a service
+   not reachable (503), a failure an interceptor sends as its only reply and a reply that cannot be rendered (500)
+   left out the `headers` lines of the entry's `cors` block, so a browser on another origin hid the status and the
+   message from the page. They are now on these answers too, as in the Java engine and as the guide says.
+
 ## Version 4.12.33, 12/10/2026
 
 The pack's half of the engines' 4.12.33, in lockstep with the Node.js pack. The pack had nothing to catch up at the

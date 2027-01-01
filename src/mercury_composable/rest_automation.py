@@ -202,6 +202,16 @@ def _error(status: int, message: str) -> web.Response:
                         headers={"Content-Type": "application/json"})
 
 
+def _entry_error(info: RouteInfo, status: int, message: str) -> web.Response:
+    """An error the edge answers for an entry, with the entry's CORS headers: without them a
+    browser withholds the status and the message from the page that sent the request."""
+    response = _error(status, message)
+    if info.cors is not None:
+        for name, value in info.cors.headers:
+            response.headers[name] = value
+    return response
+
+
 def body_too_large() -> AppException:
     """The refusal of a request body over the host's limit on what it reads into memory."""
     return AppException(413, f"Request body exceeds {MAX_BODY_BYTES} bytes")
@@ -620,7 +630,7 @@ class RestAutomation:
         try:
             prepared = await self._prepare(request, assigned)
         except AppException as e:
-            return _error(e.status, e.message)
+            return _entry_error(info, e.status, e.message)
         edge = prepared.edge
         try:
             if info.authentication:
@@ -643,7 +653,7 @@ class RestAutomation:
         except AppException as e:
             if edge is not None:
                 edge.record(e.status, e.message)
-            return _error(e.status, e.message)
+            return _entry_error(info, e.status, e.message)
 
     @staticmethod
     def _single_shot(first: EventEnvelope, marker: str | None) -> EventEnvelope:
@@ -884,19 +894,19 @@ class RestAutomation:
         try:
             prepared = await self._prepare(request, assigned)
         except AppException as e:
-            return _error(e.status, e.message)
+            return _entry_error(info, e.status, e.message)
         if info.authentication:
             try:
                 await self._authenticate(info, prepared)
             except AppException as e:
-                return _error(e.status, e.message)
+                return _entry_error(info, e.status, e.message)
         # a caller's x-ttl that is a whole number wins over the entry's timeout
         sent = whole_number(request.headers.get(X_TTL))
         ttl_ms = info.timeout_ms if sent is None else max(1000, sent)
         try:
             response = await asyncio.wait_for(self._builtin_call(request, info.service), ttl_ms / 1000)
         except TimeoutError:
-            return _error(408, f"Timeout for {ttl_ms} ms")
+            return _entry_error(info, 408, f"Timeout for {ttl_ms} ms")
         if not response.prepared:
             self._entry_headers(response, info)
         return response
