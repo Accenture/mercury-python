@@ -235,6 +235,15 @@
    **Upgrade note - ACTION:** an application that installs the `redis` extra beside a pin on redis-py 5, 6 or
    7 moves the pin to 8. redis-py 8 needs Python 3.11, which is this package's floor.
 
+### Fixed
+
+1. **A query value with an encoded `%` arrives as it was sent (issue #126).** The REST edge decoded the query string
+   twice, so `?next=https%3A%2F%2Fshop.example%2Fs%3Fq%3Dred%2520shoes` reached the function as `...?q=red shoes`
+   instead of `...?q=red%20shoes`. Each name and value is now decoded once, as in the Java engine, for a function
+   and for the static content filter. `AsyncHttpRequest.query_string` is now the raw query string the guide
+   describes; it was the decoded one, so a function that parses it itself has to decode it.
+   **Upgrade note - ACTION:** a caller that encodes a value twice to get round this now encodes it once.
+
 ## Version 4.12.33, 12/10/2026
 
 The pack's half of the engines' 4.12.33, in lockstep with the Node.js pack. The pack had nothing to catch up at the
