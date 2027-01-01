@@ -1221,6 +1221,34 @@ async def test_static_content_filter_and_no_cache_pages(tmp_path: Path, probe: P
             assert json.loads(body)["message"] == "Resource not found"
 
 
+async def test_static_content_filter_query_values_are_decoded_once(
+    tmp_path: Path, probe: Probe, serve: Serve
+):
+    """The filter is given each query name and value decoded once, as a function behind an
+    entry is."""
+    seen: list[AsyncHttpRequest] = []
+
+    async def http_filter(_headers: dict[str, str], body: Body):
+        seen.append(AsyncHttpRequest(body))
+        return EventEnvelope().set_header("x-filter", "demo")
+
+    cases = [
+        ("next=https%3A%2F%2Fshop.example%2Fs%3Fq%3Dred%2520shoes%2526hats",
+         {"next": "https://shop.example/s?q=red%20shoes%26hats"}),
+        ("q=50%2541", {"q": "50%41"}),
+        ("a%2520b=1&q=a%2Bb&q=c+d%20e", {"a%20b": "1", "q": ["a+b", "c d e"]}),
+    ]
+    with configured(tmp_path, STATIC_YAML, public={"about.html": "<h1>about</h1>"}):
+        registry = build_registry(probe)
+        registry.register("http.request.filter", http_filter)
+        async with serve(registry) as base, aiohttp.ClientSession() as session:
+            for sent, expected in cases:
+                async with session.get(URL(f"{base}/about.html?{sent}", encoded=True)) as response:
+                    assert response.status == 200
+                    assert response.headers["x-filter"] == "demo"
+                assert seen[-1].query_parameters_map == expected, sent
+
+
 def test_cors_lines_resolve_configuration_references(
     tmp_path: Path, probe: Probe, monkeypatch: pytest.MonkeyPatch
 ):

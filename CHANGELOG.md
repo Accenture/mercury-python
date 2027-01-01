@@ -241,8 +241,8 @@
    twice, so `?next=https%3A%2F%2Fshop.example%2Fs%3Fq%3Dred%2520shoes` reached the function as `...?q=red shoes`
    instead of `...?q=red%20shoes`. Each name and value is now decoded once, as in the Java engine, for a function
    and for the static content filter. `AsyncHttpRequest.query_string` is now the raw query string the guide
-   describes; it was the decoded one, so a function that parses it itself has to decode it. **Upgrade note:** a
-   caller that encodes a value twice to get round this now encodes it once.
+   describes; it was the decoded one, so a function that parses it itself has to decode it.
+   **Upgrade note - ACTION:** a caller that encodes a value twice to get round this now encodes it once.
 
 ## Version 4.12.33, 12/10/2026
 
