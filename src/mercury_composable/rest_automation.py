@@ -430,7 +430,8 @@ class RestAutomation:
         cid_header = (info.correlation_id_header or self.cid_header).lower()
         trace_id, parent_span, cid = self._resolve_ids(info, headers, trace_header, cid_header)
         headers.setdefault(X_TTL, str(info.timeout_seconds * 1000))
-        query_text = request.query_string
+        # as it was sent: aiohttp's query_string is decoded, and parse_query decodes each value
+        query_text = request.rel_url.raw_query_string
         query = parse_query(query_text)
         cookies = parse_cookies(headers.pop("cookie", None))
         accept = headers.get("accept")
@@ -987,7 +988,7 @@ class RestAutomation:
                         .set_target_host(headers.get("host", "")).set_body(None))
         for name, value in headers.items():
             http_request.set_header(name, value)
-        for name, value in parse_query(request.query_string).items():
+        for name, value in parse_query(request.rel_url.raw_query_string).items():
             http_request.set_query_parameter(name, value)
         event = EventEnvelope(to=service.route, body=http_request.to_map())
         return await self.bus.deliver(service, {}, event.body, FILTER_TIMEOUT_MS, envelope=event)
