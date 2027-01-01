@@ -794,6 +794,11 @@ rest:
     timeout: 1s
     cors: cors_1
     upload: true
+  - service: "event.api.service"
+    methods: ['POST']
+    url: "/api/event"
+    timeout: 1s
+    cors: cors_1
   - service: "cors.slow"
     methods: ['GET']
     url: "/api/private"
@@ -822,6 +827,9 @@ async def test_cors_headers_ride_the_errors_of_the_edge(tmp_path: Path, serve: S
     with configured(tmp_path, CORS_ERRORS_YAML):
         async with serve(registry) as base:
             malformed = {"Content-Type": "multipart/form-data; boundary=b"}
+            # an envelope for the slow function: the built-in Event API outlasts its entry's timeout
+            octets = {"Content-Type": "application/octet-stream"}
+            slow_event = EventEnvelope(to="cors.slow").to_bytes()
             for method, path, headers, data, expected in (
                 ("GET", "/api/slow", None, None, 408),
                 ("GET", "/api/refused", None, None, 401),
@@ -829,6 +837,7 @@ async def test_cors_headers_ride_the_errors_of_the_edge(tmp_path: Path, serve: S
                 ("POST", "/api/upload", malformed, "x", 400),
                 ("GET", "/info", None, None, 401),
                 ("POST", "/info", malformed, "x", 400),
+                ("POST", "/api/event", octets, slow_event, 408),
             ):
                 status, lines, _ = await http(f"{base}{path}", method, headers, data)
                 assert status == expected, path
