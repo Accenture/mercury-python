@@ -56,7 +56,10 @@
 
 - Python >= 3.11 (the floor since 2026-11-25: 3.10 reached end of life on 2026-10-01, Eric's direction from the
   developer guide's schedule; CI tests the floor and the newest release, 3.14); build backend hatchling, the wheel
-  from `src/mercury_composable`. Runtime deps: `aiohttp` >=3.10,<4 (Event API host), `msgpack` >=1,<2 (envelope codec),
+  from `src/mercury_composable`. Runtime deps: `aiohttp` >=3.14.5,<4 (Event API host; since 2027-01-01, on the
+  maintainer's ruling that the floor is the release the package is run with, raised as #128; >=3.10 before, where CI installed the
+  newest and a release below 3.14.0 failed the REST and static content tests: a response object is false before
+  3.12.0, and a body of exactly the limit is refused before 3.14.0), `msgpack` >=1,<2 (envelope codec),
   `PyYAML` >=6,<7 (config); dev: `pytest` >=8 + `pytest-asyncio` >=0.23 (`asyncio_mode=auto`), `ruff` >=0.9, and
   the helper's backends for its tests (`anthropic[bedrock]`, `redis`, `fakeredis[lua]` >=2.41, the first that works over redis-py 8.2.1);
   optional extras, all for the LLM helper (`extensions/llm-helper`; the package itself stays SDK-free): `llm` = `anthropic`
@@ -76,6 +79,9 @@
   `License-File` line, and CI does not build the package. `tests/test_packaging.py` holds the manifest to files that
   exist. **How to apply:** a file the manifest names is renamed together with the manifest; `uv build --offline`
   builds from the local cache when nothing may be downloaded, and the distributions are read for what they carry.
+  **A dependency's floor is a release the tests have run with (2027-01-01):** a bound that CI never installs is run
+  once before it is declared or kept, with `uv run --no-project --isolated --python 3.11 --with '<name>==<floor>'`
+  and the test files that use the dependency.
   <!-- id: stack-deps-aiohttp-msgpack | created: 2026-08-22 | last_used: 2026-12-24 | uses: 15 | tier: active | origin: 2026-08-22-171555 -->
 
 ## Architectural Invariants
