@@ -2006,8 +2006,7 @@ pack is pure Python.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Kafka flow adapter binding: topic 'ask-person' -&gt; second-level routing (1 rules + default) (consumer group 'inbox-dashboard', serializer 'json', task ttl 30s, dlq-topic 'ask-person-dlq')
 </code></pre></div>
 <p>An adapter file, a setting or a template that cannot be used stops the start, and the line names
-what is wrong (<code>Minimalist Kafka cannot start - consumer[1] (topic 'b') references unknown task
-route 'inbox.other'</code>). The whole file is validated before a client is opened.</p>
+what is wrong (<code>Minimalist Kafka cannot start - consumer[1] (topic 'b') references unknown task route 'inbox.other'</code>). The whole file is validated before a client is opened.</p>
 <h2 id="inbound">Inbound: the Kafka flow adapter<a class="headerlink" href="#inbound" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">consumer</span><span class="p">:</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">topic</span><span class="p">:</span><span class="w"> </span><span class="s">'ask-person'</span>

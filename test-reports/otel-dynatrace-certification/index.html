@@ -1630,8 +1630,7 @@ Scenario 8 of their <code>otel-dynatrace-certification</code> reports.</em></p>
 that day — this host (PR #33) and the Node.js host (mercury-nodejs #101). The maintainer's scenario is
 the agent-orchestration experiment E0 stretched across them: <code>POST /api/llm/stream</code> on an engine's
 Playground relays its reply lane into the event-over-http mapped <code>llm.stream</code> on a host, and the
-provider's token batches re-render progressively out the engine's edge; <code>POST
-/api/graph/support-triage</code> runs the E0 graph whose <code>llm.chat</code> node is a <code>graph.task</code> on the host.</p>
+provider's token batches re-render progressively out the engine's edge; <code>POST /api/graph/support-triage</code> runs the E0 graph whose <code>llm.chat</code> node is a <code>graph.task</code> on the host.</p>
 <p>This host ran <code>mercury-serve examples/demo_app.py</code> on <code>:8086</code> with <code>-Dotel.forwarding=true</code>,
 <code>-Dotel.service.name=mercury-otel-cert-python</code>, <code>-Dllm.provider=gemini -Dllm.model=gemini-3.6-flash</code>,
 the OTLP endpoint and credential from the environment (<code>OTLP_API_ENDPOINT</code>, <code>OTLP_AUTH_HEADER</code>,
@@ -1690,9 +1689,7 @@ graph's <code>llm.chat</code> is an RPC leg, which folds into the caller's span 
 exported for it here — the engines' own rule, and the same one the <code>distributed.tracing</code> log follows.</p>
 <h2 id="observations">Observations<a class="headerlink" href="#observations" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>The provider, not the pipeline, decided which calls succeeded.</strong> Gemini answered <code>503 This model
-  is currently experiencing high demand</code> on roughly half the calls across the drives, <code>429
-  RESOURCE_EXHAUSTED</code> once, and <code>gemini-2.5-flash</code> proved retired (<code>no longer available to new users</code>,
+<li><strong>The provider, not the pipeline, decided which calls succeeded.</strong> Gemini answered <code>503 This model is currently experiencing high demand</code> on roughly half the calls across the drives, <code>429 RESOURCE_EXHAUSTED</code> once, and <code>gemini-2.5-flash</code> proved retired (<code>no longer available to new users</code>,
   its 404 text recommending <code>gemini-3.6-flash</code>, which then answered); the stable alias
   <code>gemini-flash-latest</code> — now the demo's default — was the one under demand, so the drives pinned
   <code>gemini-3.6-flash</code> with <code>-Dllm.model</code>. Every failure was itself a trace: this host rendered the

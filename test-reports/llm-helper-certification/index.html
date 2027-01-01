@@ -1808,8 +1808,7 @@ model generation. The full account of the surfaces and the gates is Finding 7 of
 <h2 id="what-the-python-sdk-needed">What the Python SDK needed<a class="headerlink" href="#what-the-python-sdk-needed" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>No credential is not an API error.</strong> <code>anthropic</code> 1.x raises a bare <code>TypeError</code> ("Could not resolve authentication method…")
-  before anything is sent, so the helper maps it by its text to a 503 <code>LLM provider credential missing - set ANTHROPIC_API_KEY in the
-  environment</code>. A missing key is also what <code>llm.health</code> reports, from the client's own attributes and with no network traffic.</li>
+  before anything is sent, so the helper maps it by its text to a 503 <code>LLM provider credential missing - set ANTHROPIC_API_KEY in the environment</code>. A missing key is also what <code>llm.health</code> reports, from the client's own attributes and with no network traffic.</li>
 <li><strong>The SDK takes no sampling parameters.</strong> <code>temperature</code>, <code>top_p</code> and <code>top_k</code> are gone from its signatures, and the current models
   reject them, so the contract refuses them (<code>params</code> outside <code>provider</code>, <code>model</code>, <code>max_tokens</code>, <code>timeout_ms</code>, <code>effort</code> and
   <code>stop_sequences</code> is a 400).</li>

@@ -1707,8 +1707,7 @@
 </tbody>
 </table>
 <h2 id="actuator-endpoints">Actuator endpoints<a class="headerlink" href="#actuator-endpoints" title="Permanent link">&para;</a></h2>
-<p>All JSON responses are pretty-printed with <code>content-type: application/json;
-charset=utf-8</code> (the engines' default-serializer presentation).</p>
+<p>All JSON responses are pretty-printed with <code>content-type: application/json; charset=utf-8</code> (the engines' default-serializer presentation).</p>
 <table>
 <thead>
 <tr>
@@ -1750,8 +1749,7 @@ charset=utf-8</code> (the engines' default-serializer presentation).</p>
 </tr>
 </tbody>
 </table>
-<p>Each <code>/health</code> dependency entry: <code>{route, required, ...info-map, status_code,
-message}</code> — the info map comes from the function's <code>type=info</code> reply; a missing route
+<p>Each <code>/health</code> dependency entry: <code>{route, required, ...info-map, status_code, message}</code> — the info map comes from the function's <code>type=info</code> reply; a missing route
 reports <code>status_code: 404</code> with <code>Please check - Route X not found</code>.</p>
 <ul>
 <li><code>origin</code> — unique instance id, minted once per process: UTC <code>yyyyMMdd</code> + 32-hex

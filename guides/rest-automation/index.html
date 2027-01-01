@@ -2110,8 +2110,7 @@ itself (<code>Upload takes text fields and files, not a nested multipart part</c
 an extended parameter that is malformed, in another charset or not the text it declares
 (<code>Upload takes a part's filename* in UTF-8 or ISO-8859-1, not in 'Windows-1252'</code>), a
 <code>Content-Transfer-Encoding</code> other than <code>7bit</code>, <code>8bit</code> or
-<code>binary</code> and any <code>Content-Encoding</code> (<code>Upload takes the bytes of a part as they are, not a
-Content-Encoding of 'gzip'</code>), a field in another charset or one that is not the text it declares
+<code>binary</code> and any <code>Content-Encoding</code> (<code>Upload takes the bytes of a part as they are, not a Content-Encoding of 'gzip'</code>), a field in another charset or one that is not the text it declares
 (<code>Upload text field 'note' is not UTF-8</code>), and a body that is not delimited as declared
 (<code>Invalid multipart body - the closing delimiter is missing</code>).
 A non-multipart body on such an entry, and a multipart body on an entry without the flag, dispatch
