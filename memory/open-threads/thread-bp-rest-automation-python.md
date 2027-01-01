@@ -83,7 +83,7 @@
   - **Two defects of the edge, reported and fixed by an outside contributor on 2027-01-01, each with its Node.js
     twin:** a query value was decoded twice (#126, #127, merge `e62288f`; the twin mercury-nodejs #180, merged), and
     the errors that the edge answers for an entry left out the entry's CORS headers (#129, #130, merge `022bc19`;
-    the twin mercury-nodejs #181, open at this note). The rule for the second, read on a running Java engine: an
+    the twin mercury-nodejs #181, merged). The rule for the second, read on a running Java engine: an
     error of the edge carries the `headers` lines of the entry's `cors` block and no other header of the entry.
     **How to apply:** what an engine does at the edge is read on a running engine where one is built, and a fix
     with several call sites has a test at each, shown by putting one line back alone.
