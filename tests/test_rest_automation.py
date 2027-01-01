@@ -758,6 +758,87 @@ async def test_cors_preflight_and_405_without_cors(rest_url: str):
     assert json.loads(body)["message"] == "Method not allowed"
 
 
+CORS_ERRORS_YAML = """\
+rest:
+  - service: "cors.slow"
+    methods: ['GET']
+    url: "/api/slow"
+    timeout: 1s
+    cors: cors_1
+  - service: "cors.slow"
+    methods: ['GET']
+    url: "/api/refused"
+    timeout: 1s
+    cors: cors_1
+    authentication: "cors.refuse"
+  - service: "cors.unrenderable"
+    methods: ['GET']
+    url: "/api/unrenderable"
+    timeout: 1s
+    cors: cors_1
+  - service: "cors.slow"
+    methods: ['POST']
+    url: "/api/upload"
+    timeout: 1s
+    cors: cors_1
+    upload: true
+  - service: "info.actuator.service"
+    methods: ['GET']
+    url: "/info"
+    timeout: 1s
+    cors: cors_1
+    authentication: "cors.refuse"
+  - service: "info.actuator.service"
+    methods: ['POST']
+    url: "/info"
+    timeout: 1s
+    cors: cors_1
+    upload: true
+  - service: "cors.slow"
+    methods: ['GET']
+    url: "/api/private"
+    authentication: "cors.refuse"
+cors:
+  - id: cors_1
+    headers:
+      - "Access-Control-Allow-Origin: https://app.example"
+"""
+
+
+async def test_cors_headers_ride_the_errors_of_the_edge(tmp_path: Path, serve: Serve):
+    async def slow(_headers: dict[str, str], _body: Body):
+        await asyncio.sleep(2.5)
+
+    async def refuse(_headers: dict[str, str], _body: Body):
+        return False
+
+    async def unrenderable(_headers: dict[str, str], _body: Body):
+        return {"value": object()}
+
+    registry = FunctionRegistry()
+    registry.register("cors.slow", slow)
+    registry.register("cors.refuse", refuse)
+    registry.register("cors.unrenderable", unrenderable)
+    with configured(tmp_path, CORS_ERRORS_YAML):
+        async with serve(registry) as base:
+            malformed = {"Content-Type": "multipart/form-data; boundary=b"}
+            for method, path, headers, data, expected in (
+                ("GET", "/api/slow", None, None, 408),
+                ("GET", "/api/refused", None, None, 401),
+                ("GET", "/api/unrenderable", None, None, 500),
+                ("POST", "/api/upload", malformed, "x", 400),
+                ("GET", "/info", None, None, 401),
+                ("POST", "/info", malformed, "x", 400),
+            ):
+                status, lines, _ = await http(f"{base}{path}", method, headers, data)
+                assert status == expected, path
+                assert header(lines, "access-control-allow-origin") == "https://app.example", path
+            # no CORS block, no CORS headers
+            status, lines, _ = await http(f"{base}/api/private")
+            assert status == 401
+            assert header(lines, "access-control-allow-origin") is None
+
+
 async def test_known_path_wrong_method_is_405(rest_url: str):
     status, _, body = await http(f"{rest_url}/api/text", "PUT")
     assert status == 405
