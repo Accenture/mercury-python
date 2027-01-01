@@ -235,6 +235,18 @@
    **Upgrade note - ACTION:** an application that installs the `redis` extra beside a pin on redis-py 5, 6 or
    7 moves the pin to 8. redis-py 8 needs Python 3.11, which is this package's floor.
 
+3. **The package asks for aiohttp 3.14.5, the release it is developed and run with (the maintainer,
+   2027-01-01).** The dependency says `aiohttp>=3.14.5,<4`, where it said `>=3.10,<4`. CI installs the newest
+   aiohttp, so the older releases that the bound allowed were never run, and with them the host did not do
+   what its tests hold. With aiohttp 3.10.0 to 3.11.18 a host without REST automation served no file of the
+   static content folder: a response object counts as false there, so the host went on to the landing page
+   or to the 404. With a release before 3.14.0 a request body of exactly the limit, 16777216 bytes, was
+   refused with the 413 of a body over it. The REST and static content tests on Python 3.11: 5 failed with
+   aiohttp 3.10.0 and with 3.11.18, 1 failed with 3.13.5, and none with 3.14.0 and with 3.14.5. No code is
+   changed.
+   **Upgrade note - ACTION:** an application that pins aiohttp below 3.14.5 moves the pin. aiohttp 3.14.5 runs
+   on Python 3.11, which is this package's floor.
+
 ### Fixed
 
 1. **A query value with an encoded `%` arrives as it was sent (issue #126).** The REST edge decoded the query string
